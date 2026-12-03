@@ -1,9 +1,14 @@
 # Architecture
 
-Custotal is a pnpm monorepo with two deployable packages and a single shared API contract.
+Custotal is a pnpm monorepo: two deployable apps plus one shared library that holds the API contract.
 
-- `packages/backend` — Express 5 + Prisma 7 + PostgreSQL REST API.
-- `packages/frontend` — React 19 + Vite 8 + React Router 8 + Tailwind CSS 4 SPA.
+- `apps/api` — Express 5 + Prisma 7 + PostgreSQL REST API.
+- `apps/web` — React 19 + Vite 8 + React Router 8 + Tailwind CSS 4 SPA.
+- `packages/contracts` — the wire types, role policy and pure validators both apps consume.
+
+Dependencies point one way (apps → packages). The two apps never import each other, so anything they
+must agree on lives in `packages/contracts` — see [The shared contract](#the-shared-contract). The
+workspace layout, build graph and Docker setup are documented in [monorepo.md](monorepo.md).
 
 This document is the public entry point to the design.
 
@@ -43,7 +48,9 @@ serializes them and maps Prisma errors (`P2002` → conflict, `P2003` → in_use
 Sessions are database-backed: the client holds an opaque token in the HttpOnly `ct_session` cookie,
 and only its SHA-256 digest is stored (`Session.tokenHash`). `sessionLoader` slides an 8-hour idle
 window. Guards (`requireUser`, `requireCanEdit`, `requireAdmin`, `authedUser`) live in
-`src/middleware/auth.ts`; role rules live in `src/lib/rbac.ts`.
+`src/middleware/auth.ts`. The rules they apply live in `packages/contracts/src/rbac.ts` and are
+re-exported by `src/lib/rbac.ts`, because the SPA has to apply the same rules to decide which
+controls to render:
 
 - `canEditRole` — admin/manager/rep may write; viewers may not.
 - `canViewOwnerScoped` — representatives see only their own owner-scoped records.
@@ -55,7 +62,8 @@ window. Guards (`requireUser`, `requireCanEdit`, `requireAdmin`, `authedUser`) l
   `Session` and `PasswordResetToken`, which cascade off `User`.
 - Money is stored as `valueMinor` (integer minor units).
 - Updates carry the client's `updatedAt`; services call `assertNoConflict`
-  (`src/lib/validation.ts`) to return `409` on a stale write.
+  (`src/lib/validation.ts`, server-only — it throws the API's `errors.conflict()`) to return `409`
+  on a stale write.
 - Soft deletes are used throughout, with a 30-day purge window.
 
 Prisma 7 requires a driver adapter — `src/db.ts` uses `@prisma/adapter-pg`, and datasource URLs live
@@ -86,13 +94,14 @@ per-domain services     (features/*/*Api.ts)  — own all '/api/...' paths
       ▼
 HTTP client             (src/lib/api.ts)  — base URL + credentials
       │
-      ├─ real mode → /api (same origin; Vite dev proxy → backend :4000)
+      ├─ real mode → /api (same origin; Vite dev proxy → api :4000)
       └─ mock mode → MSW intercepts /api/* in the dev server only
 ```
 
 **Service modules are the only place allowed to import the `api` client or write `/api/...` paths.**
 Components fetch through the in-house hooks `useQuery` / `useMutation` in `src/lib/hooks.ts` (there is
-no react-query). Domain/DTO types live in `src/types/domain.ts`.
+no react-query). Domain/DTO types come from `@custotal/contracts/domain` — the same file the API
+serializes against — rather than a local copy.
 
 ### State and environment
 
@@ -106,38 +115,72 @@ MSW is a dev-only opt-in (`VITE_ENABLE_MOCKS=true`). Handlers live in `src/mocks
 persist to a localStorage-backed store. Gating on the statically replaced `import.meta.env.DEV` lets
 the bundler drop the entire mock graph from production builds.
 
-## Contract parity
+## The shared contract
 
-A single API contract is expressed several times. Changing it means updating all affected layers in
-the same pull request:
+The API contract — the JSON shapes, the role policy, and the pure validators — has exactly one
+definition: `packages/contracts` (`@custotal/contracts`). Both apps consume it through declared
+subpaths (`@custotal/contracts/domain`, `/rbac`, `/validation`); nothing reaches into its `src/`
+directory.
 
-1. Backend: `prisma/schema.prisma` (+ migration) and the matching
+The package is **source-only**: it publishes `.ts` files rather than a build artifact. That is
+possible because both consumers already resolve TypeScript directly — the API through Node 24's type
+stripping, the web app through Vite — and it means a contract change cannot produce two artifacts
+that disagree. It also means the package has no build step and no dual ESM/CJS output to keep in
+sync.
+
+Where each concern lives:
+
+| Concern                                                        | Location                                                |
+| -------------------------------------------------------------- | ------------------------------------------------------- |
+| Wire types (every request/response body)                       | `packages/contracts/src/domain.ts`                      |
+| Role policy (`canEditRole`, `canViewOwnerScoped`, `ALL_ROLES`) | `packages/contracts/src/rbac.ts`                        |
+| Pure validators, enum tuples, import field lists               | `packages/contracts/src/validation.ts`                  |
+| Presentation only (role labels, components)                    | `apps/web/src/lib/rbac.ts`, `apps/web/src/components/*` |
+| Server-only guards (`assertNoConflict`) and error factories    | `apps/api/src/lib/{validation,errors}.ts`               |
+| Persistence                                                    | `apps/api/prisma/schema.prisma`                         |
+| Mock server                                                    | `apps/web/src/mocks/handlers/*`                         |
+
+Changing a payload therefore touches one shared file first, then the layers that consume it:
+
+1. `packages/contracts/src/domain.ts` — the shape itself (plus `validation.ts` if an enum or a
+   validator changed).
+2. `apps/api/prisma/schema.prisma` (+ migration) and the matching
    `src/services/*-service.ts` / `src/routes/*-routes.ts`.
-2. Frontend types: `src/types/domain.ts`.
-3. Frontend service: the matching `features/*/*Api.ts`.
-4. MSW mock: the matching `src/mocks/handlers/*.ts`, including new query parameters.
+3. The web service module `apps/web/src/features/*/*Api.ts` that calls the endpoint.
+4. The MSW handler `apps/web/src/mocks/handlers/*.ts`, including new query parameters.
+
+The boundary is enforced, not just documented: `eslint.config.mjs` rejects `@custotal/api` from the
+web app, `@custotal/web` from the API, and any deep import into `@custotal/contracts/src/*`. pnpm's
+isolated linker independently makes an undeclared package unresolvable.
 
 The full endpoint list is in the [API reference](api.md).
 
 ## Testing architecture
 
-Vitest runs as one workspace with multiple projects; the root `vitest.config.ts` orchestrates and
-each package owns its settings.
+Vitest runs as one workspace with multiple projects; the root `vitest.config.ts` discovers every
+`apps/*/vitest*.config.ts` and `packages/*/vitest*.config.ts`, and each project owns its settings.
+`pnpm test` runs all of them; `--project <name>` runs one.
 
-| Tier                | Config                                          | Characteristics                                       |
-| ------------------- | ----------------------------------------------- | ----------------------------------------------------- |
-| Frontend            | `packages/frontend/vitest.config.ts`            | jsdom + Testing Library, CSS stubbed.                 |
-| Backend unit        | `packages/backend/vitest.config.ts`             | Pure logic; no DB, no server, no global setup.        |
-| Backend integration | `packages/backend/vitest.integration.config.ts` | Supertest against the real app + `TEST_DATABASE_URL`. |
-| Backend e2e         | `packages/backend/vitest.e2e.config.ts`         | Black-box HTTP against a real server process.         |
+| Tier            | Config                                  | Characteristics                                       |
+| --------------- | --------------------------------------- | ----------------------------------------------------- |
+| Contracts       | `packages/contracts/vitest.config.ts`   | Pure functions; node environment, no setup.           |
+| Frontend        | `apps/web/vitest.config.ts`             | jsdom + Testing Library, CSS stubbed.                 |
+| API unit        | `apps/api/vitest.config.ts`             | Pure logic; no DB, no server, no global setup.        |
+| API integration | `apps/api/vitest.integration.config.ts` | Supertest against the real app + `TEST_DATABASE_URL`. |
+| API e2e         | `apps/api/vitest.e2e.config.ts`         | Black-box HTTP against a real server process.         |
 
 Integration files run sequentially because they share one database. Coverage is declared once in
-`packages/backend/test/support/vitest-shared.ts` and imported by each backend tier config.
+`apps/api/test/support/vitest-shared.ts` and imported by each API tier config; the contracts project
+carries its own thresholds because it has no test database or setup to share.
 
 ## Deployment shape
 
-The backend assumes a **single process instance** at this stage (in-memory rate limiting, in-process
-purge timer). The frontend is a static SPA expected to be served from the same origin as the API.
-See [Self-hosting](self-hosting.md) and
-[operations notes](../packages/backend/docs/operations-notes.md) for the constraints and the
+The API assumes a **single process instance** at this stage (in-memory rate limiting, in-process
+purge timer). The web app is a static SPA expected to be served from the same origin as the API.
+
+Four services make up the stack — `db`, one-shot `migrate`, `api`, `web` (nginx serving the SPA and
+proxying `/api`) — defined in `docker/compose.yaml`. Development stacks and the build contract live
+next to it in `docker/`; see [docker/README.md](../docker/README.md). See
+[Self-hosting](self-hosting.md) and
+[operations notes](../apps/api/docs/operations-notes.md) for the constraints and the
 runbook.

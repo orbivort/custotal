@@ -21,24 +21,39 @@ setup, and has both a POSIX and a Windows PowerShell variant. The steps are
 repeated below with the contributor-specific notes; if the two ever diverge, the
 README wins.
 
-1. **Prerequisites** — Node `^24.19.0`, pnpm `^11.21.0`, and PostgreSQL `18+`.
+1. **Prerequisites** — Node `^24.19.0`, pnpm `^11.21.0`, and Docker with Compose
+   v2.24 or newer. PostgreSQL 18 comes from the `db` service in
+   `docker/compose.yaml`; do not install it on the host.
 2. **Install dependencies**
 
    ```bash
    pnpm install
    ```
 
-3. **Configure the backend** — copy `packages/backend/.env.example` to `packages/backend/.env` and
-   set `DATABASE_URL` and `TEST_DATABASE_URL`, then apply migrations:
+3. **Configure the environment and start the database** — copy `.env.example` to
+   `.env` at the workspace root. The connection string is derived from
+   `POSTGRES_*`, so nothing needs editing unless you point at an external
+   database. Start PostgreSQL, generate the Prisma client, then apply the
+   committed migrations:
 
    ```bash
-   pnpm --filter @custotal/backend db:migrate:deploy
+   pnpm docker:db:up
+   pnpm db:generate
+   pnpm --filter @custotal/api db:migrate:deploy
+   ```
+
+   The integration/e2e database is a second database in the same container and
+   must end in `_test` (`TEST_DATABASE_URL` already points at it):
+
+   ```bash
+   docker compose -f docker/compose.yaml -f docker/compose.dev.yaml --env-file .env \
+     exec -T db sh -c 'createdb -U "$POSTGRES_USER" "${POSTGRES_DB}_test"'
    ```
 
 4. **Create an administrator** (there is no registration flow):
 
    ```bash
-   ADMIN_EMAIL=you@example.com pnpm --filter @custotal/backend db:create-admin
+   ADMIN_EMAIL=you@example.com pnpm --filter @custotal/api db:create-admin
    ```
 
 5. **Start developing**
@@ -47,33 +62,44 @@ README wins.
    pnpm dev
    ```
 
-Set `VITE_ENABLE_MOCKS=true` in `packages/frontend/.env.local` to work on the UI without a database.
+Set `VITE_ENABLE_MOCKS=true` in `.env` to work on the UI without a database.
+
+One `.env` at the workspace root configures the API, the SPA and the Docker dev
+stack. Only `VITE_`-prefixed keys reach the browser — never put a credential
+behind one, and run `pnpm check:env` before pushing (`pnpm check` includes it).
+Deployments use a separate `.env.docker`; the two are deliberately never merged.
 
 ## Quality gate
 
 Every pull request must pass the same checks CI runs (the `quality` job):
 
 ```bash
-pnpm typecheck   # frontend then backend
-pnpm lint        # ESLint, whole workspace
-pnpm lint:css    # Stylelint (CSS/SCSS changes only)
+pnpm typecheck        # root project + every workspace project, in dependency order
+pnpm lint             # ESLint, whole workspace
+pnpm lint:css         # Stylelint (CSS/SCSS changes only)
 pnpm format:check
-pnpm test
+pnpm test             # every Vitest project
+pnpm check:toolchain  # Node/pnpm versions across .nvmrc, engines, bake.hcl, Dockerfiles
 ```
 
-Run `pnpm lint:fix`, `pnpm lint:css:fix`, or `pnpm format` to fix issues automatically. The project
-uses Prettier with single quotes, semicolons, trailing commas, 100-column width, and LF endings.
+`pnpm check` runs the typecheck and lint halves together. Run `pnpm lint:fix`,
+`pnpm lint:css:fix`, or `pnpm format` to fix issues automatically. The project uses Prettier with
+single quotes, semicolons, trailing commas, 100-column width, and LF endings.
 
-## API contract parity
+## The shared contract
 
-A single API contract is expressed in several places. When you change it, update **all** affected
-layers in the same pull request:
+Anything the API and the SPA must agree on lives in `packages/contracts` — the wire types, the role
+policy and the pure validators. It is imported as `@custotal/contracts/domain`, `/rbac` and
+`/validation`; do not copy a type or a rule into an app, and do not import another app's module
+(ESLint rejects both).
 
-1. Backend: `packages/backend/prisma/schema.prisma` (+ a migration) and the matching
+When you change a payload, update the layers that consume the contract in the same pull request:
+
+1. `packages/contracts/src/domain.ts` (plus `validation.ts` if an enum or validator changed).
+2. API: `apps/api/prisma/schema.prisma` (+ a migration) and the matching
    `src/services/*-service.ts` / `src/routes/*-routes.ts`.
-2. Frontend types: `packages/frontend/src/types/domain.ts`.
-3. Frontend service: the matching `packages/frontend/src/features/*/*Api.ts`.
-4. MSW mock: the matching `packages/frontend/src/mocks/handlers/*.ts`, including any new query
+3. Web service: the matching `apps/web/src/features/*/*Api.ts`.
+4. MSW mock: the matching `apps/web/src/mocks/handlers/*.ts`, including any new query
    parameters.
 
 Service modules are the **only** place allowed to import the HTTP client or write `/api/...` paths.
@@ -85,7 +111,9 @@ Service modules are the **only** place allowed to import the HTTP client or writ
 - Backend `src/` and `scripts/` enforce `@typescript-eslint/no-explicit-any` and run
   `eslint-plugin-security`; tests are exempt from the `any` rule.
 - Construct API errors with the `errors.*` factories and throw an `Error` subclass (never a literal).
-- Backend ESM imports use explicit `.ts` extensions; frontend imports omit extensions.
+- Module specifiers follow the consumer: the API and `packages/contracts` use explicit `.ts`
+  extensions (Node ESM + type stripping, `moduleResolution: NodeNext`); the SPA omits them
+  (`moduleResolution: bundler`).
 
 See [docs/architecture.md](docs/architecture.md) for the full architecture and conventions.
 
@@ -93,12 +121,15 @@ See [docs/architecture.md](docs/architecture.md) for the full architecture and c
 
 The workspace runs Vitest as several projects:
 
-| Tier                  | What it covers                                              |
-| --------------------- | ----------------------------------------------------------- |
-| `backend-unit`        | Pure logic — no database, no server.                        |
-| `backend-integration` | Supertest against the real Express app and a test database. |
-| `backend-e2e`         | Black-box HTTP against a real server process.               |
-| `frontend`            | jsdom + Testing Library component and unit tests.           |
+| Tier              | What it covers                                              |
+| ----------------- | ----------------------------------------------------------- |
+| `contracts`       | The shared contract's pure functions — no database, no DOM. |
+| `api-unit`        | Pure logic — no database, no server.                        |
+| `api-integration` | Supertest against the real Express app and a test database. |
+| `api-e2e`         | Black-box HTTP against a real server process.               |
+| `frontend`        | jsdom + Testing Library component and unit tests.           |
+
+Run one project with `pnpm test --project <name>`; `pnpm test:api:unit` and friends are shortcuts.
 
 Add tests for new behavior and update existing tests when behavior changes. A bug fix should come
 with a regression test.
@@ -143,7 +174,7 @@ Dependabot proposals have a fixed shape, configured in
 That single root npm entry is deliberate, not cosmetic. pnpm keeps one shared `pnpm-lock.yaml` and
 resolves `catalog:` specifiers through `pnpm-workspace.yaml`, and Dependabot only carries out that
 workspace-aware update when the entry starts at the root. A per-package entry such as
-`/packages/frontend` resolves in isolation, fails before it can write the lockfile, and still opens
+`/apps/web` resolves in isolation, fails before it can write the lockfile, and still opens
 a manifest-only pull request — which then fails CI on `pnpm install --frozen-lockfile` with
 `ERR_PNPM_OUTDATED_LOCKFILE`. If such a pull request ever appears, close it and let the root-grouped
 one carry the bump.
@@ -165,7 +196,7 @@ rather than a command run on someone's laptop:
 1. **Prepare** — a maintainer dispatches
    [`Release: prepare`](.github/workflows/release-prepare.yml) with the next SemVer version (for
    example `1.1.0`). It refuses a version whose tag already exists, rewrites `version` in
-   `package.json`, `packages/backend/package.json` and `packages/frontend/package.json`, drafts a
+   `package.json`, `apps/api/package.json` and `apps/web/package.json`, drafts a
    Keep a Changelog entry from the Conventional Commits merged since the previous release tag, pushes
    `release/vX.Y.Z`, and opens a `chore(release): vX.Y.Z` pull request. A `## [Unreleased]` section in
    `CHANGELOG.md` is renamed in place to the new version, so hand-written prose staged under it

@@ -1,0 +1,168 @@
+# Fully containerized development stack with hot reload.
+#
+#   cp .env.example .env     # once — the same file `pnpm dev` uses
+#   pnpm docker:dev
+#   = docker compose -f docker/compose.yaml -f docker/compose.dev.yaml \
+#       --env-file .env up --watch --build
+#
+# Only need the database, with the API and Vite running on the host? `pnpm
+# docker:db:up` starts this same `db` service (published on POSTGRES_PORT,
+# default 5432) and waits for its healthcheck; `pnpm docker:db:stop` stops it.
+#
+# Requires Docker Compose v2.24 or newer (Compose Watch). Nothing on the host is
+# needed: no Node, no pnpm, no database. The override layer keeps `db` and
+# `migrate` from the production stack — same image, same healthcheck, same
+# migration gate — and replaces `api` and `web` with the development image
+# targets from docker/dev.Dockerfile.
+#
+# The environment file is the workspace-root `.env`, shared with `pnpm dev`, the
+# API, the Prisma CLI and Vite — one development configuration for every tool.
+# It is NOT `.env.docker`: that file carries deployment credentials and is never
+# read by this stack.
+#
+# ## Why sources are synced instead of bind-mounted
+#
+# Compose Watch copies the changed files into the container. A bind mount of the
+# repository would shadow the container's `node_modules` (pnpm's symlink tree),
+# replace it with whatever the host has — or nothing — and rely on host file
+# events reaching the container's watchers, which is exactly the part that is
+# unreliable on Windows and macOS with Docker Desktop. Syncing keeps the
+# container filesystem authoritative: `node_modules` stays as installed, inotify
+# works, and the same commit produces the same environment on every machine.
+#
+# Only source directories are synced. Build output, coverage, `.vite` caches and
+# the generated Prisma Client are never touched (see the `ignore` on generated/).
+#
+# ## Not watched
+#
+# Dependency changes rebuild the image (`package.json`, `pnpm-lock.yaml`).
+# `vite.config.ts` and `prisma/schema.prisma` also rebuild — after a schema
+# change, apply the migration explicitly:
+#
+#   docker compose -f docker/compose.yaml -f docker/compose.dev.yaml \
+#     --env-file .env exec api pnpm db:migrate
+name: custotal-dev
+
+# Build arguments shared by the two dev targets. YAML anchors are scoped to the
+# file, so this mirrors the identically-named block in docker/compose.yaml rather
+# than referencing it: keep the two in step. Here the values come from the
+# workspace-root `.env` (the file this stack passes with `--env-file`), and every
+# default is upstream's own, so leaving them unset changes nothing. The `migrate`
+# service below declares no `args` and inherits the production mapping, which
+# Compose merges with this one key by key.
+x-build-args: &build-args
+  NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
+  APT_MIRROR: ${APT_MIRROR:-http://deb.debian.org}
+  PRISMA_ENGINES_MIRROR: ${PRISMA_ENGINES_MIRROR:-https://binaries.prisma.sh}
+  NODE_IMAGE: ${NODE_IMAGE:-node}
+  NGINX_IMAGE: ${NGINX_IMAGE:-nginx}
+
+services:
+  db:
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+
+  # Same one-shot migration gate as production, built from the dev image (which
+  # carries the Prisma CLI) so a fresh clone has a migrated database.
+  migrate:
+    image: custotal/api-dev:local
+    build:
+      context: ..
+      dockerfile: docker/dev.Dockerfile
+      target: api-dev
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-custotal}:${POSTGRES_PASSWORD:-custotal}@db:5432/${POSTGRES_DB:-custotal}
+      NODE_ENV: development
+
+  api:
+    image: custotal/api-dev:local
+    build:
+      context: ..
+      dockerfile: docker/dev.Dockerfile
+      target: api-dev
+      args: *build-args
+    # `pnpm dev` runs `node --env-file-if-exists=.env --watch src/index.ts`;
+    # there is no .env in the image, so every setting comes from below.
+    command: ['pnpm', 'dev']
+    # The deployment env file must never leak into a dev container: reset it
+    # rather than inherit it from docker/compose.yaml.
+    env_file: !reset []
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://${POSTGRES_USER:-custotal}:${POSTGRES_PASSWORD:-custotal}@db:5432/${POSTGRES_DB:-custotal}
+      PORT: '4000'
+      # No proxy in front of the dev server.
+      TRUST_PROXY: '0'
+      COOKIE_SECURE: 'false'
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:5173}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      INSTANCE_ENVIRONMENT: development
+      INSTANCE_HOSTNAME: localhost
+      # A debugging session must never race the scheduled purge.
+      MAINTENANCE_PURGE_ENABLED: 'false'
+    # !override replaces the production mapping (8080 is nginx's port, not the
+    # API's) instead of appending to it.
+    ports: !override
+      - '${CUSTOTAL_API_PORT:-4000}:4000'
+    develop:
+      watch:
+        - action: sync
+          path: ../packages/contracts/src
+          target: /app/packages/contracts/src
+        - action: sync
+          path: ../apps/api/src
+          target: /app/apps/api/src
+          # The generated Prisma Client lives in src/ and is produced in the
+          # image; syncing the host's copy would either erase it or push a stale
+          # one. It is regenerated by rebuilding on schema.prisma changes.
+          ignore:
+            - generated/
+        - action: rebuild
+          path: ../apps/api/prisma/schema.prisma
+        - action: rebuild
+          path: ../apps/api/package.json
+        - action: rebuild
+          path: ../pnpm-lock.yaml
+
+  web:
+    image: custotal/web-dev:local
+    build:
+      context: ..
+      dockerfile: docker/dev.Dockerfile
+      target: web-dev
+      args: *build-args
+    command: ['pnpm', 'dev']
+    environment:
+      # The Vite dev proxy forwards same-origin /api/* to the API service, so the
+      # HttpOnly session cookie keeps working exactly as in production.
+      VITE_API_PROXY_TARGET: http://api:4000
+      VITE_ENABLE_MOCKS: 'false'
+      VITE_DEFAULT_CURRENCY: ${VITE_DEFAULT_CURRENCY:-USD}
+    ports: !override
+      - '${CUSTOTAL_HTTP_PORT:-5173}:5173'
+    # `service_healthy` would need a healthcheck, which the dev image
+    # deliberately omits (Vite takes a moment to become ready and the browser is
+    # the real probe).
+    depends_on:
+      api:
+        condition: service_started
+    develop:
+      watch:
+        - action: sync
+          path: ../packages/contracts/src
+          target: /app/packages/contracts/src
+        - action: sync
+          path: ../apps/web/src
+          target: /app/apps/web/src
+        - action: sync
+          path: ../apps/web/public
+          target: /app/apps/web/public
+        - action: sync
+          path: ../apps/web/index.html
+          target: /app/apps/web/index.html
+        - action: rebuild
+          path: ../apps/web/package.json
+        - action: rebuild
+          path: ../apps/web/vite.config.ts
+        - action: rebuild
+          path: ../pnpm-lock.yaml

@@ -1,0 +1,21 @@
+{
+  // Repo-level TypeScript project.
+  //
+  // The apps and the shared packages each own a tsconfig.json; this one covers the
+  // code that belongs to no workspace project — the repo-level automation under
+  // `scripts/` plus the root `vitest.config.ts` — so `pnpm typecheck` cannot leave
+  // a root script unchecked (which is how `scripts/docker-backup.ts` drifted
+  // before). `eslint.config.mjs` is deliberately out of scope: it is JavaScript,
+  // and type-checking it would mean turning on `allowJs`/`checkJs` for the whole
+  // program to validate a file ESLint already parses.
+  //
+  // It emits nothing and exists purely to be typechecked.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "allowImportingTsExtensions": true
+  },
+  "include": ["scripts", "vitest.config.ts"]
+}

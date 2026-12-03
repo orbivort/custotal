@@ -4,6 +4,7 @@ node_modules/
 # ---- Build output ----------------------------------------------------------
 dist/
 .vite/
+.vitest/
 *.tsbuildinfo
 
 # ---- Test coverage ---------------------------------------------------------
@@ -18,9 +19,9 @@ test-results/
 # ---- Local environment files (never commit real secrets) -------------------
 .env
 .env.*
-!.env.example
-!.env.production.example
-!.env.docker.example
+# Every committed template stays visible: `.env.example`, `.env.docker.example`
+# and any future `.env.<env>.example`.
+!.env*.example
 *.local
 
 # ---- Internal workspace (PRDs, reviews, generated handoff files) ------------
@@ -32,17 +33,20 @@ temp/
 # ---- Editor / IDE / assistant state ----------------------------------------
 .vscode/
 .idea/
+.codex/
+.claude/
 .cursor/
-.cursorrules
-*.copilot
+.windsurf/
+.continue/
+.gemini/
+.roo/
+.kiro/
+.openhands/
+.specstory/
 .codebuddy/
-AGENTS.md
-CODEBUDDY.md
+.trae/
+.qoder/
 openspec/
-.agents
-.claude
-.windsurf
-skills-lock.json
 
 # ---- Backups and database dumps --------------------------------------------
 backups/
@@ -53,13 +57,29 @@ backups/
 *.log.*
 
 # ---- Tool caches -----------------------------------------------------------
-# Written when ESLint / Stylelint run with --cache; disposable.
+# Present whenever the linters run with --cache (no script passes the flag yet,
+# but the files must never be committable). Prettier's cache lives under
+# node_modules/.cache and is already covered by the rule above.
 .eslintcache
 .stylelintcache
 
 # ---- OS metadata -----------------------------------------------------------
 .DS_Store
+._*
 Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# ---- Miscellaneous local artifacts ------------------------------------------
+# Merge/patch leftovers, packed tarballs and stray run state. None belong in the
+# repository, and none are worth an "untracked file" in a review diff.
+*.orig
+*.rej
+*.tgz
+*.pid
+.pnpm-store/
+.nyc_output/
+blob-report/
 
 # -----------------------------------------------------------------------------
 # Database & ORM
@@ -68,6 +88,9 @@ Thumbs.db
 # src/generated tree is ignored so git, ESLint, Prettier and Docker agree on the
 # scope; nothing hand-written belongs there.
 **/src/generated/
+# Defensive: no generator writes here today (the client goes to
+# apps/api/src/generated/prisma), but a stray `prisma/generated` output must never
+# become committable if one is ever configured.
 **/prisma/generated/
 
 # NOTE: prisma/migrations/migration_lock.toml is intentionally NOT ignored.

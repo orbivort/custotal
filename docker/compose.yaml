@@ -1,0 +1,180 @@
+# Custotal — production compose stack.
+#
+# Runs PostgreSQL 18, the API, and an nginx-served SPA on one origin. Pending
+# database migrations are applied by a one-shot `migrate` service before the API
+# starts (there is no database seed; provision the first administrator
+# afterwards — see docs/self-hosting.md).
+#
+#   cp .env.docker.example .env.docker    # set POSTGRES_PASSWORD at minimum
+#   pnpm docker:up                        # = docker compose -f docker/compose.yaml --env-file .env.docker up -d --build
+#
+# Run from the REPOSITORY ROOT: every path below is relative to this file, so a
+# bare `docker compose` invocation needs `-f docker/compose.yaml` plus
+# `--env-file .env.docker` (Compose only auto-loads a file literally named `.env`).
+#
+# Uses the SAME file with `DATABASE_URL_OVERRIDE` when the database is managed
+# outside this stack:
+#   DATABASE_URL_OVERRIDE=postgresql://user:pass@db.example.com:5432/custotal?sslmode=require
+#
+# Companion files (see docker/README.md for the full matrix):
+#   docker/compose.dev.yaml     fully containerized dev stack with Compose Watch
+#   docker/compose.parity.yaml  these production images, run with dev env defaults
+#
+# For a production deployment set COOKIE_SECURE=true, point APP_PUBLIC_URL and
+# CORS_ORIGINS at your public origin, and terminate TLS in front of `web`.
+#
+# Images are built locally from this repository by default. To run the images
+# the release pipeline publishes to GHCR, set CUSTOTAL_TAG to a released version
+# (`v1.0.0`, keeping the `v` — the pipeline tags with the release ref verbatim)
+# and CUSTOTAL_REGISTRY to the owner-prefixed registry path (e.g.
+# `ghcr.io/orbivort/`); `pnpm docker:pull` then fetches them instead of building.
+# Only released tags are published — there is no `latest` — and one tag resolves
+# all three images, including the `<tag>-tools` variant below.
+#
+# Note on image names: the repositories are still `custotal-api` /
+# `custotal-web`. They are the *published* artifact names, and renaming them
+# would break every existing self-hosted deployment's pinned CUSTOTAL_TAG, so
+# they intentionally do not follow the `apps/api` / `apps/web` source layout. The
+# compose SERVICE is named `api`, matching the app.
+name: custotal
+
+# Shared API configuration, injected ahead of the single `.env.docker` file so a
+# deployment cannot shoot itself in the foot: `environment` overrides `env_file`.
+# The deployment file still supplies the substituted values on the right-hand
+# side (${…}) and the remaining application settings (SMTP, tenant locale, backup
+# retention, …). The development file `.env` at the workspace root is deliberately
+# never read — see the `api` service.
+x-api-env: &api-env
+  NODE_ENV: production
+  PORT: '4000'
+  # Derived from the POSTGRES_* trio, so the credentials handed to the database
+  # container and the URL the API dials cannot drift apart.
+  # Point DATABASE_URL_OVERRIDE at a database this stack does not manage (managed
+  # Postgres, a sidecar, `?sslmode=require`, …) to bypass the derivation entirely.
+  # A plain `DATABASE_URL` in .env.docker is IGNORED: this `environment` block wins
+  # over `env_file`, which is why the override has its own name.
+  DATABASE_URL: ${DATABASE_URL_OVERRIDE:-postgresql://${POSTGRES_USER:-custotal}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.docker}@db:5432/${POSTGRES_DB:-custotal}}
+  # Behind the bundled nginx proxy: resolve req.ip to the real client so rate
+  # limiting keys per client instead of per proxy address.
+  TRUST_PROXY: '1'
+  COOKIE_SECURE: '${COOKIE_SECURE:-false}'
+  APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:8080}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+  INSTANCE_ENVIRONMENT: production
+  INSTANCE_HOSTNAME: ${INSTANCE_HOSTNAME:-localhost}
+
+# Build arguments shared by every image in this stack. Declared once because all
+# three services build from the same two Dockerfiles, and three inline copies of
+# the same set is how they drift apart. Every default is upstream's own value, so
+# an absent `.env.docker` entry changes nothing:
+#   NPM_REGISTRY           npm/pnpm registry used by Corepack and `pnpm install`.
+#   APT_MIRROR             Debian archive root for the `openssl` layer — the
+#                          slowest single download in a cold build.
+#   PRISMA_ENGINES_MIRROR  Prisma engine binaries (not on npm), fetched at build
+#                          time and again by `prisma migrate deploy` in `tools`.
+#                          Host root only — Prisma appends the channel, commit and
+#                          platform segments itself (a `/all_commits` suffix here
+#                          duplicates the channel and 404s every engine download).
+#   NODE_IMAGE/NGINX_IMAGE base-image repositories, for a pull-through cache.
+# Set any of them in `.env.docker` (group 11) to build through a mirror; see
+# docs/self-hosting.md. They reach the Dockerfiles as `--build-arg` only — nothing
+# here becomes a container environment variable.
+x-build-args: &build-args
+  NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
+  APT_MIRROR: ${APT_MIRROR:-http://deb.debian.org}
+  PRISMA_ENGINES_MIRROR: ${PRISMA_ENGINES_MIRROR:-https://binaries.prisma.sh}
+  NODE_IMAGE: ${NODE_IMAGE:-node}
+  NGINX_IMAGE: ${NGINX_IMAGE:-nginx}
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-custotal}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.docker}
+      POSTGRES_DB: ${POSTGRES_DB:-custotal}
+    volumes:
+      # PostgreSQL 18 stores its cluster in a major-version subdirectory, so the
+      # volume belongs on the parent path (mounting the legacy data directory
+      # makes the entrypoint refuse to start).
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  # One-shot migration job. It builds the API Dockerfile's `tools` target — the
+  # only one that carries the Prisma CLI and the pre-fetched schema engine — so
+  # this runs offline as the non-root user while the API image stays
+  # production-only. The tag is a variant of the API image, so a released tag
+  # (`CUSTOTAL_TAG=v1.0.0`) pulls the matching `:v1.0.0-tools` build.
+  migrate:
+    image: ${CUSTOTAL_REGISTRY:-}custotal-api:${CUSTOTAL_TAG:-local}-tools
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+      target: tools
+      args: *build-args
+    # Migrations need nothing beyond DATABASE_URL from the shared anchor, so
+    # `.env.docker` is intentionally not loaded into this one-shot job.
+    environment: *api-env
+    command: ['node', 'node_modules/prisma/build/index.js', 'migrate', 'deploy']
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    image: ${CUSTOTAL_REGISTRY:-}custotal-api:${CUSTOTAL_TAG:-local}
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+      target: runtime
+      args: *build-args
+    restart: unless-stopped
+    # The single Docker environment file — the same one Compose substitutes from
+    # (`--env-file .env.docker`): SMTP, tenant locale, backup retention, purge
+    # schedule, … Keys it omits keep their built-in default (src/config.ts), and
+    # the `environment` block below still wins for the keys Compose owns. The
+    # development file `.env` is never read: it targets `pnpm dev` (localhost
+    # database, NODE_ENV=development, development origins and identity) and would
+    # blend a development environment and its credentials into a deployment.
+    # Start from `.env.docker.example`.
+    # The Compose-only keys in that file (POSTGRES_*, CUSTOTAL_TAG, ports) also
+    # reach this container; the application ignores them.
+    env_file:
+      - path: ../.env.docker
+        required: false
+    environment:
+      <<: *api-env
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - backups:/app/apps/api/backups
+    # The API drains in-flight requests on SIGTERM within a 10 s window
+    # (src/index.ts); give Docker room to let that finish.
+    stop_grace_period: 30s
+
+  web:
+    image: ${CUSTOTAL_REGISTRY:-}custotal-web:${CUSTOTAL_TAG:-local}
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      target: runtime
+      args: *build-args
+    restart: unless-stopped
+    ports:
+      - '${CUSTOTAL_HTTP_PORT:-8080}:8080'
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  backups:

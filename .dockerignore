@@ -3,6 +3,12 @@
 # Both Dockerfiles use the repository root as their build context, so this file
 # keeps that context small and guarantees that local state and secrets never
 # reach an image layer.
+#
+# PATTERN SEMANTICS: Docker anchors every pattern at the context root and `*`
+# never crosses a `/`, so a bare `foo` excludes only `./foo` — unlike
+# .gitignore, where a bare pattern matches at any depth. Anything that can appear
+# inside a package therefore needs its own `**/` line, which is why several
+# patterns below appear twice.
 
 # --- Version control, CI and editor state ------------------------------------
 .git
@@ -16,8 +22,20 @@
 .cursorrules
 *.copilot
 .codebuddy
+.codex
+.claude
+.windsurf
+.continue
+.gemini
+.roo
+.kiro
+.openhands
+.specstory
+.trae
+.qoder
 .svn
 AGENTS.md
+CLAUDE.md
 CODEBUDDY.md
 openspec
 
@@ -31,18 +49,27 @@ dist
 .vite
 **/.vite
 *.tsbuildinfo
+**/*.tsbuildinfo
 .eslintcache
+**/.eslintcache
 .stylelintcache
+**/.stylelintcache
 # Prisma's generated client is produced inside the image (pnpm db:generate);
 # a locally generated copy must not be uploaded in the build context.
 **/src/generated
 
 # --- Tests, reports and local run state --------------------------------------
-packages/backend/test
-packages/frontend/e2e
-packages/frontend/src/test
-**/*.test.tsx
+# Docker patterns have no brace expansion, so each extension needs its own line.
+apps/api/test
+apps/web/e2e
+apps/web/src/test
 **/*.test.ts
+**/*.test.tsx
+**/*.spec.ts
+**/*.spec.tsx
+# The suites never run inside the image, so their Vitest configs are dropped too.
+# Nothing in the build context imports them; no Dockerfile copies them.
+**/vitest*.config.ts
 coverage
 **/coverage
 playwright-report
@@ -50,34 +77,50 @@ playwright-report
 test-results
 **/test-results
 temp
+**/temp
 backups
 **/backups
 *.log
+**/*.log
 *.log.*
+**/*.log.*
 *.dump
+**/*.dump
 
 # --- Local environment files and secrets (never baked into an image) ---------
+# The `**/` forms matter: an `apps/web/.env.local` left on disk must never reach
+# a layer just because it is not at the repository root.
 .env
 .env.*
+**/.env
+**/.env.*
 *.local
+**/*.local
 
 # --- Documentation (not needed to build or run the images) -------------------
-# LICENSE and NOTICE are deliberately kept in the context so the shipped images
-# can include them (Apache-2.0 §4 requires them with distributed builds).
+# LICENSE, NOTICE and THIRD-PARTY-NOTICES.md are deliberately kept in the context
+# so the shipped images can include them (Apache-2.0 §4 requires them with
+# distributed builds, and the bundled MIT/BSD/OFL components require their notices
+# to travel with the binaries).
 docs
 **/docs
 *.md
 **/*.md
 !README.md
+!THIRD-PARTY-NOTICES.md
 
-# --- Compose files (not needed inside the images) ----------------------------
+# --- Container build configuration (configures the build, not the image) -----
+# Compose, bake and the dev Dockerfile live in docker/ and never belong inside an
+# image. Excluding the directory does not stop BuildKit from reading
+# docker/dev.Dockerfile: the Dockerfile is sent separately from the context.
+docker
 Dockerfile*
-compose*.yml
-docker-compose*.yml
-.docker
 .dockerignore
-.docker-compose
 
 # --- OS metadata -------------------------------------------------------------
 .DS_Store
+**/.DS_Store
 Thumbs.db
+**/Thumbs.db
+Desktop.ini
+**/Desktop.ini

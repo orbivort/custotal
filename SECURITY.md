@@ -37,10 +37,10 @@ Please give us a reasonable opportunity to release a fix before public disclosur
 
 In scope:
 
-- The backend API in `packages/backend` (authentication, sessions, RBAC, rate limiting, CSRF,
+- The backend API in `apps/api` (authentication, sessions, RBAC, rate limiting, CSRF,
   input handling, data exposure).
-- The frontend SPA in `packages/frontend` (XSS, unsafe rendering, secret handling).
-- The operational scripts in `packages/backend/scripts`.
+- The frontend SPA in `apps/web` (XSS, unsafe rendering, secret handling).
+- The operational scripts in `apps/api/scripts`.
 - CI workflows and dependency/supply-chain configuration.
 
 Out of scope:
@@ -50,14 +50,14 @@ Out of scope:
 - Findings that require a pre-compromised host, physical access, or a malicious database
   administrator.
 - Denial of service through unrealistic traffic volumes that the documented single-instance limits
-  are not intended to absorb (see `packages/backend/docs/operations-notes.md`).
+  are not intended to absorb (see `apps/api/docs/operations-notes.md`).
 
 ## Security design notes
 
 Custotal is self-hosted and single-tenant. For operators, the relevant hardening guidance is
 maintained in:
 
-- [`packages/backend/docs/operations-notes.md`](packages/backend/docs/operations-notes.md) — security
+- [`apps/api/docs/operations-notes.md`](apps/api/docs/operations-notes.md) — security
   behavior, defaults, and single-instance limitations.
 - [`docs/self-hosting.md`](docs/self-hosting.md) — production configuration checklist.
 
@@ -70,7 +70,7 @@ security headers, and no PII in production logs.
 - **CodeQL** (security-extended) on every push and pull request, plus weekly. The
   evaluated alerts — fixed, and the few reviewed false positives suppressed in
   `.github/codeql/codeql-config.yml` — are recorded in
-  `packages/backend/docs/operations-notes.md` (§9).
+  `apps/api/docs/operations-notes.md` (§9).
 - **Dependency review** on pull requests — fails on high-severity advisories and GPL/AGPL-family
   licenses.
 - **`pnpm audit`** weekly on the full lockfile.

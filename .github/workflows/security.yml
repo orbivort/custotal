@@ -40,6 +40,11 @@ jobs:
       # Install dependencies so CodeQL can resolve imports and type info,
       # which substantially improves JS/TS analysis fidelity.
       - run: pnpm install --frozen-lockfile
+      # The API imports the generated Prisma Client (gitignored), so it must
+      # exist before analysis starts: otherwise every one of those imports
+      # resolves to nothing and the database surface drops out of the
+      # data-flow model. Same prerequisite the `quality` job documents.
+      - run: pnpm db:generate
       - uses: github/codeql-action/init@v4
         with:
           languages: javascript-typescript
@@ -47,7 +52,7 @@ jobs:
           queries: security-extended
           # Reviewed suppressions (generated files, query false positives) with
           # the reasoning for each; see the "CodeQL alert triage" section of
-          # packages/backend/docs/operations-notes.md.
+          # apps/api/docs/operations-notes.md.
           config-file: ./.github/codeql/codeql-config.yml
       - uses: github/codeql-action/autobuild@v4
       - uses: github/codeql-action/analyze@v4

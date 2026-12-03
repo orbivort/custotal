@@ -1,10 +1,10 @@
 # API Reference
 
 The Custotal backend exposes a JSON REST API under `/api`. The frontend consumes exactly these
-endpoints through its service modules (`packages/frontend/src/features/*/*Api.ts`); there is no
+endpoints through its service modules (`apps/web/src/features/*/*Api.ts`); there is no
 separate private API.
 
-> The Express routers in `packages/backend/src/routes/` are the authoritative source. This page
+> The Express routers in `apps/api/src/routes/` are the authoritative source. This page
 > summarizes paths, access levels, and cross-cutting conventions.
 
 ## Access levels

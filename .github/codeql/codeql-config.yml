@@ -5,7 +5,7 @@
 # vendored file) or when the query's model cannot express this application's
 # design and the mitigation is pinned by tests. Findings that CAN be fixed
 # belong in the code — the evaluation of each alert is recorded in the
-# "CodeQL alert triage" section of packages/backend/docs/operations-notes.md.
+# "CodeQL alert triage" section of apps/api/docs/operations-notes.md.
 name: Custotal CodeQL configuration
 
 paths-ignore:
@@ -14,7 +14,7 @@ paths-ignore:
   # lost on the next upgrade. It is development-only tooling: the worker is
   # registered only under `import.meta.env.DEV` (src/main.tsx ->
   # src/mocks/browser.ts), so it never runs in a deployed build.
-  - packages/frontend/public/mockServiceWorker.js
+  - apps/web/public/mockServiceWorker.js
 
 query-filters:
   # js/missing-token-validation only recognises cookie-based sessions guarded by

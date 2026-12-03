@@ -984,4 +984,4 @@ every account.
   workspace **administrator**.
 - For how the server is run, configured, backed up, or upgraded, see
   [Self-hosting](self-hosting.md) and the
-  [operations notes](../packages/backend/docs/operations-notes.md).
+  [operations notes](../apps/api/docs/operations-notes.md).

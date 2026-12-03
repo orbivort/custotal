@@ -1,22 +1,24 @@
-// Workspace-wide Vitest 4 configuration.
+// Workspace-wide Vitest configuration.
 //
 // Root-only concerns live here (they are NOT allowed in project configs):
-//   - `projects`: Vitest 4's monorepo mechanism (the former `workspace`
-//     option was removed). Each folder under packages/ is discovered as a
-//     project via its own vitest.config.ts, so `vitest run` at the root
-//     executes every package's suite with per-package settings preserved.
+//   - `projects`: Vitest's monorepo mechanism (the former `workspace`
+//     option was removed in v4). Each project under apps/ and packages/ is
+//     discovered via its own vitest.config.ts, so `vitest run` at the root
+//     executes every project's suite with per-project settings preserved.
 //   - `coverage`: applied once for the whole process and reported across all
-//     projects. Since Vitest 4 removed `coverage.all`, `include` must be
+//     projects. `coverage.all` no longer exists, so `include` must be
 //     explicit — it is what brings untested source files into the report.
 //
-// NOTE: Vitest 4 only honors `coverage.include` when a single project is run
-// from its own directory, so each package's tier configs also carry a
-// coverage block scoped to their `src/`. The backend tiers import one shared
-// block (test/support/vitest-shared.ts) so the copies cannot drift apart.
+// NOTE: the block below is the ONLY one that applies to a root invocation —
+// including `--project <name>` runs. A package's own coverage block is used
+// only when its script runs inside the package directory (e.g.
+// `cd apps/web && vitest run --coverage`), which is why those blocks stay
+// scoped to `src/`. The backend tiers import one shared block
+// (test/support/vitest-shared.ts) so the three copies cannot drift apart.
 //
-// Run subsets with `--project backend-unit` / `--project frontend` (glob and
-// negation patterns are supported).
-import { configDefaults, defineConfig } from 'vitest/config';
+// Run subsets with `--project api-unit` / `--project frontend` /
+// `--project contracts` (glob and negation patterns are supported).
+import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
@@ -24,26 +26,45 @@ export default defineConfig({
     // configs — backend splits unit / integration / e2e into one config per
     // tier because the tiers need mutually exclusive globalSetup / env /
     // parallelism settings — hence the `vitest*` pattern rather than a bare
-    // directory glob. (Vitest 4.1.x does not resolve inline `projects`
-    // declared inside a glob-discovered config file, so per-tier files are
-    // the supported shape here.)
-    projects: ['packages/*/vitest*.config.ts'],
+    // directory glob. One file per tier also stays the supported shape because
+    // each package script invokes its tier with an explicit `--config`, and
+    // Vitest no longer searches parent directories for a config file.
+    projects: ['apps/*/vitest*.config.ts', 'packages/*/vitest*.config.ts'],
     coverage: {
-      provider: 'v8',
-      include: ['packages/*/src/**/*.{ts,tsx}'],
+      // Vitest 5 matches coverage paths RELATIVE TO EACH PROJECT ROOT, so a
+      // workspace-prefixed pattern (`apps/*/src/**`) matches nothing when
+      // projects are selected with `--project` — the reporter then sees an
+      // empty report and the thresholds pass vacuously. The leading `**/`
+      // covers both shapes: `src/x.ts` in `--project` mode and
+      // `apps/web/src/x.ts` in a whole-workspace run.
+      include: ['**/src/**/*.{ts,tsx}'],
+      // Vitest 5 no longer ships default coverage excludes
+      // (`configDefaults.coverage.exclude` is an empty array), so everything
+      // that must stay out of the report is spelled out here — including
+      // node_modules, which `**/src/**` would otherwise reach in a
+      // whole-workspace run.
       exclude: [
-        ...(configDefaults.coverage.exclude ?? []),
+        '**/node_modules/**',
+        '**/dist/**',
         '**/*.d.ts',
+        '**/*.{test,spec}.{ts,tsx}',
         // Frontend test bootstrap, not application code.
         '**/src/test/**',
+        '**/src/mocks/**',
+        // Generated Prisma Client (apps/api/src/generated/prisma): a build
+        // artifact, ignored by git/ESLint/Prettier/Docker. Counting it here
+        // would make the whole-workspace floor depend on generated code.
+        '**/src/generated/**',
       ],
       // `lcov` produces coverage/lcov.info, the format Codecov ingests in CI
       // (see .github/workflows/ci.yml); `text` is the console summary and
-      // `html` the browsable local report.
+      // `html` the browsable local report. Listing `text`/`html` is what drops
+      // the default `clover` and `json` reports.
       reporter: ['text', 'html', 'lcov'],
       // Whole-workspace floor, applied when running coverage across every
-      // project (e.g. `pnpm test:coverage`). Package-scoped runs enforce the
-      // same thresholds via their own configs.
+      // project (e.g. `pnpm test:coverage`) or a subset via `--project`.
+      // A single tier run (`--project api-unit`) therefore cannot clear it —
+      // the backend script runs all three tiers together, as before.
       thresholds: {
         lines: 85,
         functions: 85,

@@ -5,7 +5,8 @@
 #
 # Given a version, this workflow:
 #   1. validates that it is SemVer and refuses to reuse an existing tag,
-#   2. rewrites `version` in every workspace package.json,
+#   2. rewrites `version` in the root `package.json` -- the only manifest that
+#      carries a release version (apps stay pinned at 0.0.0),
 #   3. drafts a Keep a Changelog entry from the Conventional Commits merged
 #      since the previous release tag,
 #   4. opens (or, on a re-run, refreshes) a `release/vX.Y.Z` pull request
@@ -158,15 +159,13 @@ jobs:
           cat > "$RUNNER_TEMP/bump-version.mjs" <<'NODE'
           import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 
-          // Every version in the workspace. The root manifest drives the
-          // repository, the backend manifest is read at runtime by the API's
-          // `/api/health` payload, and the frontend manifest is stamped into
-          // the built bundle.
-          const MANIFESTS = [
-            'package.json',
-            'packages/backend/package.json',
-            'packages/frontend/package.json',
-          ];
+          // The workspace root manifest is the ONLY place the release version is
+          // written. Both apps read it: `apps/web/vite.config.ts` stamps it into
+          // the bundle and `apps/api/src/config.ts` serves it from `/api/health`.
+          // Their own manifests stay at 0.0.0, so a release cannot be applied to
+          // some packages and not others — the failure this list used to guard
+          // against is now structurally impossible.
+          const MANIFESTS = ['package.json'];
 
           // Anchor to each file's first top-level `"version"` so the dependency
           // blocks below it are never touched, and rewrite nothing else — that
@@ -191,15 +190,6 @@ jobs:
           }
 
           if (failed) throw new Error('a manifest has no version to bump');
-
-          // The three manifests must agree before the bump: a mismatch means an
-          // earlier release was applied to only some of them, and tagging now
-          // would ship inconsistent metadata.
-          if (current.size !== 1) {
-            throw new Error(
-              `manifests disagree on the current version: ${[...current].join(', ')}`,
-            );
-          }
 
           const [from] = current;
           for (const [manifest, { source, from: before }] of sources) {
@@ -497,9 +487,10 @@ jobs:
 
           ### What this changes
 
-          - \`version\` \`${PREVIOUS_VERSION}\` -> \`${VERSION}\` in \`package.json\`,
-            \`packages/backend/package.json\` and \`packages/frontend/package.json\`. The backend
-            manifest is read at runtime, so \`GET /api/health\` reports the new version.
+          - \`version\` \`${PREVIOUS_VERSION}\` -> \`${VERSION}\` in the root \`package.json\`
+            -- the only manifest that carries a release version. The apps keep their
+            pinned \`0.0.0\` and read the root value, so the SPA bundle and
+            \`GET /api/health\` both report the new version without a second edit.
           - A \`## [${VERSION}] - ${date}\` section in \`CHANGELOG.md\`. When notes are already
             staged under \`## [Unreleased]\`, that heading is renamed to the version in place so
             every staged entry survives; otherwise the section is inserted above the previous
@@ -541,11 +532,7 @@ jobs:
           # Guarantees the release PR satisfies the quality gate's
           # `format:check` instead of relying on the generator being
           # prettier-perfect.
-          pnpm exec prettier --write \
-            CHANGELOG.md \
-            package.json \
-            packages/backend/package.json \
-            packages/frontend/package.json
+          pnpm exec prettier --write CHANGELOG.md package.json
 
       - name: Push the release branch
         id: branch
@@ -557,7 +544,7 @@ jobs:
           branch="release/${TAG}"
           echo "name=${branch}" >> "$GITHUB_OUTPUT"
 
-          git add -- CHANGELOG.md package.json packages/backend/package.json packages/frontend/package.json
+          git add -- CHANGELOG.md package.json
 
           if git diff --cached --quiet; then
             # Nothing to change. That is benign only when the release branch

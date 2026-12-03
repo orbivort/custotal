@@ -22,6 +22,3 @@ indent_size = 2
 
 [*.{ps1,bat,cmd}]
 end_of_line = crlf
-
-[Makefile]
-indent_style = tab

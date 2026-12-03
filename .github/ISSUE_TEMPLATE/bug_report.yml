@@ -52,7 +52,7 @@ body:
     id: version
     attributes:
       label: Custotal version
-      description: Shown in the browser tab title, or in `packages/frontend/package.json`.
+      description: Shown in the browser tab title, or in `apps/web/package.json`.
       placeholder: '1.0.0'
     validations:
       required: true

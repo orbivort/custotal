@@ -1,19 +1,47 @@
 # Prettier reads BOTH .gitignore and .prettierignore by default (`--ignore-path`
-# defaults to [.gitignore, .prettierignore]), so entries here are additive: only
-# output .gitignore does not already cover (Prisma's generated client) and the
-# tracked lockfile genuinely need listing. The other entries are kept explicit so
-# this file stays correct if Prettier is run with a custom --ignore-path.
-packages/*/dist
-packages/*/coverage
-packages/*/node_modules
-# Prisma's generated client (packages/backend/src/generated/prisma) — a disposable
+# defaults to [.gitignore, .prettierignore]), so on the host most of these paths
+# are already covered. They are repeated deliberately: docker/dev.Dockerfile
+# copies this file WITHOUT .gitignore (it is not in the Docker build context) and
+# runs `pnpm format:check` there, so this list must be self-sufficient for the
+# container and the host to agree. One idiom (`**/`) throughout, so nothing drifts
+# when a new workspace package is added.
+
+# Dependencies, build output and caches.
+**/node_modules
+**/dist
+**/coverage
+**/.vite
+**/*.tsbuildinfo
+
+# Prisma's generated client (apps/api/src/generated/prisma) — a disposable
 # build artifact produced by `pnpm db:generate`; never reformat it.
-packages/*/src/generated
-packages/*/playwright-report
-packages/*/test-results
-packages/*/e2e/.auth
-node_modules
+**/src/generated
+
+# Test and browser-suite artifacts (report HTML, traces, auth storage states).
+**/playwright-report
+**/test-results
+**/e2e/.auth
+
+# Local tool state: may hold markdown that is not part of the project.
+.vscode/
+.idea/
+.codex/
+.claude/
+.cursor/
+.windsurf/
+.continue/
+.gemini/
+.roo/
+.kiro/
+.openhands/
+.specstory/
+.codebuddy/
+.trae/
+.qoder/
+openspec/
+**/.svn
 temp
+
+# pnpm rewrites the lockfile in its own serialization; formatting it would
+# produce permanent diffs against every `pnpm install`.
 pnpm-lock.yaml
-.codebuddy
-.svn

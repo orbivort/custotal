@@ -6,19 +6,27 @@ database.
 
 > **Single-instance constraint:** the current backend assumes exactly one process (in-memory rate
 > limiting and an in-process purge timer). See
-> [operations notes](../packages/backend/docs/operations-notes.md) before scaling out.
+> [operations notes](../apps/api/docs/operations-notes.md) before scaling out.
 
 ## Prerequisites
 
-- Node `^24.19.0` and pnpm `^11.21.0`.
-- PostgreSQL `18+` (the schema uses the built-in `uuidv7()` default).
+- **Docker with Compose v2.24 or newer** — required in every setup, because PostgreSQL is part of it.
+- For a from-source install: Node `^24.19.0` and pnpm `^11.21.0`.
 - For production email delivery: an SMTP server for invitations and password resets.
 - A reverse proxy (nginx, Caddy, …) that terminates TLS and serves the SPA and API from one origin.
 
-Only Docker is required for the [Docker path](#docker) below; the Node/pnpm prerequisites apply to a
-from-source install. The `pnpm docker:*` wrappers used there are optional convenience — every one of
-them is a thin wrapper around a `docker compose --env-file .env.docker <command>`, so the Docker path
-works without Node and pnpm.
+PostgreSQL `18+` is mandatory — the schema uses the built-in `uuidv7()` default — but it is always the
+pinned `postgres:18-alpine` image, never a host package to install or a server to provision:
+
+- **Docker path** — the `db` service of `docker/compose.yaml` runs it on the internal Compose network.
+- **From source** — `pnpm docker:db:up` runs the same image and publishes it on `POSTGRES_PORT`
+  (default 5432), so the host API process reaches it exactly as if it were local.
+
+A database outside the stack is still supported through `DATABASE_URL_OVERRIDE` (managed Postgres, a
+sidecar, `?sslmode=require`); in that case `db` is simply unused. The `pnpm docker:*` wrappers are
+optional convenience — each is a thin wrapper around
+`docker compose -f docker/compose.yaml --env-file .env.docker <command>`, so the Docker path works
+without Node and pnpm.
 
 ## Docker
 
@@ -31,22 +39,24 @@ cp .env.docker.example .env.docker    # set POSTGRES_PASSWORD at minimum
 pnpm docker:up                        # builds both images and starts the stack
 ```
 
-Without Node and pnpm, that second line is `docker compose --env-file .env.docker up -d --build`.
+Without Node and pnpm, that second line is
+`docker compose -f docker/compose.yaml --env-file .env.docker up -d --build` — the compose file is
+not at the repository root, so `-f` is required in addition to the env file.
 
 `.env.docker` is the single environment file the stack reads — database credentials, public origin,
 image tag, and the application settings (SMTP, locale, retention). The root `package.json` `docker:*`
-scripts pass `--env-file .env.docker` for you; a raw `docker compose` call still needs it, because
-Compose only auto-loads a file named `.env`. See [Configuration](#configuration).
+scripts pass both flags for you; a raw `docker compose` call still needs them. See
+[Configuration](#configuration).
 
 The workspace is then served from <http://localhost:8080>; PostgreSQL and the API stay on the
 internal Compose network. Compose starts four services:
 
-| Service   | Role                                                                     |
-| --------- | ------------------------------------------------------------------------ |
-| `db`      | PostgreSQL 18 with the data directory on a named volume.                 |
-| `migrate` | One-shot `prisma migrate deploy` from the backend `tools` image (below). |
-| `backend` | Express API on port 4000, non-root, with a `/health` database probe.     |
-| `web`     | nginx serving the SPA and proxying `/api` and `/health` to the API.      |
+| Service   | Role                                                                 |
+| --------- | -------------------------------------------------------------------- |
+| `db`      | PostgreSQL 18 with the data directory on a named volume.             |
+| `migrate` | One-shot `prisma migrate deploy` from the API `tools` image (below). |
+| `api`     | Express API on port 4000, non-root, with a `/health` database probe. |
+| `web`     | nginx serving the SPA and proxying `/api` and `/health` to the API.  |
 
 ### Configuration
 
@@ -55,12 +65,12 @@ One file configures the whole stack: **`.env.docker`** at the repository root, c
 
 - the values Compose substitutes — database credentials, published ports, image tag, registry, and
   the public origin (`APP_PUBLIC_URL`, `CORS_ORIGINS`, `COOKIE_SECURE`, `INSTANCE_HOSTNAME`); and
-- the application settings injected into the `backend` container — SMTP, tenant locale, backup
+- the application settings injected into the `api` container — SMTP, tenant locale, backup
   retention, purge schedule.
 
 Because Compose reads that one file twice (for `$…` substitution and as the API's `env_file`), a value
 can no longer be set in one place and silently read from another. Precedence for the API container is
-built-in defaults (`packages/backend/src/config.ts`) → `.env.docker` → the Compose `environment`
+built-in defaults (`apps/api/src/config.ts`) → `.env.docker` → the Compose `environment`
 blocks, which own `NODE_ENV`, `PORT`, `DATABASE_URL`, `TRUST_PROXY`, and `INSTANCE_ENVIRONMENT`. Any
 key the file omits keeps its built-in default.
 
@@ -72,12 +82,14 @@ and they behave the same in PowerShell, `cmd.exe`, bash and CI:
 - `pnpm docker:ps`, `pnpm docker:logs` — status and follow logs.
 - `pnpm docker:pull` — fetch the pinned images for an upgrade.
 - `pnpm docker:migrate` — run the one-shot migration job manually.
-- `pnpm docker:dev` — the `docker-compose.dev.yml` override stack.
+- `pnpm docker:parity` — the production images with developer defaults (published ports, no secure
+  cookie), for inspecting the real containers.
+- `pnpm docker:dev` — the containerized hot-reload stack for working on the code.
 
-Commands without a wrapper (backups, `exec`, the first administrator) still pass the flag:
+Commands without a wrapper (backups, `exec`, the first administrator) still pass both flags:
 
 ```bash
-docker compose --env-file .env.docker ps
+docker compose -f docker/compose.yaml --env-file .env.docker ps
 ```
 
 To drop the flag entirely for a shell session — not portable to `cmd.exe` or CI — export it:
@@ -86,12 +98,23 @@ To drop the flag entirely for a shell session — not portable to `cmd.exe` or C
 export COMPOSE_ENV_FILES=.env.docker    # PowerShell: $env:COMPOSE_ENV_FILES = '.env.docker'
 ```
 
-> **The Docker stack deliberately does not read `packages/backend/.env`.** That file belongs to the
-> from-source / `pnpm dev` setup: it points at a localhost database and carries development origins
-> and identity (`NODE_ENV=development`, `INSTANCE_ENVIRONMENT=development`,
+> **The Docker stack deliberately does not read the workspace-root `.env`.** That file belongs to
+> development: it points at a localhost database and carries development origins and identity
+> (`NODE_ENV=development`, `INSTANCE_ENVIRONMENT=development`,
 > `APP_PUBLIC_URL=http://localhost:5173`). Reading it in a deployment would silently blend a
-> development environment — and its credentials — into production. Deployment settings previously
-> kept in `packages/backend/.env.docker` (or in a root `.env`) now belong in the root `.env.docker`.
+> development environment — and its credentials — into production. The two files are never merged:
+> `.env` is for `pnpm dev` / `pnpm docker:dev`, `.env.docker` is for the deployment stack.
+>
+> **`DATABASE_URL` is derived, not written.** The stack composes it from `POSTGRES_USER`,
+> `POSTGRES_PASSWORD` and `POSTGRES_DB`, so the credentials handed to the database container and the
+> URL the API dials cannot drift. A `DATABASE_URL` written in `.env.docker` is therefore _ignored_
+> (the Compose `environment` block wins over `env_file`); `pnpm check:env` reports it. To use a
+> database this stack does not manage — managed PostgreSQL, a sidecar, `?sslmode=require` — set
+> `DATABASE_URL_OVERRIDE` instead:
+>
+> ```dotenv
+> DATABASE_URL_OVERRIDE=postgresql://user:pass@db.example.com:5432/custotal?sslmode=require
+> ```
 
 `COOKIE_SECURE` must be `true` once TLS terminates in front of `web`, and `APP_PUBLIC_URL` /
 `CORS_ORIGINS` must be the exact public origin — invite/reset links and the CSRF origin check depend
@@ -108,7 +131,7 @@ behave exactly as before when it is omitted. When npmjs.org is slow or unreachab
 mirror (used for Corepack fetching pnpm and for every `pnpm install`):
 
 ```bash
-docker build -f packages/backend/Dockerfile \
+docker build -f apps/api/Dockerfile \
   --build-arg NPM_REGISTRY=your-mirror-registry \
   -t custotal-backend .
 ```
@@ -128,7 +151,8 @@ binary host, not npm.
 There is no registration flow, so provision the first administrator once the stack is up:
 
 ```bash
-docker compose --env-file .env.docker exec -e ADMIN_EMAIL=you@example.com backend \
+docker compose -f docker/compose.yaml --env-file .env.docker exec \
+  -e ADMIN_EMAIL=you@example.com api \
   node scripts/create-admin.ts
 ```
 
@@ -137,7 +161,7 @@ it at first sign-in.
 
 ### Migrations
 
-The `migrate` service applies pending migrations before `backend` starts, which waits for it to exit
+The `migrate` service applies pending migrations before `api` starts, which waits for it to exit
 successfully (`service_completed_successfully`). Keeping migrations out of the API container makes
 start-up deterministic and avoids races. To run them manually:
 
@@ -145,7 +169,7 @@ start-up deterministic and avoids races. To run them manually:
 pnpm docker:migrate
 ```
 
-The backend Dockerfile builds two targets and Compose uses both:
+The API Dockerfile builds two targets and Compose uses both:
 
 | Image                          | Target    | Role                                                                                                      |
 | ------------------------------ | --------- | --------------------------------------------------------------------------------------------------------- |
@@ -163,7 +187,7 @@ tag could never resolve the `migrate` job's image.
 Because the API image ships no Prisma CLI, `RUN_MIGRATIONS=true` works on the `tools` image only: the
 API entrypoint detects the missing CLI, says so, and exits instead of serving an unmigrated database.
 To still fold migrations into API start-up — a single-container install — run the API from that image
-by pointing the `backend` service at it in a Compose override (`services.backend.build.target: tools`
+by pointing the `api` service at it in a Compose override (`services.api.build.target: tools`
 plus the matching `-tools` image), then set `RUN_MIGRATIONS=true` in `.env.docker`.
 
 ### TLS
@@ -186,12 +210,13 @@ pnpm docker:backup
 It reads `.env.docker` for the Compose environment, writes to `backups/` (override with `BACKUP_DIR`)
 as `custotal-<timestamp>.dump`, and applies the retention window (override with `BACKUP_RETENTION_DAYS`).
 Schedule it from cron / Task Scheduler, then follow the
-[restore procedure](../packages/backend/docs/restore-procedure.md) to verify a restore.
+[restore procedure](../apps/api/docs/restore-procedure.md) to verify a restore.
 
 To do it by hand on a POSIX shell instead:
 
 ```bash
-docker compose --env-file .env.docker exec -T db pg_dump -U custotal -d custotal --format=custom --no-owner \
+docker compose -f docker/compose.yaml --env-file .env.docker exec -T db pg_dump \
+  -U custotal -d custotal --format=custom --no-owner \
   > backups/custotal-$(date +%F).dump
 ```
 
@@ -205,7 +230,7 @@ pnpm docker:up      # the migrate service applies new migrations first
 ### Constraints and image verification
 
 The backend is deliberately single-instance: rate limiting is in-process and the purge scheduler is
-an in-process timer, so do not scale `backend` beyond one replica. Released images are published with
+an in-process timer, so do not scale `api` beyond one replica. Released images are published with
 an SBOM and a provenance attestation (inspect them with `docker buildx imagetools inspect`); scan a
 pinned tag with your preferred scanner and refresh it as part of routine patching.
 
@@ -214,18 +239,20 @@ pinned tag with your preferred scanner and refresh it as part of routine patchin
 ```bash
 pnpm install --frozen-lockfile
 
-# Frontend production bundle → packages/frontend/dist
+# Frontend production bundle → apps/web/dist
 pnpm build
 
-# Backend: configure packages/backend/.env first (see below), then:
-pnpm --filter @custotal/backend db:migrate:deploy
+# API: configure the workspace-root .env first (see below), then:
+pnpm --filter @custotal/api db:migrate:deploy
 ```
 
 ## Configuration
 
-For a from-source install, backend settings live in `packages/backend/.env` (see `.env.example` for
-the annotated master list); the Docker stack configures the same settings through its single
-`.env.docker` file (see above). The variables that most affect a production deployment:
+For a from-source install, every setting lives in one `.env` at the workspace root (see
+`.env.example` for the annotated master list) — the API, the Prisma CLI, the operator scripts and
+Vite all read it, and only `VITE_`-prefixed keys reach the browser. The Docker stack configures the
+same settings through its separate single `.env.docker` file (see above). The variables that most
+affect a production deployment:
 
 | Variable                              | Notes                                                                                           |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -245,7 +272,7 @@ the annotated master list); the Docker stack configures the same settings throug
 The backend logs a set of **production configuration warnings** at startup for unsafe combinations
 (`COOKIE_SECURE=false`, localhost `APP_PUBLIC_URL`, empty `CORS_ORIGINS`, unset `TRUST_PROXY`).
 
-Frontend build-time variables (`packages/frontend/.env.local` or your CI environment):
+Frontend build-time variables (`VITE_*` in the root `.env`, or your CI environment):
 
 | Variable                | Notes                                                                   |
 | ----------------------- | ----------------------------------------------------------------------- |
@@ -261,7 +288,7 @@ There is no registration flow and user creation is admin-guarded, so a freshly m
 no way to sign in. Provision the first administrator with:
 
 ```bash
-ADMIN_EMAIL=you@example.com pnpm --filter @custotal/backend db:create-admin
+ADMIN_EMAIL=you@example.com pnpm --filter @custotal/api db:create-admin
 ```
 
 The script is idempotent and enforces a single-administrator policy. If `ADMIN_PASSWORD` is omitted it
@@ -269,28 +296,38 @@ generates a temporary password (printed once) and forces a rotation at first sig
 
 ## Serving the SPA
 
-Serve `packages/frontend/dist` as static files and reverse-proxy `/api` and `/health` to the backend
+Serve `apps/web/dist` as static files and reverse-proxy `/api` and `/health` to the backend
 process. Keep the SPA and API on **one origin** so the `ct_session` cookie flows without CORS or
 `SameSite` edge cases. If you must split origins, set `VITE_API_BASE_URL` and add the API origin to
 `CORS_ORIGINS`.
 
 ## Backups
 
-Schedule the backup externally so it keeps running when the app is down:
+The backend image deliberately does not ship `pg_dump`, so the dump is produced **inside** the `db`
+container and copied out. `pnpm docker:backup` wraps both steps and prunes dumps older than
+`BACKUP_RETENTION_DAYS`:
 
 ```bash
-# cron — every day at 02:00
-0 2 * * * cd /srv/custotal/packages/backend && pnpm backup
+# cron — every day at 02:00 (Node is needed only for the wrapper script)
+0 2 * * * cd /srv/custotal && pnpm docker:backup
 ```
 
 ```powershell
 # Windows Task Scheduler — daily
-pnpm --filter @custotal/backend backup
+pnpm docker:backup
 ```
 
-`pg_dump` must be on `PATH` (or set `PG_DUMP_PATH`). Dumps accumulate in `BACKUP_DIR` and older than
-`BACKUP_RETENTION_DAYS` are pruned. Execute and record the restore test in
-[restore-procedure.md](../packages/backend/docs/restore-procedure.md) before going live.
+Without Node and pnpm, the same two steps are plain Compose calls:
+
+```bash
+docker compose -f docker/compose.yaml --env-file .env.docker exec -T db \
+  sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom --no-owner --file=/tmp/backup.dump'
+docker compose -f docker/compose.yaml --env-file .env.docker cp db:/tmp/backup.dump ./backups/
+```
+
+Schedule it externally so it keeps running when the app is down. Dumps accumulate in `BACKUP_DIR`
+(default `./backups`) and files older than `BACKUP_RETENTION_DAYS` are pruned. Execute and record the
+restore test in [restore-procedure.md](../apps/api/docs/restore-procedure.md) before going live.
 
 Soft-deleted records are purged after 30 days. The backend schedules this in-process; to use an
 external scheduler instead, set `MAINTENANCE_PURGE_ENABLED=false` and run `pnpm purge` on a timer.
@@ -299,7 +336,7 @@ external scheduler instead, set `MAINTENANCE_PURGE_ENABLED=false` and run `pnpm 
 
 1. Back up the database.
 2. Pull the new revision and `pnpm install --frozen-lockfile`.
-3. `pnpm --filter @custotal/backend db:migrate:deploy`.
+3. `pnpm --filter @custotal/api db:migrate:deploy`.
 4. `pnpm build`, then restart the backend and refresh the served SPA.
 
 The backend drains in-flight requests on `SIGTERM` within a 10-second grace window.

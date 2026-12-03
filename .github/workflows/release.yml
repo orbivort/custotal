@@ -105,7 +105,7 @@ jobs:
       - run: pnpm build
 
       - name: Package frontend bundle
-        run: (cd packages/frontend/dist && zip -r "$GITHUB_WORKSPACE/custotal-frontend.zip" .)
+        run: (cd apps/web/dist && zip -r "$GITHUB_WORKSPACE/custotal-frontend.zip" .)
 
       - name: Extract the release notes from CHANGELOG.md
         id: notes
@@ -220,11 +220,18 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=${{ env.RELEASE_TAG }}
 
-      - name: Build and push backend image
+      # Build inputs (context, Dockerfile path, target, NODE_VERSION, NPM_REGISTRY)
+      # come from docker/bake.hcl and the Dockerfile defaults, so they are NOT
+      # restated here — a release is therefore built exactly the way CI and a local
+      # `pnpm docker:bake` build it. Tags and OCI labels stay with
+      # docker/metadata-action, which emits one tag set per image; expressing three
+      # different tag sets through bake's `set:` would mean pre-joining them in
+      # shell, which is more fragile than keeping the derivation where it is.
+      - name: Build and push API image
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: packages/backend/Dockerfile
+          file: apps/api/Dockerfile
           target: runtime
           platforms: linux/amd64,linux/arm64
           push: true
@@ -232,8 +239,8 @@ jobs:
           labels: ${{ steps.meta-backend.outputs.labels }}
           sbom: true
           provenance: true
-          cache-from: type=gha,scope=backend
-          cache-to: type=gha,mode=max,scope=backend
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
 
       - name: Derive backend tools image metadata
         id: meta-backend-tools
@@ -255,11 +262,11 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=${{ env.RELEASE_TAG }}
 
-      - name: Build and push backend tools image
+      - name: Build and push API tools image
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: packages/backend/Dockerfile
+          file: apps/api/Dockerfile
           target: tools
           platforms: linux/amd64,linux/arm64
           push: true
@@ -269,8 +276,8 @@ jobs:
           provenance: true
           # Reuses the API build's `build`/`deps` layers (same scope), so this
           # export is mostly cache hits.
-          cache-from: type=gha,scope=backend
-          cache-to: type=gha,mode=max,scope=backend-tools
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api-tools
 
       - name: Derive frontend image metadata
         id: meta-frontend
@@ -285,11 +292,11 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=${{ env.RELEASE_TAG }}
 
-      - name: Build and push frontend image
+      - name: Build and push web image
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: packages/frontend/Dockerfile
+          file: apps/web/Dockerfile
           target: runtime
           platforms: linux/amd64,linux/arm64
           push: true
@@ -297,5 +304,5 @@ jobs:
           labels: ${{ steps.meta-frontend.outputs.labels }}
           sbom: true
           provenance: true
-          cache-from: type=gha,scope=frontend
-          cache-to: type=gha,mode=max,scope=frontend
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web

@@ -1,0 +1,11 @@
+{
+  // Program used by the container build (`tsc --noEmit` in apps/api/Dockerfile).
+  //
+  // The package tsconfig also covers `test/` and the Vitest configs, which are
+  // not part of the Docker build context (.dockerignore drops the suites), so a
+  // full typecheck cannot run inside the image. This narrower program keeps the
+  // build gate meaningful: everything that actually ships to production must be
+  // type-clean before the image is produced.
+  "extends": "./tsconfig.json",
+  "include": ["src", "prisma", "scripts", "prisma.config.ts"]
+}

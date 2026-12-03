@@ -7,7 +7,46 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 under a `## [<version>] - <date>` heading, and the entries within a release are grouped under the
 applicable change types — `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, and `Security`. A
 change type is omitted for releases that have no changes of that kind. Entries describe the effect
-on people who run and use Custotal, not the internal commit history.
+on people who run and use Custotal, not the internal commit history. An entry that breaks an
+interface existing installations or scripts depend on is prefixed with **BREAKING**; read those
+before upgrading.
+
+## [Unreleased]
+
+### Added
+
+- **BREAKING**: **One settings file for development** — a single `.env` at the project root
+  now serves the web app, the API, the database commands and the development containers, so their
+  ports and addresses can no longer disagree. Copy the new `.env.example` to `.env` to get started.
+- **Built-in development database** — `pnpm docker:db:up` starts the PostgreSQL 18 container the app
+  expects, on port 5433 in the supplied template so it does not collide with a database already
+  running on your machine. `pnpm docker:db:stop` shuts it down, and `DATABASE_URL` still points the
+  app at a database you manage yourself.
+- **Containerized development** — `pnpm docker:dev` runs both apps with live reload inside
+  containers, and `pnpm docker:parity` runs the production images with developer defaults (ports
+  published, cookie not marked secure) so a build can be inspected before it ships.
+
+### Changed
+
+- **BREAKING**: **New project layout** — the API lives in `apps/api`, the web app in `apps/web`, and
+  the roles, permissions and field checks the two share in `packages/contracts`. Commands and
+  documentation follow the new paths; nothing changes in the running application.
+- **BREAKING**: **Docker files in one place** — the Compose files, the build definition and the
+  development Dockerfile moved into `docker/`. A `docker compose` command typed by hand now needs
+  `-f docker/compose.yaml` and `--env-file .env.docker`; the `pnpm docker:*` shortcuts already pass
+  both. Live reload is now `pnpm docker:dev`, and the old stack that ran production images with
+  development settings is `pnpm docker:parity`.
+- **Database settings are combined** — the connection is built from the `POSTGRES_*` values,
+  so a password containing `#`, `/`, `%` or `@` no longer breaks it, and the only difference between
+  a laptop and a container is the host name. Setting `DATABASE_URL` still overrides the result.
+
+### Security
+
+- **BREAKING**: **Default database passwords are refused** — in production the API now declines to
+  start when the database password is one of the published examples, instead of only warning about
+  it.
+- **Secrets cannot reach the browser** — `pnpm check:env` fails when a browser-exposed (`VITE_`)
+  setting looks like a credential or carries one inside a URL.
 
 ## [1.0.4] - 2026-11-24
 
@@ -19,16 +58,6 @@ on people who run and use Custotal, not the internal commit history.
   long non-matching string can stall the event loop
   ([GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw)). The package is reached
   only through the Prisma CLI config loader and is never imported by the API at runtime.
-
-### Maintenance
-
-- chore(deps): override effect to 3.22.5 to fix ReDoS in @prisma/config
-- chore(deps): bump the workspace-non-major group with 10 updates
-- chore(deps): bump nodemailer
-- chore(deps): bump the workspace-non-major group with 20 updates
-- ci: dependabot
-- chore(deps): bump express-rate-limit from 8.7.0 to 8.7.3
-- chore(deps): bump @prisma/client from 7.10.0 to 7.10.1
 
 ## [1.0.3] - 2026-11-03
 
@@ -103,21 +132,6 @@ on people who run and use Custotal, not the internal commit history.
   - `minimatch` 10.2.6 → 11.0.4 — fixes a potential denial of service via globparts amplification
     ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249))
 
-### Changed
-
-- Merge branch 'main' of https://github.com/orbivort/custotal
-
-### Fixed
-
-- fix: security vulnerability remediation
-
-### Maintenance
-
-- chore(deps): bump nodemailer from 10.0.13 to 10.1.0
-- chore(deps): bump express from 5.2.1 to 5.3.0
-- chore(deps): bump nodemailer from 10.0.10 to 10.0.13
-- ci: update release prepare workflow
-
 ## [1.0.2] - 2026-09-30
 
 ### Security
@@ -145,20 +159,6 @@ on people who run and use Custotal, not the internal commit history.
 - **Email validation hardening** — an email address is now checked with a linear-time validator that
   caps the field at the RFC 5321 maximum (254 characters) before any matching, instead of a pattern
   that backtracked.
-
-### Documentation
-
-- docs: update changelog
-
-### Maintenance
-
-- chore: update release workflow
-- chore: add github pages
-- chore: fix codeql reported issues
-- chore(deps-dev): bump the root-dev-dependencies group across 1 directory with 4 updates
-- chore: update readme
-- chore(deps): bump the github-actions group across 1 directory with 4 updates
-- chore(deps): bump nodemailer from 10.0.3 to 10.0.8
 
 ## [1.0.0] - 2026-09-13
 
@@ -213,6 +213,7 @@ control.
   attestation, and the dependency-review workflow blocks newly introduced high-severity advisories
   and copyleft licenses.
 
+[Unreleased]: https://github.com/orbivort/custotal/compare/v1.0.4...HEAD
 [1.0.4]: https://github.com/orbivort/custotal/releases/tag/v1.0.4
 [1.0.3]: https://github.com/orbivort/custotal/releases/tag/v1.0.3
 [1.0.2]: https://github.com/orbivort/custotal/releases/tag/v1.0.2

@@ -24,6 +24,9 @@
 pnpm-lock.yaml -diff linguist-generated
 *.dump binary
 
-# Collapse generated/vendored content in review UIs.
-packages/frontend/dist/** linguist-generated
-packages/*/coverage/** linguist-generated
+# Collapse generated/vendored content in review UIs. Coverage lands in the root
+# `coverage/` when the tiers are run through the root Vitest config (which is
+# what CI uploads) and in `apps/<app>/coverage/` when an app is run on its own.
+apps/web/dist/** linguist-generated
+coverage/** linguist-generated
+apps/*/coverage/** linguist-generated
