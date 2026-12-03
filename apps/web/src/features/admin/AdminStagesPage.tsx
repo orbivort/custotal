@@ -111,7 +111,7 @@ export default function AdminStagesPage() {
       {oppLoading ? (
         <LoadingBlock label="Loading pipeline…" />
       ) : (
-        <div className="overflow-x-auto rounded-xl border hairline bg-white">
+        <div className="overflow-x-auto plate">
           <ul className="divide-y hairline">
             {sorted.map((stage, index) => {
               const count = occupancy.get(stage.id) ?? 0;
@@ -120,14 +120,14 @@ export default function AdminStagesPage() {
               return (
                 <li
                   key={stage.id}
-                  className="flex flex-wrap items-center gap-3 px-5 py-3.5 transition-colors hover:bg-fill/50"
+                  className="flex flex-wrap items-center gap-3 px-5 py-3.5 transition-colors hover:bg-fill"
                 >
                   <div className="flex items-center gap-3">
                     <div className="flex flex-col">
                       <button
                         onClick={() => moveStage(stage, -1)}
                         disabled={isFirst}
-                        className="rounded p-1.5 text-ink-faint hover:text-ink disabled:opacity-25 cursor-pointer"
+                        className="rounded-sm p-1.5 text-ink-faint hover:text-ink disabled:opacity-25 cursor-pointer"
                         aria-label={`Move ${stage.name} up`}
                       >
                         <ArrowUpIcon className="size-3.5" />
@@ -135,7 +135,7 @@ export default function AdminStagesPage() {
                       <button
                         onClick={() => moveStage(stage, 1)}
                         disabled={isLast}
-                        className="rounded p-1.5 text-ink-faint hover:text-ink disabled:opacity-25 cursor-pointer"
+                        className="rounded-sm p-1.5 text-ink-faint hover:text-ink disabled:opacity-25 cursor-pointer"
                         aria-label={`Move ${stage.name} down`}
                       >
                         <ArrowDownIcon className="size-3.5" />

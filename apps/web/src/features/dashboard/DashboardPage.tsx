@@ -70,16 +70,14 @@ export default function DashboardPage() {
         {kpis.map((k, i) => (
           <div
             key={k.label}
-            className={`rounded-xl border hairline bg-white p-5 animate-fade-up ${
-              k.accent ? 'border-forest/25 bg-forest/[0.04]' : ''
+            className={`plate p-5 animate-fade-up ${
+              k.accent ? 'border-forest/25 bg-forest/4' : ''
             }`}
             style={{ animationDelay: `${i * 70}ms` }}
           >
-            <p className="text-11 font-semibold uppercase tracking-eyebrow text-ink-faint">
-              {k.label}
-            </p>
+            <p className="eyebrow">{k.label}</p>
             <p
-              className={`mt-2 font-display text-[30px] font-semibold leading-none tracking-tight ${k.accent ? 'text-forest' : 'text-ink'}`}
+              className={`mt-2 font-display text-30 font-semibold leading-none tracking-tight ${k.accent ? 'text-forest' : 'text-ink'}`}
             >
               {k.value}
             </p>
@@ -89,7 +87,7 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <section className="rounded-xl border hairline bg-white lg:col-span-2">
+        <section className="plate lg:col-span-2">
           <div className="flex items-center justify-between border-b hairline px-5 py-4">
             <h2 className="flex items-center gap-2 font-display text-lg text-ink">
               <ColumnsIcon className="size-5 text-forest" /> Open pipeline
@@ -111,7 +109,7 @@ export default function DashboardPage() {
                 <li key={o.id}>
                   <Link
                     to={`/opportunities/${o.id}`}
-                    className="flex items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-fill/50"
+                    className="flex items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-fill"
                   >
                     <div className="min-w-0">
                       <p className="truncate text-15 font-medium text-ink">{o.name}</p>
@@ -138,7 +136,7 @@ export default function DashboardPage() {
           )}
         </section>
 
-        <section className="rounded-xl border hairline bg-white">
+        <section className="plate">
           <div className="flex items-center justify-between border-b hairline px-5 py-4">
             <h2 className="flex items-center gap-2 font-display text-lg text-ink">
               <ClockIcon className="size-5 text-forest" /> Follow-ups
@@ -160,7 +158,7 @@ export default function DashboardPage() {
                   <li key={t.id}>
                     <Link
                       to="/tasks"
-                      className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-fill/50"
+                      className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-fill"
                     >
                       <span
                         className={`size-2 shrink-0 rounded-full ${overdue ? 'bg-danger' : 'bg-warn'}`}

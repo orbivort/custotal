@@ -76,7 +76,7 @@ export function SearchBox() {
           aria-expanded={open && q.trim().length >= 2}
           aria-controls="global-search-results"
           aria-autocomplete="list"
-          className="w-full rounded-full border border-ink/10 bg-white/80 py-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 focus:ring-forest/25"
+          className="w-full rounded-full border hairline bg-cream py-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-faint transition-colors focus:border-line-strong focus-visible:outline-hidden focus-visible:field-ring"
         />
       </div>
 
@@ -84,9 +84,9 @@ export function SearchBox() {
         <div
           id="global-search-results"
           aria-label="Search results"
-          className="absolute top-full z-30 mt-2 w-full overflow-hidden rounded-xl border border-ink/10 bg-white shadow-xl"
+          className="absolute top-full z-30 mt-2 w-full overflow-hidden plate shadow-xl"
         >
-          <div className="max-h-[26rem] overflow-auto p-1.5">
+          <div className="max-h-104 overflow-auto p-1.5">
             {results && !empty ? (
               <>
                 <Group label="Contacts">
@@ -136,7 +136,7 @@ export function SearchBox() {
           {results && !empty ? (
             <button
               onClick={() => go(`/search?q=${encodeURIComponent(q.trim())}`)}
-              className="flex w-full items-center justify-between gap-2 border-t hairline bg-cream/50 px-4 py-2.5 text-left text-sm font-medium text-forest transition-colors hover:bg-forest/5 cursor-pointer"
+              className="flex w-full items-center justify-between gap-2 border-t hairline bg-surface-tint px-4 py-2.5 text-left text-sm font-medium text-forest transition-colors hover:bg-fill cursor-pointer"
             >
               <span className="truncate">View all results for “{q.trim()}”</span>
               <ChevronRightIcon className="size-4 shrink-0" />
@@ -151,9 +151,7 @@ export function SearchBox() {
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
-      <div className="px-3 pb-1 pt-2 text-11 font-semibold uppercase tracking-eyebrow text-ink-faint">
-        {label}
-      </div>
+      <div className="px-3 pb-1 pt-2 eyebrow">{label}</div>
       {children}
     </div>
   );

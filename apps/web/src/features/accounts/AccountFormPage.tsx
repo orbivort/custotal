@@ -115,7 +115,7 @@ export default function AccountFormPage() {
 
       <form onSubmit={submit} className="max-w-2xl space-y-6">
         {submitError ? <ErrorBanner message={submitError} /> : null}
-        <section className="rounded-xl border hairline bg-white p-6">
+        <section className="plate p-6">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <Field label="Account name" htmlFor="name" required error={errors.name}>

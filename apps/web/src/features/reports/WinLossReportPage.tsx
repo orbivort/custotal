@@ -122,11 +122,9 @@ export default function WinLossReportPage() {
             {summary.map((s) => (
               <div
                 key={s.label}
-                className={`rounded-xl border hairline bg-white p-4 ${s.accent ? 'border-forest/25 bg-forest/[0.04]' : ''}`}
+                className={`plate p-4 ${s.accent ? 'border-forest/25 bg-forest/4' : ''}`}
               >
-                <p className="text-11 font-semibold uppercase tracking-eyebrow text-ink-faint">
-                  {s.label}
-                </p>
+                <p className="eyebrow">{s.label}</p>
                 <p
                   className={`mt-1.5 font-display text-2xl font-semibold ${s.accent ? 'text-forest' : 'text-ink'}`}
                 >
@@ -137,7 +135,7 @@ export default function WinLossReportPage() {
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">
-            <div className="rounded-xl border hairline bg-white p-5">
+            <div className="plate p-5">
               <h2 className="mb-3 font-display text-lg text-ink">Closed value</h2>
               {data ? (
                 <BarChart
@@ -150,7 +148,7 @@ export default function WinLossReportPage() {
               ) : null}
             </div>
 
-            <div className="rounded-xl border hairline bg-white p-5">
+            <div className="plate p-5">
               <h2 className="mb-3 font-display text-lg text-ink">Loss reasons</h2>
               {!data || data.lossReasons.length === 0 ? (
                 <p className="text-sm text-ink-faint">No losses recorded in this period.</p>

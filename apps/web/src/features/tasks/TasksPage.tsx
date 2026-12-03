@@ -127,7 +127,7 @@ export default function TasksPage() {
 
       <div className="flex flex-wrap items-center gap-3">
         {canViewAll ? (
-          <div className="flex rounded-lg border border-ink/10 bg-white p-0.5">
+          <div className="flex rounded-lg border hairline bg-cream p-0.5">
             <button
               onClick={() => setScope('mine')}
               className={`rounded-md px-3 py-1.5 text-sm ${scope === 'mine' ? 'bg-forest text-paper' : 'text-ink-muted'} cursor-pointer`}
@@ -231,7 +231,7 @@ export default function TasksPage() {
             return (
               <li
                 key={task.id}
-                className="flex items-center gap-3 rounded-xl border hairline bg-white px-4 py-3 transition-colors hover:border-ink/20"
+                className="flex items-center gap-3 plate px-4 py-3 transition-colors hover:border-line-strong"
               >
                 <button
                   onClick={() => write && toggleComplete(task)}
@@ -240,8 +240,8 @@ export default function TasksPage() {
                   // primary action and must clear the WCAG 2.5.8 minimum.
                   className={`flex size-6 shrink-0 items-center justify-center rounded-full border transition-colors ${
                     task.status === 'completed'
-                      ? 'border-success bg-success text-white'
-                      : 'border-ink/25 text-transparent hover:border-forest'
+                      ? 'border-success bg-success text-cream'
+                      : 'border-line-strong text-transparent hover:border-forest'
                   } ${write ? 'cursor-pointer' : 'cursor-default'}`}
                   aria-label={task.status === 'open' ? 'Complete task' : 'Reopen task'}
                 >

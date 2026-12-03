@@ -5,22 +5,12 @@
     "at-rule-no-unknown": [
       true,
       {
-        "ignoreAtRules": [
-          "theme",
-          "utility",
-          "apply",
-          "layer",
-          "custom-variant",
-          "variant",
-          "source"
-        ]
+        "ignoreAtRules": ["theme", "utility", "custom-variant", "source"]
       }
     ],
-    "function-no-unknown": [true, { "ignoreFunctions": ["theme"] }],
     "value-keyword-case": [
       "lower",
       {
-        "ignoreFunctions": ["theme"],
         "ignoreKeywords": ["optimizeLegibility", "Menlo"],
         "ignoreProperties": ["font-family"]
       }

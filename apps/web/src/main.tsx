@@ -15,6 +15,20 @@ import App from './App';
 import './index.css';
 import { env } from './config/env';
 
+/**
+ * Keep the browser chrome colour on the palette instead of on a second copy of
+ * the hex. `<meta name="theme-color">` cannot read a CSS variable, so the value
+ * from `index.html` is treated as the no-JS fallback and overwritten here from
+ * the `--color-forest` token — one source of truth, no drift on retune.
+ */
+function syncThemeColor() {
+  const forest = getComputedStyle(document.documentElement)
+    .getPropertyValue('--color-forest')
+    .trim();
+  if (!forest) return;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', forest);
+}
+
 async function bootstrap() {
   // MSW is booted in development, where it is an opt-in tool
   // (VITE_ENABLE_MOCKS=true), and in the demo build published to GitHub Pages —
@@ -43,6 +57,8 @@ async function bootstrap() {
       }
     }
   }
+
+  syncThemeColor();
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

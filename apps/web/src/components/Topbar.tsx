@@ -44,7 +44,12 @@ export function Topbar({
       className={cn(
         // Full-bleed below `lg`, where there is no rail to clear; the rail
         // offset is applied from `lg` up so both shells move together.
-        'fixed left-0 right-0 top-0 z-20 flex h-16 items-center gap-2 border-b hairline bg-paper/85 px-4 backdrop-blur transition-[left] sm:gap-4 sm:px-6',
+        //
+        // The surface is opaque on purpose: a translucent header over a
+        // scrolling table lets the rows show through the tab labels and
+        // changes the contrast ratio of the chrome with whatever happens to be
+        // underneath it. See the design note at the top of index.css.
+        'fixed left-0 right-0 top-0 z-20 flex h-16 items-center gap-2 border-b hairline bg-paper px-4 transition-[left] sm:gap-4 sm:px-6',
         collapsed ? 'lg:left-16' : 'lg:left-60',
       )}
     >
@@ -80,7 +85,7 @@ export function Topbar({
         >
           <InboxIcon />
           {badge > 0 ? (
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-10 font-semibold text-white">
+            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-10 font-semibold text-cream">
               {badge}
             </span>
           ) : null}
@@ -104,7 +109,7 @@ export function Topbar({
           </button>
 
           {menuOpen ? (
-            <div className="absolute right-0 top-full z-30 mt-2 w-60 rounded-xl border border-ink/10 bg-white p-1.5 shadow-xl animate-scale-in">
+            <div className="absolute right-0 top-full z-30 mt-2 w-60 plate p-1.5 shadow-xl animate-scale-in">
               <Link
                 to="/change-password"
                 onClick={() => setMenuOpen(false)}

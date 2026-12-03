@@ -207,8 +207,8 @@ function UploadStep({
               onClick={() => onEntityChange(segment.value)}
               className={`w-full rounded-xl border p-4 text-left transition-all cursor-pointer ${
                 entity === segment.value
-                  ? 'border-forest/40 bg-forest/[0.04]'
-                  : 'hairline bg-white hover:border-ink/25'
+                  ? 'border-forest/40 bg-forest/4'
+                  : 'hairline bg-cream hover:border-line-strong'
               }`}
             >
               <p
@@ -224,11 +224,14 @@ function UploadStep({
 
       <div className="lg:col-span-3">
         <h2 className="mb-3 font-display text-lg text-ink">2 · Choose a CSV file</h2>
+        {/* The input inside is `sr-only`, so the drop zone is the only thing a
+            keyboard user can see — the focus halo has to be lifted onto the
+            label with `has-[:focus-visible]`, or tabbing here looks inert. */}
         <label
-          className={`flex min-h-56 cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-dashed p-8 text-center transition-colors ${
+          className={`flex min-h-56 cursor-pointer flex-col items-center justify-center gap-3 rounded-xl border border-dashed p-8 text-center transition-colors has-[:focus-visible]:field-ring ${
             fileName
-              ? 'border-forest/40 bg-forest/[0.03]'
-              : 'border-ink/25 bg-white hover:border-forest/50 hover:bg-forest/[0.02]'
+              ? 'border-forest/40 bg-forest/3'
+              : 'border-line-strong bg-cream hover:border-forest/50 hover:bg-forest/2'
           }`}
         >
           <UploadIcon className="size-8 text-forest" />
@@ -273,7 +276,7 @@ function SummaryStep({ summary, onReset }: { summary: ImportCommitSummary; onRes
   ];
 
   return (
-    <div className="rounded-xl border hairline bg-white p-8 text-center">
+    <div className="plate p-8 text-center">
       <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-success/10 text-success">
         <CheckIcon className="size-6" />
       </span>
@@ -284,10 +287,8 @@ function SummaryStep({ summary, onReset }: { summary: ImportCommitSummary; onRes
       </p>
       <dl className="mx-auto mt-6 grid max-w-md grid-cols-2 gap-3 sm:grid-cols-4">
         {tiles.map((tile) => (
-          <div key={tile.label} className="rounded-lg bg-cream/60 px-3 py-4">
-            <dt className="text-11 font-semibold uppercase tracking-eyebrow text-ink-faint">
-              {tile.label}
-            </dt>
+          <div key={tile.label} className="rounded-lg bg-surface-tint px-3 py-4">
+            <dt className="eyebrow">{tile.label}</dt>
             <dd className={`mt-1 font-display text-2xl font-semibold ${tile.tone}`}>
               {tile.value}
             </dd>

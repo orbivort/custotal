@@ -96,8 +96,8 @@ export default function AdminUsersPage() {
       ) : (
         // The role selector alone is 11rem wide, so the table keeps a floor and
         // scrolls on a phone instead of squashing the name column.
-        <div className="overflow-x-auto rounded-xl border hairline bg-white">
-          <table className="w-full min-w-[36rem] text-left text-sm">
+        <div className="overflow-x-auto plate">
+          <table className="w-full min-w-144 text-left text-sm">
             <thead>
               <tr className="border-b hairline text-12 uppercase tracking-label text-ink-faint">
                 <th className="px-5 py-3 font-semibold">Name</th>
@@ -108,7 +108,7 @@ export default function AdminUsersPage() {
             </thead>
             <tbody className="divide-y hairline">
               {users.map((u) => (
-                <tr key={u.id} className="transition-colors hover:bg-fill/50">
+                <tr key={u.id} className="transition-colors hover:bg-fill">
                   <td className="px-5 py-3.5">
                     <span className="flex items-center gap-3">
                       <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-forest/15 text-11 font-semibold text-forest">

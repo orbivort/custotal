@@ -146,7 +146,7 @@ export function MapColumnsStep({
           Each column header below maps to a Custotal field. Unmapped columns are ignored.
         </p>
 
-        <div className="overflow-x-auto rounded-xl border hairline bg-white">
+        <div className="overflow-x-auto plate">
           <ul className="divide-y hairline">
             {headers.map((header, index) => (
               <li
@@ -199,10 +199,8 @@ export function MapColumnsStep({
       </div>
 
       <aside className="space-y-4 lg:col-span-2">
-        <div className="rounded-xl border hairline bg-white p-4">
-          <h3 className="mb-2 text-11 font-semibold uppercase tracking-eyebrow text-ink-faint">
-            Saved mapping templates
-          </h3>
+        <div className="plate p-4">
+          <h3 className="mb-2 eyebrow">Saved mapping templates</h3>
           {templates.length === 0 ? (
             <p className="text-13 text-ink-faint">
               No templates yet. Save this mapping to reuse it next time.
@@ -222,7 +220,7 @@ export function MapColumnsStep({
                   </button>
                   <button
                     onClick={() => deleteTemplate(t)}
-                    className="rounded p-1.5 text-ink-faint hover:text-danger cursor-pointer"
+                    className="rounded-sm p-1.5 text-ink-faint hover:text-danger cursor-pointer"
                     aria-label={`Delete template ${t.name}`}
                   >
                     <TrashIcon className="size-3.5" />
@@ -233,17 +231,15 @@ export function MapColumnsStep({
           )}
         </div>
 
-        <div className="rounded-xl border hairline bg-white p-4">
-          <h3 className="mb-2 text-11 font-semibold uppercase tracking-eyebrow text-ink-faint">
-            Save current mapping
-          </h3>
+        <div className="plate p-4">
+          <h3 className="mb-2 eyebrow">Save current mapping</h3>
           <div className="flex gap-2">
             <input
               value={templateName}
               onChange={(e) => setTemplateName(e.target.value)}
               placeholder="Template name"
               aria-label="Template name"
-              className="w-full rounded-md border border-ink/15 bg-white px-3 py-2 text-sm text-ink placeholder:text-ink-faint focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/25"
+              className="w-full rounded-md border border-line-strong bg-cream px-3 py-2 text-sm text-ink transition-colors placeholder:text-ink-faint focus:border-forest focus-visible:outline-hidden focus-visible:field-ring"
             />
             <Button
               variant="secondary"

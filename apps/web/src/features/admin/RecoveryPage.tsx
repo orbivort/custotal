@@ -258,11 +258,9 @@ function Section({
         <Badge tone="neutral">{count}</Badge>
       </h2>
       {count === 0 ? (
-        <p className="rounded-xl border hairline bg-white px-5 py-6 text-sm text-ink-faint">
-          {empty}
-        </p>
+        <p className="plate px-5 py-6 text-sm text-ink-faint">{empty}</p>
       ) : (
-        <div className="overflow-hidden rounded-xl border hairline bg-white">
+        <div className="overflow-hidden plate">
           <ul className="divide-y hairline">{children}</ul>
         </div>
       )}

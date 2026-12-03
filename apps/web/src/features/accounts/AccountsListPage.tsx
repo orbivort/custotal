@@ -185,7 +185,7 @@ export default function AccountsListPage() {
               <Link
                 key={a.id}
                 to={`/accounts/${a.id}`}
-                className="group rounded-xl border hairline bg-white p-5 transition-all hover:-translate-y-0.5 hover:border-forest/30 hover:shadow-md"
+                className="group plate p-5 transition-all hover:-translate-y-0.5 hover:border-forest/30 hover:shadow-md"
               >
                 <div className="flex items-start justify-between">
                   <h3 className="font-display text-lg font-semibold text-ink group-hover:text-forest">

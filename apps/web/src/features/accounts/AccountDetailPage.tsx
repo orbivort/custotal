@@ -27,9 +27,9 @@ function Card({
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-xl border hairline bg-white p-5">
+    <section className="plate p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-11 font-semibold uppercase tracking-eyebrow text-ink-faint">{title}</h2>
+        <h2 className="eyebrow">{title}</h2>
         {action}
       </div>
       {children}
@@ -177,7 +177,7 @@ export default function AccountDetailPage() {
                       {write ? (
                         <button
                           onClick={() => setPendingUnlink(c)}
-                          className="tap-target ml-1 shrink-0 rounded p-1.5 text-ink-faint opacity-0 transition-opacity hover:bg-danger/5 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+                          className="tap-target ml-1 shrink-0 rounded-sm p-1.5 text-ink-faint opacity-0 transition-opacity hover:bg-danger/5 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
                           aria-label={`Unlink ${c.firstName} ${c.lastName}`}
                         >
                           <TrashIcon className="size-3.5" />

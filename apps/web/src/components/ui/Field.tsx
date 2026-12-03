@@ -10,12 +10,20 @@ import {
 } from 'react';
 import { cn } from '../../lib/cn';
 
+// Three fragments, composed once per control as
+// `cn(controlBase, invalid ? controlInvalid : controlNormal, className)`.
+// Keeping the state classes out of the base means a control never carries
+// both the normal and the invalid border and relies on source order to win.
+//
+// Focus is the *field* half of the focus model in src/index.css (section 13):
+// a box-shadow halo that follows the input's radius, shown on :focus-visible
+// only, plus a border step that also covers the mouse case. `outline-hidden`
+// leaves a transparent outline in place for Windows High Contrast, which is
+// the one environment that ignores the halo.
 const controlBase =
-  'w-full rounded-md border bg-white px-3 py-2 text-15 text-ink placeholder:text-ink-faint focus:outline-none focus:ring-2 transition';
-const controlNormal = 'border-ink/15 focus:ring-forest/25 focus:border-forest';
-const controlInvalid = 'border-danger/60 focus:ring-danger/20 focus:border-danger';
-
-const controlCls = `${controlBase} ${controlNormal}`;
+  'w-full rounded-md border bg-cream px-3 py-2 text-15 text-ink placeholder:text-ink-faint transition-colors focus-visible:outline-hidden focus-visible:field-ring';
+const controlNormal = 'border-line-strong focus:border-forest';
+const controlInvalid = 'border-danger/60 focus:border-danger';
 
 type FieldA11y = {
   /** IDs of hint/error paragraphs rendered by the surrounding Field. */
@@ -70,7 +78,7 @@ export function Textarea({
       aria-describedby={a11y.describedBy}
       aria-required={a11y.required}
       className={cn(
-        controlCls,
+        controlBase,
         invalid ? controlInvalid : controlNormal,
         'min-h-24 resize-y',
         className,
@@ -92,7 +100,7 @@ export function Select({
       aria-describedby={a11y.describedBy}
       aria-required={a11y.required}
       className={cn(
-        controlCls,
+        controlBase,
         invalid ? controlInvalid : controlNormal,
         'cursor-pointer',
         className,

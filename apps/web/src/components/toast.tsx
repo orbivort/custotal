@@ -22,9 +22,9 @@ export function useToast(): ToastContextValue {
 let nextId = 0;
 
 const toneCls: Record<ToastType, string> = {
-  success: 'border-success/30 bg-success text-white',
-  error: 'border-danger/30 bg-danger text-white',
-  info: 'border-ink/10 bg-ink text-paper',
+  success: 'border-success/30 bg-success text-cream',
+  error: 'border-danger/30 bg-danger text-cream',
+  info: 'border-line-strong bg-ink text-paper',
 };
 
 const iconFor: Record<ToastType, typeof CheckIcon> = {
@@ -67,7 +67,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <span>{t.message}</span>
               <button
                 onClick={() => dismiss(t.id)}
-                className="ml-2 opacity-70 hover:opacity-100 cursor-pointer"
+                className="tap-target ml-2 cursor-pointer opacity-70 hover:opacity-100"
                 aria-label="Dismiss"
               >
                 <XIcon className="size-3.5" aria-hidden />

@@ -113,7 +113,7 @@ describe('Input', () => {
     render(<Input aria-label="Email" />);
 
     const input = screen.getByLabelText('Email');
-    expect(input).toHaveClass('w-full', 'rounded-md', 'border-ink/15');
+    expect(input).toHaveClass('w-full', 'rounded-md', 'border-line-strong');
   });
 
   it('is not marked invalid by default', () => {
@@ -128,7 +128,7 @@ describe('Input', () => {
     const input = screen.getByLabelText('Email');
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(input).toHaveClass('border-danger/60');
-    expect(input).not.toHaveClass('border-ink/15');
+    expect(input).not.toHaveClass('border-line-strong');
   });
 
   it('merges a caller className', () => {
@@ -152,7 +152,7 @@ describe('Textarea', () => {
 
     const textarea = screen.getByLabelText('Notes');
     expect(textarea.tagName).toBe('TEXTAREA');
-    expect(textarea).toHaveClass('min-h-24', 'resize-y', 'border-ink/15');
+    expect(textarea).toHaveClass('min-h-24', 'resize-y', 'border-line-strong');
   });
 
   it('applies the danger styling when invalid', () => {

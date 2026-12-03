@@ -61,7 +61,7 @@ export function QuickLogForm({
   }
 
   return (
-    <form onSubmit={submit} className="rounded-xl border hairline bg-cream/50 p-4">
+    <form onSubmit={submit} className="rounded-xl border hairline bg-surface-tint p-4">
       <p className="mb-3 font-display text-17 text-ink">Log an interaction</p>
       <div className="grid gap-3 sm:grid-cols-2">
         {contacts ? (

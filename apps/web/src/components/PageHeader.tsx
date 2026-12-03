@@ -30,10 +30,12 @@ export function PageHeader({
           {/* 26px tracks the h1 across its 24px→30px responsive step: it reads
               as a heading ornament at the small end and still belongs at the
               large one, which no single fixed size manages at both. */}
+          {/* Size, family, weight and tracking come from the base `h1` rule in
+              src/index.css, which is the single definition of the page-title
+              step (26px, 30px from `sm`). Restating them here is how the two
+              drifted apart in the first place. */}
           {brandMark ? <BrandMark size={26} /> : null}
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-ink sm:text-3xl">
-            {title}
-          </h1>
+          <h1>{title}</h1>
         </div>
         {subtitle ? <p className="mt-1 text-15 text-ink-muted">{subtitle}</p> : null}
       </div>

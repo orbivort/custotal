@@ -113,7 +113,7 @@ export default function SetPasswordPage({ mode }: { mode: Mode }) {
             </Button>
           </div>
         ) : !token ? (
-          <div className="mt-7 rounded-2xl border border-ink/10 bg-white p-6 text-center shadow-sm">
+          <div className="mt-7 plate p-6 text-center">
             <ErrorBanner message={INVALID_TOKEN} />
             <Link
               to="/login"
@@ -123,11 +123,7 @@ export default function SetPasswordPage({ mode }: { mode: Mode }) {
             </Link>
           </div>
         ) : (
-          <form
-            onSubmit={submit}
-            noValidate
-            className="mt-7 space-y-4 rounded-2xl border border-ink/10 bg-white p-6 shadow-sm"
-          >
+          <form onSubmit={submit} noValidate className="mt-7 space-y-4 plate p-6">
             {formError ? <ErrorBanner message={formError} /> : null}
             <Field
               label="New password"

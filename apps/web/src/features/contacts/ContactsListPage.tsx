@@ -189,8 +189,8 @@ export default function ContactsListPage() {
               columns, and a clipped one is unreachable. The floor keeps the
               columns legible rather than letting them crush to a few characters
               before the scroll engages. */}
-          <div className="overflow-x-auto rounded-xl border hairline bg-white">
-            <table className="w-full min-w-[34rem] text-left text-sm">
+          <div className="overflow-x-auto plate">
+            <table className="w-full min-w-136 text-left text-sm">
               <thead>
                 <tr className="border-b hairline text-12 uppercase tracking-label text-ink-faint">
                   <th
@@ -234,7 +234,7 @@ export default function ContactsListPage() {
                     c.accountLinks.find((l) => l.primary)?.accountId ??
                     c.accountLinks[0]?.accountId;
                   return (
-                    <tr key={c.id} className="transition-colors hover:bg-fill/50">
+                    <tr key={c.id} className="transition-colors hover:bg-fill">
                       <td className="px-5 py-3.5">
                         <Link
                           to={`/contacts/${c.id}`}

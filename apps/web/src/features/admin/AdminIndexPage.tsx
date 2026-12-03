@@ -77,13 +77,11 @@ export default function AdminIndexPage() {
         {stats.map((k, i) => (
           <div
             key={k.label}
-            className="rounded-xl border hairline bg-white p-5 animate-fade-up"
+            className="plate p-5 animate-fade-up"
             style={{ animationDelay: `${i * 60}ms` }}
           >
-            <p className="text-11 font-semibold uppercase tracking-eyebrow text-ink-faint">
-              {k.label}
-            </p>
-            <p className="mt-2 font-display text-[30px] font-semibold leading-none tracking-tight text-ink">
+            <p className="eyebrow">{k.label}</p>
+            <p className="mt-2 font-display text-30 font-semibold leading-none tracking-tight text-ink">
               {k.value}
             </p>
             <p className="mt-2 text-13 text-ink-muted">{k.sub}</p>
@@ -98,7 +96,7 @@ export default function AdminIndexPage() {
             <Link
               key={tool.to}
               to={tool.to}
-              className="group rounded-xl border hairline bg-white p-5 transition-all hover:-translate-y-0.5 hover:border-forest/30 hover:shadow-md"
+              className="group plate p-5 transition-all hover:-translate-y-0.5 hover:border-forest/30 hover:shadow-md"
             >
               <div className="flex items-center gap-3">
                 <span className="flex size-9 items-center justify-center rounded-lg bg-forest/10 text-forest">

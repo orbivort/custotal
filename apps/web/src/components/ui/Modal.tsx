@@ -75,7 +75,7 @@ export function Modal({
   return createPortal(
     <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4">
       <div
-        className="absolute inset-0 bg-scrim backdrop-blur-[2px] animate-fade-in"
+        className="absolute inset-0 bg-scrim backdrop-blur-scrim animate-fade-in"
         onClick={onClose}
       />
       <div
@@ -88,11 +88,11 @@ export function Modal({
           // Height is capped against the *dynamic* viewport where it is
           // supported, so a mobile browser's collapsing toolbar cannot push the
           // footer off-screen mid-interaction.
-          'relative z-10 flex max-h-[90vh] w-full flex-col rounded-xl border border-ink/10 bg-white shadow-2xl outline-none animate-scale-in supports-[height:1dvh]:max-h-[90dvh]',
+          'relative z-10 flex max-h-[90vh] w-full flex-col plate shadow-2xl outline-hidden animate-scale-in supports-[height:1dvh]:max-h-[90dvh]',
           wide ? 'max-w-2xl' : 'max-w-lg',
         )}
       >
-        <div className="flex items-center justify-between gap-3 border-b hairline px-5 py-4">
+        <div className="flex items-center justify-between gap-3 border-b hairline px-panel py-4">
           <h3 id={titleId} className="min-w-0 font-display text-lg text-ink">
             {title}
           </h3>
@@ -104,9 +104,9 @@ export function Modal({
             <XIcon />
           </button>
         </div>
-        <div className="overflow-auto overscroll-contain px-5 py-4">{children}</div>
+        <div className="overflow-auto overscroll-contain px-panel py-4">{children}</div>
         {footer ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t hairline px-5 py-4">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t hairline px-panel py-4">
             {footer}
           </div>
         ) : null}

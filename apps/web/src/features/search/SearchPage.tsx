@@ -162,13 +162,13 @@ export default function SearchPage() {
                     <h2 className="font-display text-lg text-ink">{section.label}</h2>
                     <Badge tone="neutral">{section.count}</Badge>
                   </div>
-                  <div className="overflow-hidden rounded-xl border hairline bg-white">
+                  <div className="overflow-hidden plate">
                     <ul className="divide-y hairline">
                       {section.rows.map((row) => (
                         <li key={row.id}>
                           <Link
                             to={row.to}
-                            className="group flex items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-fill/50"
+                            className="group flex items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-fill"
                           >
                             <span className="min-w-0">
                               <span className="block truncate text-15 font-medium text-ink group-hover:text-forest">

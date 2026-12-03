@@ -176,7 +176,7 @@ export default function PipelinePage() {
             <Button variant="secondary" onClick={exportCsv} disabled={visible.length === 0}>
               <DownloadIcon className="size-4" /> Export
             </Button>
-            <div className="flex rounded-lg border border-ink/10 bg-white p-0.5">
+            <div className="flex rounded-lg border hairline bg-cream p-0.5">
               <button
                 onClick={() => setView('board')}
                 className={`rounded-md px-3 py-1.5 text-sm ${view === 'board' ? 'bg-forest text-paper' : 'text-ink-muted'} cursor-pointer`}
@@ -255,7 +255,7 @@ export default function PipelinePage() {
                 onDrop={(e) => onColumnDrop(e, stage.id)}
                 // Narrower than `w-72` on a phone so the next column peeks in
                 // and the horizontal scroll is discoverable.
-                className="flex w-[85vw] max-w-72 shrink-0 snap-start flex-col rounded-xl border hairline bg-cream/50 sm:w-72"
+                className="flex w-[85vw] max-w-72 shrink-0 snap-start flex-col rounded-xl border hairline bg-surface-tint sm:w-72"
               >
                 <div className="flex items-center justify-between border-b hairline px-3 py-2.5">
                   <div className="flex items-center gap-2">
@@ -286,7 +286,7 @@ export default function PipelinePage() {
                           setDraggingId(o.id);
                         }}
                         onDragEnd={() => setDraggingId(null)}
-                        className={`rounded-lg border border-ink/10 bg-white p-3 shadow-sm transition-shadow hover:shadow-md ${
+                        className={`rounded-lg border hairline bg-cream p-3 shadow-sm transition-shadow hover:shadow-md ${
                           draggingId === o.id ? 'opacity-50' : ''
                         }`}
                       >
@@ -312,7 +312,7 @@ export default function PipelinePage() {
                             value={o.stageId}
                             onChange={(e) => handleMove(o, e.target.value)}
                             aria-label={`Move ${o.name} to stage`}
-                            className="max-w-28 cursor-pointer rounded border border-ink/10 bg-transparent px-1.5 py-1 text-12 text-ink-muted focus:outline-none"
+                            className="max-w-28 cursor-pointer rounded-sm border hairline bg-transparent px-1.5 py-1 text-12 text-ink-muted transition-colors focus:border-line-strong focus-visible:field-ring"
                           >
                             {columns.map((s) => (
                               <option key={s.id} value={s.id}>
@@ -333,8 +333,8 @@ export default function PipelinePage() {
         // Every column is meaningful here (unlike the contacts table, which
         // drops two below `md`), so the list scrolls sideways rather than
         // squashing the deal names to nothing.
-        <div className="overflow-x-auto rounded-xl border hairline bg-white">
-          <table className="w-full min-w-[42rem] text-left text-sm">
+        <div className="overflow-x-auto plate">
+          <table className="w-full min-w-168 text-left text-sm">
             <thead>
               <tr className="border-b hairline text-12 uppercase tracking-label text-ink-faint">
                 <th className="px-5 py-3 font-semibold">Deal</th>
@@ -386,7 +386,7 @@ export default function PipelinePage() {
             </thead>
             <tbody className="divide-y hairline">
               {sorted.map((o) => (
-                <tr key={o.id} className="transition-colors hover:bg-fill/50">
+                <tr key={o.id} className="transition-colors hover:bg-fill">
                   <td className="px-5 py-3.5">
                     <Link
                       to={`/opportunities/${o.id}`}

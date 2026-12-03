@@ -132,7 +132,7 @@ export default function LoginPage() {
     return (
       <div className={SHELL}>
         <div className="w-full max-w-sm text-center">
-          <div className="mx-auto mb-5 flex size-12 items-center justify-center rounded-xl border border-ink/10 bg-white text-ink-faint">
+          <div className="mx-auto mb-5 flex size-12 items-center justify-center rounded-xl border hairline bg-cream text-ink-faint">
             <ServerIcon className="size-6" />
           </div>
           <h1 className="font-display text-22 font-semibold tracking-tight text-ink">
@@ -193,11 +193,7 @@ export default function LoginPage() {
           </p>
         ) : null}
 
-        <form
-          onSubmit={submit}
-          noValidate
-          className="mt-7 space-y-4 rounded-2xl border border-ink/10 bg-white p-6 shadow-sm"
-        >
+        <form onSubmit={submit} noValidate className="mt-7 space-y-4 plate p-6">
           {formError ? <ErrorBanner message={formError} /> : null}
           <Field label="Email" htmlFor="email" required error={fieldErrors.email}>
             <Input

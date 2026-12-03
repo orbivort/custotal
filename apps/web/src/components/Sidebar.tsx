@@ -14,8 +14,7 @@ import {
 import { BrandLockup } from './BrandMark';
 
 /** Section eyebrow above a nav group. Visually hidden while the rail is collapsed. */
-const GROUP_LABEL =
-  'px-3 pb-1 pt-5 text-11 font-semibold uppercase tracking-eyebrow text-ink-faint';
+const GROUP_LABEL = 'px-3 pb-1 pt-5 eyebrow';
 
 /**
  * The rail is one component in two modes, split purely by breakpoint:
@@ -27,8 +26,13 @@ const GROUP_LABEL =
  *   content, so the drawer is always drawn expanded; `collapsed` therefore
  *   only ever reaches the markup through an `lg:` variant.
  */
+// Opaque, like the topbar: the rail carries its own ground, so nav labels are
+// never read against the page content scrolling behind them. `surface-tint`
+// keeps the rail a half-step lighter than the canvas — the weight the old
+// translucent plate was reaching for — without borrowing the canvas colour for
+// its contrast.
 const ASIDE_BASE =
-  'fixed left-0 top-0 z-40 flex h-screen w-72 max-w-[85vw] flex-col border-r hairline bg-cream transition-[transform,visibility,width] supports-[height:1dvh]:h-dvh lg:z-30 lg:bg-cream/70 lg:backdrop-blur';
+  'fixed left-0 top-0 z-40 flex h-screen w-72 max-w-[85vw] flex-col border-r hairline bg-surface-tint transition-[transform,visibility,width] supports-[height:1dvh]:h-dvh lg:z-30';
 
 const primaryNav = [
   { to: '/', label: 'Dashboard', icon: DashboardIcon, end: true },
@@ -90,11 +94,7 @@ function NavItem({
         )
       }
     >
-      {Icon ? (
-        <Icon className="h-[18px] w-[18px] shrink-0" />
-      ) : (
-        <span className="h-[18px] w-[18px] shrink-0" />
-      )}
+      {Icon ? <Icon className="size-4.5 shrink-0" /> : <span className="size-4.5 shrink-0" />}
       <span className={collapsed ? 'lg:sr-only' : undefined}>{label}</span>
     </NavLink>
   );
@@ -215,7 +215,7 @@ export function Sidebar({
           {/* Points at the edge the rail will move toward: left to collapse,
               right to expand. */}
           <ChevronRightIcon
-            className={cn('h-[18px] w-[18px] transition-transform', !collapsed && 'rotate-180')}
+            className={cn('size-4.5 transition-transform', !collapsed && 'rotate-180')}
           />
         </button>
       </div>

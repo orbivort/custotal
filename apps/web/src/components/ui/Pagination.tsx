@@ -28,7 +28,7 @@ export function Pagination({
         <button
           onClick={() => onChange(page - 1)}
           disabled={page <= 1}
-          className="inline-flex items-center gap-1 rounded-md border border-ink/10 bg-white px-2.5 py-1.5 text-13 font-medium text-ink transition-colors hover:bg-fill active:bg-fill-strong disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+          className="inline-flex items-center gap-1 rounded-md border hairline bg-cream px-2.5 py-1.5 text-13 font-medium text-ink transition-colors hover:bg-fill active:bg-fill-strong disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
         >
           <ArrowLeftIcon className="size-3.5" /> Previous
         </button>
@@ -38,7 +38,7 @@ export function Pagination({
         <button
           onClick={() => onChange(page + 1)}
           disabled={page >= pages}
-          className="inline-flex items-center gap-1 rounded-md border border-ink/10 bg-white px-2.5 py-1.5 text-13 font-medium text-ink transition-colors hover:bg-fill active:bg-fill-strong disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+          className="inline-flex items-center gap-1 rounded-md border hairline bg-cream px-2.5 py-1.5 text-13 font-medium text-ink transition-colors hover:bg-fill active:bg-fill-strong disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
         >
           Next <ChevronRightIcon className="size-3.5" />
         </button>

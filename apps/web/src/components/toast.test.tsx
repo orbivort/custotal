@@ -92,7 +92,7 @@ describe('ToastProvider', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'success' }));
 
-    expect(toastFor('Saved!')).toHaveClass('bg-success', 'text-white');
+    expect(toastFor('Saved!')).toHaveClass('bg-success', 'text-cream');
   });
 
   it('applies the error tone', () => {
@@ -100,7 +100,7 @@ describe('ToastProvider', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'error' }));
 
-    expect(toastFor('Boom')).toHaveClass('bg-danger', 'text-white');
+    expect(toastFor('Boom')).toHaveClass('bg-danger', 'text-cream');
   });
 
   it('stacks multiple toasts in the order they were shown', () => {

@@ -108,15 +108,15 @@ export default function PipelineReportPage() {
         <LoadingBlock />
       ) : (
         <>
-          <div className="rounded-xl border hairline bg-white p-5">
+          <div className="plate p-5">
             <BarChart
               data={rows.map((r) => ({ label: r.stageName, value: r.totalValue }))}
               formatValue={(n) => formatCurrency(n)}
             />
           </div>
 
-          <div className="overflow-x-auto rounded-xl border hairline bg-white">
-            <table className="w-full min-w-[34rem] text-left text-sm">
+          <div className="overflow-x-auto plate">
+            <table className="w-full min-w-136 text-left text-sm">
               <thead>
                 <tr className="border-b hairline text-12 uppercase tracking-label text-ink-faint">
                   <th className="px-5 py-3 font-semibold">Stage</th>
@@ -127,7 +127,7 @@ export default function PipelineReportPage() {
               </thead>
               <tbody className="divide-y hairline">
                 {rows.map((r) => (
-                  <tr key={r.stageId} className="hover:bg-fill/50">
+                  <tr key={r.stageId} className="hover:bg-fill">
                     <td className="px-5 py-3 font-medium text-ink">{r.stageName}</td>
                     <td className="px-5 py-3 text-right text-ink-muted">{r.count}</td>
                     <td className="px-5 py-3 text-right font-medium text-ink">

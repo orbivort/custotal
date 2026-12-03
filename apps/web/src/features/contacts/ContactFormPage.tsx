@@ -171,7 +171,7 @@ export default function ContactFormPage() {
       <form onSubmit={submit} noValidate className="max-w-2xl space-y-6">
         {submitError ? <ErrorBanner message={submitError} /> : null}
 
-        <section className="rounded-xl border hairline bg-white p-6">
+        <section className="plate p-6">
           <h2 className="mb-4 font-display text-lg text-ink">Profile</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="First name" htmlFor="firstName" required error={errors.firstName}>
@@ -244,7 +244,7 @@ export default function ContactFormPage() {
           </div>
         </section>
 
-        <section className="rounded-xl border hairline bg-white p-6">
+        <section className="plate p-6">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="font-display text-lg text-ink">Linked accounts</h2>
             <Button type="button" variant="secondary" size="sm" onClick={addLink}>
@@ -284,7 +284,7 @@ export default function ContactFormPage() {
                       type="checkbox"
                       checked={l.primary}
                       onChange={(e) => setLink(i, { primary: e.target.checked })}
-                      className="rounded border-ink/20 text-forest focus:ring-forest"
+                      className="size-4"
                     />
                     Primary
                   </label>

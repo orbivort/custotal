@@ -6,9 +6,9 @@ type Size = 'sm' | 'md';
 
 const variantCls: Record<Variant, string> = {
   primary: 'bg-forest text-paper hover:bg-forest-dark active:bg-forest-dark',
-  secondary: 'bg-cream text-ink border border-ink/15 hover:bg-fill active:bg-fill-strong',
+  secondary: 'bg-cream text-ink border border-line-strong hover:bg-fill active:bg-fill-strong',
   ghost: 'text-ink-muted hover:text-ink hover:bg-fill active:bg-fill-strong',
-  danger: 'bg-danger text-white hover:bg-danger/90 active:bg-danger/90',
+  danger: 'bg-danger text-cream hover:bg-danger/90 active:bg-danger/90',
   subtle: 'text-forest hover:bg-forest/10 active:bg-forest/15',
 };
 

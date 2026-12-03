@@ -26,10 +26,8 @@ function downloadJson(data: unknown, filename: string) {
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-xl border hairline bg-white p-5">
-      <h2 className="mb-3 text-11 font-semibold uppercase tracking-eyebrow text-ink-faint">
-        {title}
-      </h2>
+    <section className="plate p-5">
+      <h2 className="mb-3 eyebrow">{title}</h2>
       {children}
     </section>
   );

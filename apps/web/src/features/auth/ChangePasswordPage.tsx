@@ -86,11 +86,7 @@ export default function ChangePasswordPage() {
             </Button>
           </div>
         ) : (
-          <form
-            onSubmit={submit}
-            noValidate
-            className="mt-7 space-y-4 rounded-2xl border border-ink/10 bg-white p-6 shadow-sm"
-          >
+          <form onSubmit={submit} noValidate className="mt-7 space-y-4 plate p-6">
             {formError ? <ErrorBanner message={formError} /> : null}
             <Field
               label="Temporary password"

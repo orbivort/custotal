@@ -73,7 +73,7 @@ export default function AppLayout() {
           {/* Keyboard users can jump past the fixed sidebar navigation. */}
           <a
             href="#main-content"
-            className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-ink focus:shadow-lg"
+            className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-cream focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-ink focus:shadow-lg"
           >
             Skip to content
           </a>
@@ -87,7 +87,7 @@ export default function AppLayout() {
               the rail is an overlay rather than a column. */}
           {mobileNavOpen ? (
             <div
-              className="fixed inset-0 z-30 bg-scrim backdrop-blur-[2px] animate-fade-in lg:hidden"
+              className="fixed inset-0 z-30 bg-scrim backdrop-blur-scrim animate-fade-in lg:hidden"
               onClick={closeMobileNav}
               aria-hidden="true"
             />
@@ -103,7 +103,7 @@ export default function AppLayout() {
             id="main-content"
             className={cn('pt-16 transition-[padding]', collapsed ? 'lg:pl-16' : 'lg:pl-60')}
           >
-            <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+            <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-gutter">
               {/* Lazily-loaded route pages (see App.tsx) suspend here while
                   their chunk is fetched; the layout shell stays visible. */}
               <Suspense fallback={<LoadingBlock />}>

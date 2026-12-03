@@ -191,7 +191,7 @@ export function Timeline({
             type="button"
             onClick={loadMore}
             disabled={loadingMore}
-            className="inline-flex items-center gap-2 rounded-md border border-ink/15 bg-white px-3 py-1.5 text-13 text-ink-muted hover:bg-fill cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-md border border-line-strong bg-cream px-3 py-1.5 text-13 text-ink-muted hover:bg-fill cursor-pointer disabled:opacity-50"
           >
             {loadingMore ? <Spinner className="size-3.5" /> : null}
             {loadingMore ? 'Loading…' : 'Load more'}
