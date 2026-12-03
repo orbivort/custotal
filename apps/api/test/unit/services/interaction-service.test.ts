@@ -466,11 +466,15 @@ describe('updateInteraction', () => {
     });
   });
 
-  it('rejects with a 409 when the client updatedAt token is stale', async () => {
+  it('rejects with a 409 carrying the stored interaction when the token is stale', async () => {
     db.interaction.findFirst.mockResolvedValue(interactionRow());
     await expect(
       updateInteraction('itx-1', { updatedAt: '2020-01-01T00:00:00.000Z' }, admin),
-    ).rejects.toMatchObject({ status: 409, code: 'conflict' });
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'conflict',
+      current: { id: 'itx-1', summary: 'Discussed renewal', updatedAt: now.toISOString() },
+    });
   });
 
   it('accepts the exact current updatedAt token and skips the check when omitted', async () => {
@@ -490,6 +494,18 @@ describe('updateInteraction', () => {
       status: 403,
       code: 'forbidden',
     });
+
+    // A stale token must not promote the rejection to a 409 that carries the record.
+    const thrown = await updateInteraction(
+      'itx-1',
+      { updatedAt: '2020-01-01T00:00:00.000Z' },
+      stranger,
+    ).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(thrown).toMatchObject({ status: 403, code: 'forbidden' });
+    expect((thrown as { current?: unknown }).current).toBeUndefined();
 
     db.interaction.findFirst.mockResolvedValue(interactionRow({ createdBy: stranger.id }));
     await expect(updateInteraction('itx-1', {}, stranger)).resolves.toBeDefined();

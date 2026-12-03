@@ -10,6 +10,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import type { Interaction, InteractionType, User } from '@custotal/contracts/domain';
 import { InteractionFormModal } from './InteractionFormModal';
@@ -47,6 +48,18 @@ function makeInteraction(overrides: Partial<Interaction> = {}): Interaction {
     updatedBy: 'u1',
     ...overrides,
   };
+}
+
+/** A stale-write rejection shaped exactly like the API's 409 (FR-CC-13). */
+function conflictError(current: Interaction): ApiError {
+  const err = new ApiError(
+    'conflict',
+    'This record was modified by someone else. Reload and re-apply your changes.',
+    undefined,
+    current,
+  );
+  err.status = 409;
+  return err;
 }
 
 /** Mirrors the component's ISO -> datetime-local conversion (local time). */
@@ -258,6 +271,56 @@ describe('InteractionFormModal', () => {
       expect(onSaved).not.toHaveBeenCalled();
       expect(onClose).not.toHaveBeenCalled();
       expect(screen.getByRole('dialog')).toBeInTheDocument();
+    });
+
+    it('offers load-latest and re-apply when the 409 carries a snapshot (AC-26)', async () => {
+      const user = userEvent.setup();
+      const serverCopy = makeInteraction({
+        summary: 'Server version',
+        updatedAt: '2026-03-06T10:00:00.000Z',
+      });
+      h.updateInteraction.mockRejectedValueOnce(conflictError(serverCopy));
+      renderModal();
+
+      fireEvent.change(summaryLabel(), { target: { value: 'My draft' } });
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+      expect(
+        await screen.findByRole('button', { name: 'Re-apply my changes' }),
+      ).toBeInTheDocument();
+      // The draft is never discarded for the user.
+      expect(summaryLabel()).toHaveValue('My draft');
+      expect(onClose).not.toHaveBeenCalled();
+      // A plain save would only re-send the stale token.
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+
+      h.updateInteraction.mockResolvedValueOnce(makeInteraction());
+      await user.click(screen.getByRole('button', { name: 'Re-apply my changes' }));
+
+      await waitFor(() => expect(h.updateInteraction).toHaveBeenCalledTimes(2));
+      expect(h.updateInteraction.mock.calls[1][1]).toMatchObject({
+        summary: 'My draft',
+        updatedAt: '2026-03-06T10:00:00.000Z',
+      });
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+    });
+
+    it('loads the stored version into the modal on request', async () => {
+      const user = userEvent.setup();
+      h.updateInteraction.mockRejectedValueOnce(
+        conflictError(makeInteraction({ type: 'meeting', summary: 'Server version' })),
+      );
+      renderModal();
+
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      await user.click(await screen.findByRole('button', { name: 'Load latest' }));
+
+      expect(summaryLabel()).toHaveValue('Server version');
+      expect(screen.getByLabelText('Type')).toHaveValue('meeting');
+      expect(screen.queryByRole('button', { name: 'Re-apply my changes' })).not.toBeInTheDocument();
+      // Resolving the conflict restores the normal save path.
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+      expect(onClose).not.toHaveBeenCalled();
     });
 
     it('falls back to a generic message for non-Error failures', async () => {

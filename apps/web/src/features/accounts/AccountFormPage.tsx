@@ -2,12 +2,15 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { PageHeader } from '../../components/PageHeader';
 import { Button } from '../../components/ui/Button';
+import { ConflictPrompt } from '../../components/ui/ConflictPrompt';
 import { Field, Input, Select, Textarea } from '../../components/ui/Field';
 import { ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
 import { ArrowLeftIcon } from '../../components/icons';
 import { useMeta } from '../meta/MetaContext';
 import { useSession } from '../auth/SessionContext';
+import { toConflict, type ConflictInfo } from '../../lib/conflicts';
 import { createAccount, getAccount, updateAccount } from './accountsApi';
+import type { Account } from '@custotal/contracts/domain';
 
 interface FormState {
   name: string;
@@ -17,6 +20,19 @@ interface FormState {
   billingAddress: string;
   ownerId: string;
   notes: string;
+}
+
+/** Maps the server's account DTO onto the form (initial load and "Load latest"). */
+function toFormState(a: Account): FormState {
+  return {
+    name: a.name,
+    industry: a.industry ?? '',
+    website: a.website ?? '',
+    phone: a.phone ?? '',
+    billingAddress: a.billingAddress ?? '',
+    ownerId: a.ownerId,
+    notes: a.notes ?? '',
+  };
 }
 
 export default function AccountFormPage() {
@@ -40,20 +56,13 @@ export default function AccountFormPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [conflict, setConflict] = useState<ConflictInfo<Account> | null>(null);
 
   useEffect(() => {
     if (!id) return;
     getAccount(id)
       .then(({ account }) => {
-        setForm({
-          name: account.name,
-          industry: account.industry ?? '',
-          website: account.website ?? '',
-          phone: account.phone ?? '',
-          billingAddress: account.billingAddress ?? '',
-          ownerId: account.ownerId,
-          notes: account.notes ?? '',
-        });
+        setForm(toFormState(account));
         setUpdatedAt(account.updatedAt);
       })
       .catch((err: unknown) => {
@@ -62,19 +71,21 @@ export default function AccountFormPage() {
       .finally(() => setLoading(false));
   }, [id]);
 
+  // Editing never dismisses an unresolved 409: the draft keeps changing but the
+  // token stays stale, so the prompt (and its two resolutions) must stay on screen.
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((f) => ({ ...f, [key]: value }));
   }
 
-  function submit(ev: FormEvent) {
-    ev.preventDefault();
-    const e: Record<string, string> = {};
-    if (!form.name.trim()) e.name = 'Account name is required.';
-    setErrors(e);
-    if (Object.keys(e).length) return;
-
+  /**
+   * Submits the current form. `token` overrides the last-seen `updatedAt` so a
+   * re-apply after a 409 can target the version the server just returned, without
+   * relying on state having flushed (AC-26).
+   */
+  function save(token: string | undefined = updatedAt) {
     setSaving(true);
     setSubmitError('');
+    setConflict(null);
     const payload = {
       name: form.name.trim(),
       industry: form.industry.trim(),
@@ -83,18 +94,53 @@ export default function AccountFormPage() {
       billingAddress: form.billingAddress.trim(),
       ownerId: form.ownerId,
       notes: form.notes.trim(),
-      ...(isEdit && updatedAt ? { updatedAt } : {}),
+      ...(isEdit && token ? { updatedAt: token } : {}),
     };
 
     const req = isEdit && id ? updateAccount(id, payload) : createAccount(payload);
 
-    req
+    return req
       .then((a) => {
         void refresh();
         navigate(`/accounts/${a.id}`);
       })
-      .catch((err: unknown) => setSubmitError(err instanceof Error ? err.message : 'Save failed'))
+      .catch((err: unknown) => {
+        const stale = toConflict<Account>(err);
+        if (stale) {
+          // Keep the user's draft on screen; the prompt offers load-latest or re-apply.
+          setConflict(stale);
+          return;
+        }
+        setSubmitError(err instanceof Error ? err.message : 'Save failed');
+      })
       .finally(() => setSaving(false));
+  }
+
+  function submit(ev: FormEvent) {
+    ev.preventDefault();
+    const e: Record<string, string> = {};
+    if (!form.name.trim()) e.name = 'Account name is required.';
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    void save();
+  }
+
+  /** Resubmit the draft against the version the server returned on the 409. */
+  function reapply() {
+    if (!conflict) return;
+    const token = conflict.current.updatedAt;
+    setUpdatedAt(token);
+    void save(token);
+  }
+
+  /** Discard the draft and continue from the stored version. */
+  function loadLatest() {
+    if (!conflict) return;
+    setForm(toFormState(conflict.current));
+    setUpdatedAt(conflict.current.updatedAt);
+    setErrors({});
+    setSubmitError('');
+    setConflict(null);
   }
 
   if (loading) return <LoadingBlock label="Loading account…" />;
@@ -114,6 +160,14 @@ export default function AccountFormPage() {
       />
 
       <form onSubmit={submit} className="max-w-2xl space-y-6">
+        {conflict ? (
+          <ConflictPrompt
+            message={conflict.message}
+            busy={saving}
+            onLoadLatest={loadLatest}
+            onReapply={reapply}
+          />
+        ) : null}
         {submitError ? <ErrorBanner message={submitError} /> : null}
         <section className="plate p-6">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -177,7 +231,9 @@ export default function AccountFormPage() {
           <Button type="button" variant="ghost" onClick={() => navigate(-1)}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving}>
+          {/* While a conflict is unresolved, only the prompt's two actions apply:
+              a plain save would re-send the stale token and 409 again. */}
+          <Button type="submit" disabled={saving || conflict !== null}>
             {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Create account'}
           </Button>
         </div>

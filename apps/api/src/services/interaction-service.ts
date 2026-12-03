@@ -162,8 +162,10 @@ function assertCanMutate(user: User, row: { createdBy: string; responsibleUserId
 export async function updateInteraction(id: string, body: Partial<Interaction>, user: User) {
   const existing = await prisma.interaction.findFirst({ where: { id, deletedAt: null } });
   if (!existing) throw errors.notFound('not_found', 'Interaction not found.');
-  assertNoConflict(body.updatedAt, existing.updatedAt);
+  // Authorization first: a 409 carries the stored record, so it must never reach a
+  // caller the mutation guard would reject.
   assertCanMutate(user, existing);
+  assertNoConflict(body.updatedAt, existing.updatedAt, () => toInteraction(existing));
 
   const type = INTERACTION_TYPES.includes(body.type as (typeof INTERACTION_TYPES)[number])
     ? (body.type as string)

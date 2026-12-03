@@ -24,9 +24,13 @@ separate private API.
 - **CSRF:** state-changing requests (`POST`, `PATCH`, `PUT`, `DELETE`) are rejected unless the
   `Origin`/`Referer` matches the request host or a `CORS_ORIGINS` entry. Requests with no such header
   (server-to-server, curl) pass through.
-- **Error envelope:** every error is `{ "error": { "code": string, "message": string, "details"?: unknown } }`.
+- **Error envelope:** every error is
+  `{ "error": { "code": string, "message": string, "details"?: FieldError[], "current"?: record } }`,
+  where `FieldError` is `{ "field": string, "message": string }`.
 - **Concurrency:** updates send the record's `updatedAt`; a stale value returns `409 conflict` with
-  the current server record in `details`.
+  the stored record in `current` — the same shape the matching `GET` returns — so the client can
+  reload it or re-apply the pending change. Only stale-write conflicts carry `current`; `in_use`
+  and duplicate-key conflicts do not.
 - **Pagination:** list endpoints accept `page` and `pageSize` and return `{ items, total, page, … }`.
 - **Rate limits:** login `5/min` per email+IP, password-reset `3/h`, and a general `100/min` per
   route. Exceeding a limit returns `429` with `Retry-After`.
@@ -90,16 +94,17 @@ All routes require **User**; writes require **Editor**.
 
 All routes require **User**; writes require **Editor**.
 
-| Method | Path                | Purpose                                                      |
-| ------ | ------------------- | ------------------------------------------------------------ |
-| GET    | `/api/interactions` | Timeline for a `contactId`, `accountId`, or `opportunityId`. |
+| Method | Path                    | Purpose                                                      |
+| ------ | ----------------------- | ------------------------------------------------------------ |
+| GET    | `/api/interactions`     | Timeline for a `contactId`, `accountId`, or `opportunityId`. |
+| POST   | `/api/interactions`     | Create.                                                      |
+| PATCH  | `/api/interactions/:id` | Update (author/manager/admin scoping applies).               |
+| DELETE | `/api/interactions/:id` | Soft delete.                                                 |
 
 A log that only names a `contactId` inherits that contact's primary account, so the same entry
 appears on the contact, account and (when supplied) opportunity timelines. An explicit `accountId`
-always wins; a contact with no account link leaves `accountId` empty.
-| POST | `/api/interactions` | Create. |
-| PATCH | `/api/interactions/:id` | Update (author/manager/admin scoping applies). |
-| DELETE | `/api/interactions/:id` | Soft delete. |
+always wins; when no link is flagged primary the first link is used, and a contact with no account
+link leaves `accountId` empty.
 
 ## Opportunities (pipeline)
 

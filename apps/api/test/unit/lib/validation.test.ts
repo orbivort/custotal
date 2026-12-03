@@ -2,7 +2,8 @@
 // tests with no mocks: the only collaborator is the real `errors` factory, whose
 // ApiError is asserted on directly (status / code / message) so the
 // optimistic-concurrency contract of FR-CC-13 is pinned end to end.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { Account } from '@custotal/contracts/domain';
 import { ApiError, FIELD_MESSAGES } from '../../../src/lib/errors.ts';
 import {
   ACCOUNT_IMPORT_FIELDS,
@@ -242,5 +243,45 @@ describe('assertNoConflict', () => {
   it('returns undefined on success', () => {
     expect(assertNoConflict(undefined, current)).toBeUndefined();
     expect(assertNoConflict(current.toISOString(), current)).toBeUndefined();
+  });
+
+  it('attaches the supplied snapshot to the 409 so the client can re-apply (AC-26)', () => {
+    const snapshot: Account = {
+      id: 'acc-1',
+      name: 'Acme',
+      ownerId: 'u1',
+      createdAt: '2026-03-01T10:00:00.000Z',
+      createdBy: 'u1',
+      updatedAt: current.toISOString(),
+      updatedBy: 'u2',
+    };
+    const build = vi.fn(() => snapshot);
+
+    let thrown: unknown;
+    try {
+      assertNoConflict('2026-02-28T12:00:00.000Z', current, build);
+    } catch (err) {
+      thrown = err;
+    }
+
+    expect(build).toHaveBeenCalledTimes(1);
+    expect((thrown as ApiError).current).toEqual(snapshot);
+  });
+
+  it('never builds the snapshot when the token matches (happy path stays free)', () => {
+    const build = vi.fn<() => Account>();
+
+    expect(() => assertNoConflict(current.toISOString(), current, build)).not.toThrow();
+    expect(build).not.toHaveBeenCalled();
+  });
+
+  it('leaves `current` undefined when the caller supplies no snapshot', () => {
+    let thrown: unknown;
+    try {
+      assertNoConflict('2026-02-28T12:00:00.000Z', current);
+    } catch (err) {
+      thrown = err;
+    }
+    expect((thrown as ApiError).current).toBeUndefined();
   });
 });

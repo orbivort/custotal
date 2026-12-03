@@ -326,8 +326,12 @@ docker compose -f docker/compose.yaml --env-file .env.docker cp db:/tmp/backup.d
 ```
 
 Schedule it externally so it keeps running when the app is down. Dumps accumulate in `BACKUP_DIR`
-(default `./backups`) and files older than `BACKUP_RETENTION_DAYS` are pruned. Execute and record the
-restore test in [restore-procedure.md](../apps/api/docs/restore-procedure.md) before going live.
+(default `./backups`) and files older than `BACKUP_RETENTION_DAYS` are pruned. The runbook carries a
+Task Scheduler registration snippet and the checks that prove the task runs and prunes
+([Scheduling the backup](../apps/api/docs/restore-procedure.md#scheduling-the-backup-launch-blocking)),
+plus a
+[restore test record](../apps/api/docs/restore-procedure.md#restore-test-record-2026-12-03) of the
+executed rehearsal — the staging restore in that table is still outstanding before you go live.
 
 Soft-deleted records are purged after 30 days. The backend schedules this in-process; to use an
 external scheduler instead, set `MAINTENANCE_PURGE_ENABLED=false` and run `pnpm purge` on a timer.
@@ -353,7 +357,9 @@ tracker. Do not index PII — recipient email addresses are withheld from produc
 - [ ] `CORS_ORIGINS` and `TRUST_PROXY` set correctly for your topology.
 - [ ] SMTP configured and a password-reset email verified end to end.
 - [ ] First administrator created and its temporary password rotated.
-- [ ] Daily backup scheduled; restore test executed and recorded.
+- [ ] Daily backup scheduled and observed producing dumps; restore test executed and recorded (see the
+      [restore test record](../apps/api/docs/restore-procedure.md#restore-test-record-2026-12-03) — its
+      staging rows are still open).
 - [ ] Log shipping and 30-day retention configured; error tracker wired up.
 - [ ] `pnpm audit` clean; CodeQL and Dependabot alerts reviewed.
 - [ ] `VITE_ENABLE_MOCKS` unset in the production frontend build.

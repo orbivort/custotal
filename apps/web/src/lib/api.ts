@@ -10,14 +10,26 @@ import { notifyUnauthorized } from './sessionEvents';
 export class ApiError extends Error {
   code: string;
   details?: { field: string; message: string }[];
+  /**
+   * The record as currently stored, present only on a stale-write `409 conflict`
+   * (FR-CC-13). Deliberately `unknown`: `toConflict` in `lib/conflicts` validates
+   * the shape and narrows it to the caller's entity type.
+   */
+  current?: unknown;
   /** HTTP status from the response; undefined for transport-level failures. */
   status?: number;
 
-  constructor(code: string, message: string, details?: { field: string; message: string }[]) {
+  constructor(
+    code: string,
+    message: string,
+    details?: { field: string; message: string }[],
+    current?: unknown,
+  ) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.details = details;
+    this.current = current;
   }
 }
 
@@ -79,6 +91,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       // for the status instead of showing the raw code.
       err?.message ?? describeHttpStatus(res.status),
       err?.details,
+      err?.current,
     );
     apiError.status = res.status;
     // A 401 that is not a failed credential check means the session is gone

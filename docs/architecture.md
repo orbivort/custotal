@@ -63,7 +63,9 @@ controls to render:
 - Money is stored as `valueMinor` (integer minor units).
 - Updates carry the client's `updatedAt`; services call `assertNoConflict`
   (`src/lib/validation.ts`, server-only — it throws the API's `errors.conflict()`) to return `409`
-  on a stale write.
+  on a stale write. The guard takes a lazy `() => toX(row)` serializer, so the stored record is
+  returned in `error.current` (FR-CC-13) only on the conflict path; the SPA turns it into a
+  load-latest / re-apply prompt.
 - Soft deletes are used throughout, with a 30-day purge window.
 
 Prisma 7 requires a driver adapter — `src/db.ts` uses `@prisma/adapter-pg`, and datasource URLs live

@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Contact } from '@custotal/contracts/domain';
+import { ApiError } from '../../lib/api';
 import ContactFormPage from './ContactFormPage';
 
 const h = vi.hoisted(() => ({
@@ -70,6 +71,18 @@ function makeContact(overrides: Partial<Contact> = {}): Contact {
     updatedBy: 'u1',
     ...overrides,
   };
+}
+
+/** A stale-write rejection shaped exactly like the API's 409 (FR-CC-13). */
+function conflictError(current: Contact): ApiError {
+  const err = new ApiError(
+    'conflict',
+    'This record was modified by someone else. Reload and re-apply your changes.',
+    undefined,
+    current,
+  );
+  err.status = 409;
+  return err;
 }
 
 /** Renders the page in create mode (no `:id` route param). */
@@ -512,6 +525,76 @@ describe('ContactFormPage', () => {
         await screen.findByText('The record changed since you loaded it.'),
       ).toBeInTheDocument();
       expect(h.navigate).not.toHaveBeenCalled();
+    });
+
+    it('offers load-latest and re-apply when the 409 carries a snapshot (AC-26)', async () => {
+      const user = setupUser();
+      const serverCopy = makeContact({
+        lastName: 'Server',
+        updatedAt: '2026-01-05T00:00:00Z',
+      });
+      h.updateContact.mockRejectedValueOnce(conflictError(serverCopy));
+      renderEdit();
+      await screen.findByRole('heading', { name: 'Edit contact' });
+
+      const last = screen.getByLabelText(LAST_NAME);
+      await user.clear(last);
+      await user.type(last, 'Mine');
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+      expect(
+        await screen.findByRole('button', { name: 'Re-apply my changes' }),
+      ).toBeInTheDocument();
+      // The draft stays on screen; nothing is overwritten without a click.
+      expect(screen.getByLabelText(LAST_NAME)).toHaveValue('Mine');
+      expect(h.navigate).not.toHaveBeenCalled();
+
+      // A plain save would only re-send the stale token, so it is disabled while the
+      // conflict is unresolved — and further edits must not silently drop the prompt.
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+      // The panel takes focus so a long form scrolls to (and announces) the message.
+      expect(screen.getByRole('alert')).toHaveFocus();
+      await user.type(screen.getByLabelText(FIRST_NAME), '!');
+      expect(screen.getByRole('button', { name: 'Re-apply my changes' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+
+      h.updateContact.mockResolvedValueOnce(makeContact({ lastName: 'Mine' }));
+      await user.click(screen.getByRole('button', { name: 'Re-apply my changes' }));
+
+      await waitFor(() => expect(h.updateContact).toHaveBeenCalledTimes(2));
+      expect(h.updateContact.mock.calls[1][1]).toMatchObject({
+        lastName: 'Mine',
+        updatedAt: '2026-01-05T00:00:00Z',
+      });
+      await waitFor(() => expect(h.navigate).toHaveBeenCalledWith('/contacts/c1'));
+    });
+
+    it('loads the stored version and its token on request', async () => {
+      const user = setupUser();
+      const serverCopy = makeContact({
+        lastName: 'Server',
+        accountLinks: [{ accountId: 'acc2', primary: true, role: 'Buyer' }],
+        updatedAt: '2026-01-05T00:00:00Z',
+      });
+      h.updateContact.mockRejectedValueOnce(conflictError(serverCopy));
+      renderEdit();
+      await screen.findByRole('heading', { name: 'Edit contact' });
+
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      await user.click(await screen.findByRole('button', { name: 'Load latest' }));
+
+      expect(screen.getByLabelText(LAST_NAME)).toHaveValue('Server');
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Re-apply my changes' })).not.toBeInTheDocument();
+      expect(h.navigate).not.toHaveBeenCalled();
+
+      // A later save now carries the freshly loaded token.
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(h.updateContact).toHaveBeenCalledTimes(2));
+      expect(h.updateContact.mock.calls[1][1]).toMatchObject({
+        lastName: 'Server',
+        updatedAt: '2026-01-05T00:00:00Z',
+      });
     });
 
     it('blocks submission in edit mode when validation fails', async () => {

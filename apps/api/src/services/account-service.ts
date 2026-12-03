@@ -129,7 +129,7 @@ export async function updateAccount(
   actor: User,
 ) {
   const existing = await getAccountRow(id);
-  assertNoConflict(body.updatedAt, existing.updatedAt);
+  assertNoConflict(body.updatedAt, existing.updatedAt, () => toAccount(existing));
 
   const now = new Date();
   const row = await prisma.account.update({

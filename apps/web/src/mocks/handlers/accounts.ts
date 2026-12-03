@@ -95,6 +95,8 @@ export const accountHandlers = [
         409,
         'conflict',
         'This account was modified by someone else. Reload and re-apply your changes.',
+        undefined,
+        existing,
       );
     }
     const updated = buildAccount({ ...existing, ...body }, existing);

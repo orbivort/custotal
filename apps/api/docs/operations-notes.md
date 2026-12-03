@@ -170,8 +170,18 @@ runs `pnpm purge` instead.
 
 ### 7.4 Restore test (FR-CC-04, launch-blocking)
 
-Execute the signed-off restore test in `docs/restore-procedure.md` against
-staging before launch; record the date, operator, and evidence.
+Execute the signed-off restore test in
+[restore-procedure.md](restore-procedure.md#test-procedure-launch-gate) against
+staging before launch; record the date, operator, and evidence in the sign-off
+table there.
+
+A full rehearsal — dump, scratch-database restore, all-table comparison, content
+spot-check, and the retention/prune check — was executed on the local development
+stack on 2026-12-03 and is recorded in
+[Restore test record (2026-12-03)](restore-procedure.md#restore-test-record-2026-12-03).
+It proves the procedure and the tooling, not the target environment: the staging
+run, the scheduler observation, and the in-process purge check are still open, and
+those rows block launch.
 
 ### 7.5 Reverse proxy / load balancer
 

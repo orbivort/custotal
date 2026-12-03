@@ -155,11 +155,19 @@ export interface Task {
   deletedAt?: string;
 }
 
+/**
+ * Any record-shaped entity the API may hand back on a stale-write `409 conflict`
+ * (FR-CC-13). The snapshot is the same wire DTO the matching `GET` returns.
+ */
+export type ConflictRecord = Account | Contact | Interaction | Opportunity | Task;
+
 export interface ApiErrorBody {
   error: {
     code: string;
     message: string;
     details?: { field: string; message: string }[];
+    /** Present only on `409 conflict` raised by a stale `updatedAt` token. */
+    current?: ConflictRecord;
   };
 }
 

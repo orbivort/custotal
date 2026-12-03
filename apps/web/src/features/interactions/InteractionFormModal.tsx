@@ -3,10 +3,12 @@
 // `updatedAt` token for optimistic-concurrency 409 handling.
 import { useState, type FormEvent } from 'react';
 import { Button } from '../../components/ui/Button';
+import { ConflictPrompt } from '../../components/ui/ConflictPrompt';
 import { Field, Input, Select, Textarea } from '../../components/ui/Field';
 import { Modal } from '../../components/ui/Modal';
 import { ErrorBanner } from '../../components/ui/Feedback';
 import { useMutation } from '../../lib/hooks';
+import { toConflict } from '../../lib/conflicts';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../meta/MetaContext';
 import { updateInteraction, type InteractionInput } from './interactionsApi';
@@ -42,36 +44,79 @@ export function InteractionFormModal({
   const [dateTime, setDateTime] = useState(toLocalInput(interaction.dateTime));
   const [summary, setSummary] = useState(interaction.summary);
   const [responsibleUserId, setResponsibleUserId] = useState(interaction.responsibleUserId);
+  const [updatedAt, setUpdatedAt] = useState(interaction.updatedAt);
 
   const save = useMutation((input: Parameters<typeof updateInteraction>[1]) =>
     updateInteraction(interaction.id, input),
   );
 
-  function submit(e: FormEvent) {
-    e.preventDefault();
+  // Stale-write 409: the server also returned the stored record, so the user can
+  // reload it or push the draft on top of it instead of losing the edit (AC-26).
+  const conflict = toConflict<Interaction>(save.errorObject);
+
+  function buildPayload(token: string): InteractionInput & { updatedAt: string } {
     const payload: InteractionInput & { updatedAt: string } = {
       type,
       contactId: interaction.contactId,
       summary: summary.trim(),
       responsibleUserId,
-      updatedAt: interaction.updatedAt,
+      updatedAt: token,
     };
     if (type !== 'note') payload.direction = direction;
     const parsed = new Date(dateTime);
     if (!Number.isNaN(parsed.getTime())) payload.dateTime = parsed.toISOString();
+    return payload;
+  }
+
+  function persist(token: string) {
     save
-      .run(payload)
+      .run(buildPayload(token))
       .then(() => {
         onSaved();
         onClose();
       })
-      .catch(() => undefined); // error surfaced by ErrorBanner
+      .catch(() => undefined); // surfaced by ConflictPrompt or ErrorBanner
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    persist(updatedAt);
+  }
+
+  /** Resubmit the draft against the version the server returned on the 409. */
+  function reapply() {
+    if (!conflict) return;
+    const token = conflict.current.updatedAt;
+    setUpdatedAt(token);
+    persist(token);
+  }
+
+  /** Discard the draft and continue from the stored version. */
+  function loadLatest() {
+    if (!conflict) return;
+    const current = conflict.current;
+    setType(current.type);
+    setDirection(current.direction ?? 'outbound');
+    setDateTime(toLocalInput(current.dateTime));
+    setSummary(current.summary);
+    setResponsibleUserId(current.responsibleUserId);
+    setUpdatedAt(current.updatedAt);
+    save.reset();
   }
 
   return (
     <Modal open onClose={onClose} title="Edit interaction">
       <form id="interaction-edit-form" onSubmit={submit} className="grid gap-3">
-        {save.error ? <ErrorBanner message={save.error} /> : null}
+        {conflict ? (
+          <ConflictPrompt
+            message={conflict.message}
+            busy={save.loading}
+            onLoadLatest={loadLatest}
+            onReapply={reapply}
+          />
+        ) : save.error ? (
+          <ErrorBanner message={save.error} />
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Type" htmlFor="iedit-type">
             <Select
@@ -138,10 +183,12 @@ export function InteractionFormModal({
         <Button variant="secondary" onClick={onClose}>
           Cancel
         </Button>
+        {/* While a conflict is unresolved, only the prompt's two actions apply:
+            a plain save would re-send the stale token and 409 again. */}
         <Button
           type="submit"
           form="interaction-edit-form"
-          disabled={save.loading || !summary.trim()}
+          disabled={save.loading || conflict !== null || !summary.trim()}
         >
           {save.loading ? 'Saving…' : 'Save changes'}
         </Button>

@@ -2,13 +2,15 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { PageHeader } from '../../components/PageHeader';
 import { Button } from '../../components/ui/Button';
+import { ConflictPrompt } from '../../components/ui/ConflictPrompt';
 import { Field, Input, Select, Textarea } from '../../components/ui/Field';
 import { ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
 import { ArrowLeftIcon, PlusIcon, XIcon } from '../../components/icons';
 import { useMeta } from '../meta/MetaContext';
 import { isValidEmail } from '../../lib/validation';
+import { toConflict, type ConflictInfo } from '../../lib/conflicts';
 import { createContact, getContact, updateContact } from './contactsApi';
-import type { AccountLink } from '@custotal/contracts/domain';
+import type { AccountLink, Contact } from '@custotal/contracts/domain';
 
 interface LinkRow {
   accountId: string;
@@ -42,6 +44,26 @@ const emptyForm: FormState = {
   links: [],
 };
 
+/** Maps the server's contact DTO onto the form (initial load and "Load latest"). */
+function toFormState(c: Contact): FormState {
+  return {
+    firstName: c.firstName,
+    lastName: c.lastName,
+    email: c.email ?? '',
+    phone: c.phone ?? '',
+    jobTitle: c.jobTitle ?? '',
+    company: c.company ?? '',
+    address: c.address ?? '',
+    status: c.status,
+    notes: c.notes ?? '',
+    links: c.accountLinks.map((l) => ({
+      accountId: l.accountId,
+      primary: l.primary,
+      role: l.role,
+    })),
+  };
+}
+
 export default function ContactFormPage() {
   const { id } = useParams();
   const isEdit = Boolean(id);
@@ -54,27 +76,13 @@ export default function ContactFormPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [conflict, setConflict] = useState<ConflictInfo<Contact> | null>(null);
 
   useEffect(() => {
     if (!id) return;
     getContact(id)
       .then((c) => {
-        setForm({
-          firstName: c.firstName,
-          lastName: c.lastName,
-          email: c.email ?? '',
-          phone: c.phone ?? '',
-          jobTitle: c.jobTitle ?? '',
-          company: c.company ?? '',
-          address: c.address ?? '',
-          status: c.status,
-          notes: c.notes ?? '',
-          links: c.accountLinks.map((l) => ({
-            accountId: l.accountId,
-            primary: l.primary,
-            role: l.role,
-          })),
-        });
+        setForm(toFormState(c));
         setUpdatedAt(c.updatedAt);
       })
       .catch((err: unknown) => {
@@ -83,6 +91,8 @@ export default function ContactFormPage() {
       .finally(() => setLoading(false));
   }, [id]);
 
+  // Field edits never dismiss an unresolved 409: the draft keeps changing but the
+  // token stays stale, so the prompt (and its two resolutions) must stay on screen.
   function set<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((f) => ({ ...f, [key]: value }));
   }
@@ -120,11 +130,15 @@ export default function ContactFormPage() {
     return Object.keys(e).length === 0;
   }
 
-  function submit(ev: FormEvent) {
-    ev.preventDefault();
-    if (!validate()) return;
+  /**
+   * Submits the current form. `token` overrides the last-seen `updatedAt` so a
+   * re-apply after a 409 can target the version the server just returned, without
+   * relying on state having flushed (AC-26).
+   */
+  function save(token: string | undefined = updatedAt) {
     setSaving(true);
     setSubmitError('');
+    setConflict(null);
 
     const accountLinks: AccountLink[] = form.links
       .filter((l) => l.accountId)
@@ -141,15 +155,47 @@ export default function ContactFormPage() {
       status: form.status,
       notes: form.notes.trim(),
       accountLinks,
-      ...(isEdit && updatedAt ? { updatedAt } : {}),
+      ...(isEdit && token ? { updatedAt: token } : {}),
     };
 
     const req = isEdit && id ? updateContact(id, payload) : createContact(payload);
 
-    req
+    return req
       .then((c) => navigate(`/contacts/${c.id}`))
-      .catch((err: unknown) => setSubmitError(err instanceof Error ? err.message : 'Save failed'))
+      .catch((err: unknown) => {
+        const stale = toConflict<Contact>(err);
+        if (stale) {
+          // Keep the user's draft on screen; the prompt offers load-latest or re-apply.
+          setConflict(stale);
+          return;
+        }
+        setSubmitError(err instanceof Error ? err.message : 'Save failed');
+      })
       .finally(() => setSaving(false));
+  }
+
+  function submit(ev: FormEvent) {
+    ev.preventDefault();
+    if (!validate()) return;
+    void save();
+  }
+
+  /** Resubmit the draft against the version the server returned on the 409. */
+  function reapply() {
+    if (!conflict) return;
+    const token = conflict.current.updatedAt;
+    setUpdatedAt(token);
+    void save(token);
+  }
+
+  /** Discard the draft and continue from the stored version. */
+  function loadLatest() {
+    if (!conflict) return;
+    setForm(toFormState(conflict.current));
+    setUpdatedAt(conflict.current.updatedAt);
+    setErrors({});
+    setSubmitError('');
+    setConflict(null);
   }
 
   if (loading) return <LoadingBlock label="Loading contact…" />;
@@ -169,6 +215,14 @@ export default function ContactFormPage() {
       />
 
       <form onSubmit={submit} noValidate className="max-w-2xl space-y-6">
+        {conflict ? (
+          <ConflictPrompt
+            message={conflict.message}
+            busy={saving}
+            onLoadLatest={loadLatest}
+            onReapply={reapply}
+          />
+        ) : null}
         {submitError ? <ErrorBanner message={submitError} /> : null}
 
         <section className="plate p-6">
@@ -306,7 +360,9 @@ export default function ContactFormPage() {
           <Button type="button" variant="ghost" onClick={() => navigate(-1)}>
             Cancel
           </Button>
-          <Button type="submit" disabled={saving}>
+          {/* While a conflict is unresolved, only the prompt's two actions apply:
+              a plain save would re-send the stale token and 409 again. */}
+          <Button type="submit" disabled={saving || conflict !== null}>
             {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Create contact'}
           </Button>
         </div>

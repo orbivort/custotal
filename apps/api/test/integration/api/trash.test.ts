@@ -123,6 +123,8 @@ describe('trash & recovery for opportunities, tasks, interactions (FR-CC-05)', (
     const admin = await authedAgent('sam@example.com');
     const res = await admin.delete(`/api/admin/trash/opportunities/${opp.body.id}`).expect(409);
     expect(res.body.error.code).toBe('in_use');
+    // Only stale-write conflicts carry a snapshot (FR-CC-13); `in_use` must not.
+    expect(res.body.error).not.toHaveProperty('current');
   });
 
   it('restores and purges a soft-deleted task with history intact', async () => {

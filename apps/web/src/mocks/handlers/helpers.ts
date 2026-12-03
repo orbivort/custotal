@@ -1,4 +1,4 @@
-import type { ApiErrorBody, User } from '@custotal/contracts/domain';
+import type { ApiErrorBody, ConflictRecord, User } from '@custotal/contracts/domain';
 import { getDB } from '../db/store';
 
 export function json<T>(data: T, status = 200): Response {
@@ -13,8 +13,12 @@ export function err(
   code: string,
   message: string,
   details?: { field: string; message: string }[],
+  current?: ConflictRecord,
 ): Response {
   const body: ApiErrorBody = { error: { code, message, details } };
+  // Mirrors the real API's stale-write 409 (FR-CC-13): the stored record travels
+  // alongside the message so the SPA can offer load-latest / re-apply.
+  if (current) body.error.current = current;
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'Content-Type': 'application/json' },

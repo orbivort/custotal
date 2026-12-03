@@ -70,7 +70,7 @@ describe('contacts', () => {
       .expect(201);
     const staleToken = created.body.updatedAt;
 
-    await agent
+    const edited = await agent
       .patch(`/api/contacts/${created.body.id}`)
       .send({ firstName: 'Con', lastName: 'Edited', updatedAt: staleToken })
       .expect(200);
@@ -80,6 +80,10 @@ describe('contacts', () => {
       .send({ firstName: 'Con', lastName: 'TooLate', updatedAt: staleToken })
       .expect(409);
     expect(conflict.body.error.code).toBe('conflict');
+    // AC-26: the response carries the record as currently stored, byte-identical to
+    // what a GET returns, so the client can reload it or re-apply against it.
+    expect(conflict.body.error.current).toEqual(edited.body);
+    expect(conflict.body.error.current.lastName).toBe('Edited');
   });
 
   it('soft-deletes contacts and lets admins restore them', async () => {

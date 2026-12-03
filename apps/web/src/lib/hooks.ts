@@ -212,6 +212,11 @@ export interface MutationResult<TArgs extends unknown[], TRes> {
   loading: boolean;
   /** Last failure message (null while idle or successful). */
   error: string | null;
+  /**
+   * The raw rejection behind `error`, for callers that need more than prose —
+   * e.g. `toConflict()` reading the 409 snapshot. Null while idle or successful.
+   */
+  errorObject: unknown;
   /** True when `error` is the generic fallback (the rejection was not an Error). */
   errorIsFallback: boolean;
   /** Clears the error state. */
@@ -229,6 +234,7 @@ export function useMutation<TRes, TArgs extends unknown[] = []>(
 ): MutationResult<TArgs, TRes> {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorObject, setErrorObject] = useState<unknown>(null);
   const [errorIsFallback, setErrorIsFallback] = useState(false);
 
   // Keep the latest fn without invalidating `run`, so `run` can be used as a
@@ -242,12 +248,14 @@ export function useMutation<TRes, TArgs extends unknown[] = []>(
   const run = useCallback(async (...args: TArgs): Promise<TRes> => {
     setLoading(true);
     setError(null);
+    setErrorObject(null);
     setErrorIsFallback(false);
     try {
       return await fnRef.current(...args);
     } catch (e: unknown) {
       const normalized = normalizeError(e);
       setError(normalized.message);
+      setErrorObject(e);
       setErrorIsFallback(normalized.isFallback);
       throw e;
     } finally {
@@ -257,8 +265,9 @@ export function useMutation<TRes, TArgs extends unknown[] = []>(
 
   const reset = useCallback(() => {
     setError(null);
+    setErrorObject(null);
     setErrorIsFallback(false);
   }, []);
 
-  return { run, loading, error, errorIsFallback, reset };
+  return { run, loading, error, errorObject, errorIsFallback, reset };
 }

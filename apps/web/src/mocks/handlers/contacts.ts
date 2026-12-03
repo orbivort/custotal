@@ -112,6 +112,8 @@ export const contactHandlers = [
         409,
         'conflict',
         'This contact was modified by someone else. Reload and re-apply your changes.',
+        undefined,
+        existing,
       );
     }
     const details = validateContact({ ...existing, ...body });

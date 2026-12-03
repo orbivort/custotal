@@ -191,8 +191,10 @@ export async function createOpportunity(
 export async function updateOpportunity(id: string, body: Record<string, unknown>, user: User) {
   const existing = await prisma.opportunity.findFirst({ where: { id, deletedAt: null } });
   if (!existing) throw errors.notFound('not_found', 'Opportunity not found.');
-  assertNoConflict(body.updatedAt, existing.updatedAt);
+  // Authorization first: a 409 carries the stored record, so it must never reach a
+  // caller the mutation guard would reject.
   assertCanMutate(user, existing.ownerId);
+  assertNoConflict(body.updatedAt, existing.updatedAt, () => toOpportunity(existing));
 
   const name = optionalString(body.name) ?? existing.name;
   const accountId = optionalString(body.accountId) ?? existing.accountId;

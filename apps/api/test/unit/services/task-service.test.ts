@@ -375,11 +375,16 @@ describe('updateTask', () => {
     expect(db.$transaction).not.toHaveBeenCalled();
   });
 
-  it('rejects with a 409 when the client updatedAt token is stale', async () => {
+  it('rejects with a 409 carrying the stored task when the token is stale', async () => {
     db.task.findFirst.mockResolvedValue(taskRow());
     await expect(
       updateTask('task-1', { updatedAt: '2020-01-01T00:00:00.000Z' }, admin),
-    ).rejects.toMatchObject({ status: 409, code: 'conflict', message: errors.conflict().message });
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'conflict',
+      message: errors.conflict().message,
+      current: { id: 'task-1', title: 'Follow up', updatedAt: now.toISOString() },
+    });
   });
 
   it('accepts the exact current updatedAt token and skips the check when omitted', async () => {

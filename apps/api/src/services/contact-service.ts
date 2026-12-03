@@ -205,7 +205,7 @@ export async function updateContact(
     include: { accountLinks: true },
   });
   if (!existing) throw errors.notFound('not_found', 'Contact not found.');
-  assertNoConflict(body.updatedAt, existing.updatedAt);
+  assertNoConflict(body.updatedAt, existing.updatedAt, () => toContact(existing));
 
   const next = {
     firstName: optionalString(body.firstName) ?? existing.firstName,

@@ -2,6 +2,7 @@
 // { error: { code, message, details? } }. Prisma errors are translated to domain
 // errors; anything unknown becomes a logged 500 without leaking internals.
 import type { NextFunction, Request, Response } from 'express';
+import type { ConflictRecord } from '@custotal/contracts/domain';
 import { Prisma } from '../generated/prisma/client.ts';
 import { logger } from '../logger.ts';
 import { ApiError, errors, type FieldError } from '../lib/errors.ts';
@@ -72,9 +73,19 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     if (log) log.warn({ ...meta, code: api.code }, 'request rejected');
     else logger.warn({ ...meta, code: api.code }, 'request rejected');
   }
-  const body: { error: { code: string; message: string; details?: FieldError[] } } = {
+  const body: {
+    error: {
+      code: string;
+      message: string;
+      details?: FieldError[];
+      current?: ConflictRecord;
+    };
+  } = {
     error: { code: api.code, message: api.message },
   };
   if (api.details && api.details.length > 0) body.error.details = api.details;
+  // FR-CC-13: hand the stored record back so the client can re-apply. Deliberately
+  // not logged — it is customer data and the log line already carries code/action.
+  if (api.current) body.error.current = api.current;
   res.status(api.status).json(body);
 }

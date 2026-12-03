@@ -543,12 +543,16 @@ describe('updateOpportunity', () => {
     });
   });
 
-  it('throws 409 conflict on an updatedAt token mismatch (FR-CC-13)', async () => {
+  it('throws 409 conflict carrying the stored opportunity (FR-CC-13)', async () => {
     prisma.opportunity.findFirst.mockResolvedValue(existing);
 
     await expect(
       updateOpportunity('o1', { name: 'X', updatedAt: '2020-01-01T00:00:00.000Z' }, admin),
-    ).rejects.toMatchObject({ status: 409, code: 'conflict' });
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'conflict',
+      current: { id: 'o1', name: 'Big Deal', updatedAt: '2026-01-10T09:00:00.000Z' },
+    });
     expect(prisma.opportunity.update).not.toHaveBeenCalled();
   });
 
@@ -570,6 +574,25 @@ describe('updateOpportunity', () => {
       code: 'forbidden',
     });
     expect(prisma.opportunity.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unauthorized stale write with 403 before it can carry a snapshot (AC-26)', async () => {
+    prisma.opportunity.findFirst.mockResolvedValue(
+      oppRow({ ownerId: 'u9', updatedAt: new Date('2026-01-10T09:00:00.000Z') }),
+    );
+
+    const thrown = await updateOpportunity(
+      'o1',
+      { name: 'X', updatedAt: '2020-01-01T00:00:00.000Z' },
+      rep,
+    ).then(
+      () => null,
+      (err: unknown) => err,
+    );
+
+    expect(thrown).toMatchObject({ status: 403, code: 'forbidden' });
+    // The stored record must never ride along on a request the guard rejects.
+    expect((thrown as { current?: unknown }).current).toBeUndefined();
   });
 
   it('allows a rep to modify their own opportunity and readonly users to be blocked', async () => {

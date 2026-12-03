@@ -88,8 +88,17 @@ export const interactionHandlers = [
     const db = getDB();
     const index = db.interactions.findIndex((i) => i.id === params.id && !i.deletedAt);
     if (index < 0) return err(404, 'not_found', 'Interaction not found.');
-    const body = (await request.json()) as Partial<Interaction>;
+    const body = (await request.json()) as Partial<Interaction> & { updatedAt?: string };
     const existing = db.interactions[index];
+    if (body.updatedAt && existing.updatedAt !== body.updatedAt) {
+      return err(
+        409,
+        'conflict',
+        'This interaction was modified by someone else. Reload and re-apply your changes.',
+        undefined,
+        existing,
+      );
+    }
     db.interactions[index] = {
       ...existing,
       ...body,

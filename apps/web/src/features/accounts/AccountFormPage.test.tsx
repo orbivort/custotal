@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Account, AccountDetailPayload, User } from '@custotal/contracts/domain';
+import { ApiError } from '../../lib/api';
 import AccountFormPage from './AccountFormPage';
 
 const h = vi.hoisted(() => ({
@@ -60,6 +61,18 @@ function makeAccount(overrides: Partial<Account> = {}): Account {
 
 function detail(account: Account): AccountDetailPayload {
   return { account, contacts: [], opportunities: [] };
+}
+
+/** A stale-write rejection shaped exactly like the API's 409 (FR-CC-13). */
+function conflictError(current: Account): ApiError {
+  const err = new ApiError(
+    'conflict',
+    'This record was modified by someone else. Reload and re-apply your changes.',
+    undefined,
+    current,
+  );
+  err.status = 409;
+  return err;
 }
 
 /** Renders the page in create mode (no `:id` route param). */
@@ -354,6 +367,55 @@ describe('AccountFormPage', () => {
       expect(
         await screen.findByText('The record changed since you loaded it.'),
       ).toBeInTheDocument();
+      expect(h.navigate).not.toHaveBeenCalled();
+    });
+
+    it('re-applies the draft against the stored version on a 409 (AC-26)', async () => {
+      const user = setupUser();
+      const serverCopy = makeAccount({
+        name: 'Acme Corp (renamed)',
+        updatedAt: '2026-01-05T00:00:00Z',
+      });
+      h.updateAccount.mockRejectedValueOnce(conflictError(serverCopy));
+      renderEdit();
+      await screen.findByRole('heading', { name: 'Edit account' });
+
+      const name = screen.getByLabelText(/^Account name/);
+      await user.clear(name);
+      await user.type(name, 'My draft');
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+      expect(
+        await screen.findByRole('button', { name: 'Re-apply my changes' }),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Account name/)).toHaveValue('My draft');
+      // Only the prompt's two actions can resolve a stale token.
+      expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+      expect(screen.getByRole('alert')).toHaveFocus();
+
+      h.updateAccount.mockResolvedValueOnce(makeAccount({ name: 'My draft' }));
+      await user.click(screen.getByRole('button', { name: 'Re-apply my changes' }));
+
+      await waitFor(() => expect(h.updateAccount).toHaveBeenCalledTimes(2));
+      expect(h.updateAccount.mock.calls[1][1]).toMatchObject({
+        name: 'My draft',
+        updatedAt: '2026-01-05T00:00:00Z',
+      });
+      await waitFor(() => expect(h.navigate).toHaveBeenCalledWith('/accounts/a1'));
+    });
+
+    it('loads the stored account and its token on request', async () => {
+      const user = setupUser();
+      const serverCopy = makeAccount({ name: 'Server name', updatedAt: '2026-01-05T00:00:00Z' });
+      h.updateAccount.mockRejectedValueOnce(conflictError(serverCopy));
+      renderEdit();
+      await screen.findByRole('heading', { name: 'Edit account' });
+
+      await user.click(screen.getByRole('button', { name: 'Save changes' }));
+      await user.click(await screen.findByRole('button', { name: 'Load latest' }));
+
+      expect(screen.getByLabelText(/^Account name/)).toHaveValue('Server name');
+      expect(screen.queryByRole('button', { name: 'Re-apply my changes' })).not.toBeInTheDocument();
       expect(h.navigate).not.toHaveBeenCalled();
     });
   });

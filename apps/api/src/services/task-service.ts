@@ -108,8 +108,10 @@ export async function updateTask(
 ) {
   const existing = await prisma.task.findFirst({ where: { id, deletedAt: null } });
   if (!existing) throw errors.notFound('not_found', 'Task not found.');
-  assertNoConflict(body.updatedAt, existing.updatedAt);
+  // Authorization first: a 409 carries the stored record, so it must never reach a
+  // caller the mutation guard would reject.
   assertCanMutate(user, existing.assigneeId);
+  assertNoConflict(body.updatedAt, existing.updatedAt, () => toTask(existing));
 
   const now = new Date();
   let status = existing.status;

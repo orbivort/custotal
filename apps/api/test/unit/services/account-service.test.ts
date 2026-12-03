@@ -425,7 +425,7 @@ describe('updateAccount', () => {
     await expect(updateAccount('missing', {}, actor)).rejects.toMatchObject({ status: 404 });
   });
 
-  it('throws 409 conflict when the updatedAt token is stale (FR-CC-13)', async () => {
+  it('throws 409 conflict carrying the stored account (FR-CC-13)', async () => {
     db.account.findFirst.mockResolvedValue(accountRow());
     await expect(
       updateAccount('acc-1', { updatedAt: '2020-01-01T00:00:00.000Z' }, actor),
@@ -433,6 +433,7 @@ describe('updateAccount', () => {
       status: 409,
       code: 'conflict',
       message: errors.conflict().message,
+      current: { id: 'acc-1', name: 'Acme Corp', updatedAt: now.toISOString() },
     });
     expect(db.account.update).not.toHaveBeenCalled();
   });

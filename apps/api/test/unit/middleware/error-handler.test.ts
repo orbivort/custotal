@@ -5,6 +5,7 @@
 // codes), the response envelope, and the request-log branch selection.
 import type { Request, Response } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Account } from '@custotal/contracts/domain';
 import { env } from '../../../src/config.ts';
 import { logger } from '../../../src/logger.ts';
 import { ApiError, errors, type FieldError } from '../../../src/lib/errors.ts';
@@ -13,6 +14,16 @@ import { mockReq, mockRes, noop } from '../../support/mocks/express.ts';
 import { prismaKnownError } from '../../support/mocks/prisma.ts';
 
 const details: FieldError[] = [{ field: 'email', message: 'Invalid email format.' }];
+
+const snapshot: Account = {
+  id: 'acc-1',
+  name: 'Acme',
+  ownerId: 'u1',
+  createdAt: '2026-03-01T10:00:00.000Z',
+  createdBy: 'u1',
+  updatedAt: '2026-03-01T12:00:00.000Z',
+  updatedBy: 'u2',
+};
 
 describe('notFoundHandler', () => {
   it('responds with the standard 404 envelope', () => {
@@ -62,6 +73,40 @@ describe('errorHandler — ApiError passthrough', () => {
       noop,
     );
     expect((res.body as { error: { details?: unknown } }).error).not.toHaveProperty('details');
+  });
+
+  it('serializes the stored record in `current` on a stale-write 409 (FR-CC-13)', () => {
+    const res = mockRes();
+    errorHandler(
+      errors.conflict('This record was modified by someone else.', snapshot),
+      mockReq(),
+      res as unknown as Response,
+      noop,
+    );
+    expect(res.statusCode).toBe(409);
+    expect(res.body).toEqual({
+      error: {
+        code: 'conflict',
+        message: 'This record was modified by someone else.',
+        current: snapshot,
+      },
+    });
+  });
+
+  it('omits `current` for conflicts that carry no record (in_use, duplicate key)', () => {
+    for (const apiError of [errors.inUse('Still referenced.'), errors.conflict('Duplicate.')]) {
+      const res = mockRes();
+      errorHandler(apiError, mockReq(), res as unknown as Response, noop);
+      expect((res.body as { error: { current?: unknown } }).error).not.toHaveProperty('current');
+    }
+  });
+
+  it('never writes the record snapshot into the logs', () => {
+    const req = mockReq();
+    const res = mockRes();
+    errorHandler(errors.conflict('Changed.', snapshot), req, res as unknown as Response, noop);
+    const log = req.log as unknown as { warn: ReturnType<typeof vi.fn> };
+    expect(JSON.stringify(log.warn.mock.calls[0])).not.toContain(snapshot.id);
   });
 });
 

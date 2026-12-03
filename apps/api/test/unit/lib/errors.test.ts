@@ -4,6 +4,7 @@
 // serializes into the JSON error envelope, so a change in wording or status
 // cannot slip through unnoticed.
 import { describe, expect, it } from 'vitest';
+import type { Account } from '@custotal/contracts/domain';
 import { ApiError, errors, FIELD_MESSAGES, type FieldError } from '../../../src/lib/errors.ts';
 
 const details: FieldError[] = [
@@ -153,6 +154,29 @@ describe('errors — 409 family', () => {
 
   it('conflict accepts a custom message', () => {
     expect(errors.conflict('Email already in use.').message).toBe('Email already in use.');
+  });
+
+  it('conflict carries the stored record in `current` when one is supplied (FR-CC-13)', () => {
+    const current: Account = {
+      id: 'acc-1',
+      name: 'Acme',
+      ownerId: 'u1',
+      createdAt: '2026-03-01T10:00:00.000Z',
+      createdBy: 'u1',
+      updatedAt: '2026-03-01T12:00:00.000Z',
+      updatedBy: 'u2',
+    };
+    const err = errors.conflict(undefined, current);
+    expect(err.status).toBe(409);
+    expect(err.code).toBe('conflict');
+    expect(err.current).toBe(current);
+    // A snapshot is never a field-error list.
+    expect(err.details).toBeUndefined();
+  });
+
+  it('omits `current` when the conflict has no stored record to hand back', () => {
+    expect(errors.conflict().current).toBeUndefined();
+    expect(errors.conflict('Email already in use.').current).toBeUndefined();
   });
 
   it('inUse reports 409 in_use with the caller message', () => {

@@ -27,6 +27,39 @@ describe('interactions', () => {
     );
   });
 
+  it('shows one deal-context log on the contact, account and opportunity timelines', async () => {
+    // The deal quick-log names the contact and the opportunity and leaves the
+    // account to the server, so the derived link is what puts the entry on all
+    // three timelines (FR-IT-02, AC-05/AC-06).
+    const agent = await authedAgent('alex@example.com');
+
+    const created = await agent
+      .post('/api/interactions')
+      .send({
+        contactId: CONTACTS.laura,
+        opportunityId: OPPORTUNITIES.acme,
+        type: 'call',
+        summary: 'Logged from the deal quick-log without an account',
+      })
+      .expect(201);
+    expect(created.body).toMatchObject({
+      contactId: CONTACTS.laura,
+      accountId: ACCOUNTS.acme,
+      opportunityId: OPPORTUNITIES.acme,
+    });
+
+    const onContact = await agent.get(`/api/interactions?contactId=${CONTACTS.laura}`).expect(200);
+    const onAccount = await agent.get(`/api/interactions?accountId=${ACCOUNTS.acme}`).expect(200);
+    const onDeal = await agent
+      .get(`/api/interactions?opportunityId=${OPPORTUNITIES.acme}`)
+      .expect(200);
+
+    const containsCreated = [expect.objectContaining({ id: created.body.id })];
+    expect(onContact.body.items).toEqual(expect.arrayContaining(containsCreated));
+    expect(onAccount.body.items).toEqual(expect.arrayContaining(containsCreated));
+    expect(onDeal.body.items).toEqual(expect.arrayContaining(containsCreated));
+  });
+
   it('keeps an explicit account link and the deal reference', async () => {
     const agent = await authedAgent('alex@example.com');
 

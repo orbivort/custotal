@@ -351,12 +351,22 @@ describe('updateContact', () => {
     });
   });
 
-  it('throws 409 conflict on an updatedAt token mismatch (FR-CC-13)', async () => {
+  it('throws 409 conflict with the stored contact on an updatedAt mismatch (FR-CC-13)', async () => {
     prisma.contact.findFirst.mockResolvedValue(existing);
 
     await expect(
       updateContact('c1', { firstName: 'X', updatedAt: '2020-01-01T00:00:00.000Z' }, actor),
-    ).rejects.toMatchObject({ status: 409, code: 'conflict' });
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'conflict',
+      current: {
+        id: 'c1',
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        accountLinks: [],
+        updatedAt: '2026-01-10T09:00:00.000Z',
+      },
+    });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
