@@ -69,6 +69,7 @@ interface PrismaMock {
 const db = prisma as unknown as PrismaMock;
 
 const actor: User = { id: 'user-1', name: 'Alice', email: 'alice@example.com', role: 'admin' };
+const rep: User = { id: 'rep-1', name: 'Rita Rep', email: 'rita@example.com', role: 'rep' };
 
 let now: Date;
 
@@ -418,11 +419,63 @@ describe('createAccount', () => {
     const result = await createAccount({ name: 'Acme' }, actor);
     expect(result).toEqual(expect.objectContaining({ id: 'acc-new', ownerId: 'user-1' }));
   });
+
+  it('rejects a rep creating an account owned by someone else', async () => {
+    await expect(createAccount({ name: 'Acme', ownerId: 'rep-2' }, rep)).rejects.toMatchObject({
+      status: 403,
+      code: 'forbidden',
+      message: 'You do not have permission to assign a record to another user.',
+    });
+    expect(db.account.create).not.toHaveBeenCalled();
+  });
+
+  it('lets a rep create an account they own', async () => {
+    await createAccount({ name: 'Acme', ownerId: 'rep-1' }, rep);
+    expect(db.account.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ ownerId: 'rep-1' }) }),
+    );
+  });
 });
 
 describe('updateAccount', () => {
   it('throws 404 when the account does not exist', async () => {
     await expect(updateAccount('missing', {}, actor)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('lets a rep update an account they own', async () => {
+    db.account.findFirst.mockResolvedValue(accountRow({ ownerId: 'rep-1' }));
+    await updateAccount('acc-1', { name: 'Renamed' }, rep);
+    expect(db.account.update).toHaveBeenCalled();
+  });
+
+  it('rejects a rep updating another user’s account before the conflict check (FR-CC-02)', async () => {
+    db.account.findFirst.mockResolvedValue(accountRow({ ownerId: 'rep-2' }));
+    await expect(
+      updateAccount('acc-1', { name: 'Renamed', updatedAt: '2020-01-01T00:00:00.000Z' }, rep),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: 'forbidden',
+      message: 'You do not have permission to modify this account.',
+    });
+    expect(db.account.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a rep reassigning their account to another user', async () => {
+    db.account.findFirst.mockResolvedValue(accountRow({ ownerId: 'rep-1' }));
+    await expect(updateAccount('acc-1', { ownerId: 'rep-2' }, rep)).rejects.toMatchObject({
+      status: 403,
+      code: 'forbidden',
+      message: 'You do not have permission to assign a record to another user.',
+    });
+    expect(db.account.update).not.toHaveBeenCalled();
+  });
+
+  it('lets an admin reassign ownership', async () => {
+    db.account.findFirst.mockResolvedValue(accountRow({ ownerId: 'rep-1' }));
+    await updateAccount('acc-1', { ownerId: 'rep-2' }, actor);
+    expect(db.account.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ ownerId: 'rep-2' }) }),
+    );
   });
 
   it('throws 409 conflict carrying the stored account (FR-CC-13)', async () => {
@@ -488,17 +541,36 @@ describe('updateAccount', () => {
 
 describe('softDeleteAccount', () => {
   it('throws 404 when the account does not exist', async () => {
-    await expect(softDeleteAccount('missing')).rejects.toMatchObject({ status: 404 });
+    await expect(softDeleteAccount('missing', actor)).rejects.toMatchObject({ status: 404 });
     expect(db.account.update).not.toHaveBeenCalled();
   });
 
   it('sets deletedAt instead of removing the row', async () => {
     db.account.findFirst.mockResolvedValue(accountRow());
-    await softDeleteAccount('acc-1');
+    await softDeleteAccount('acc-1', actor);
     expect(db.account.update).toHaveBeenCalledTimes(1);
     const args = db.account.update.mock.calls[0][0];
     expect(args.where).toEqual({ id: 'acc-1' });
     expect((args.data as { deletedAt: unknown }).deletedAt).toBeInstanceOf(Date);
+  });
+
+  it('lets a rep delete an account they own', async () => {
+    db.account.findFirst.mockResolvedValue(accountRow({ ownerId: 'rep-1' }));
+    await softDeleteAccount('acc-1', rep);
+    expect(db.account.update).toHaveBeenCalledWith({
+      where: { id: 'acc-1' },
+      data: { deletedAt: expect.any(Date) },
+    });
+  });
+
+  it('rejects a rep deleting another user’s account (FR-CC-02)', async () => {
+    db.account.findFirst.mockResolvedValue(accountRow({ ownerId: 'rep-2' }));
+    await expect(softDeleteAccount('acc-1', rep)).rejects.toMatchObject({
+      status: 403,
+      code: 'forbidden',
+      message: 'You do not have permission to modify this account.',
+    });
+    expect(db.account.update).not.toHaveBeenCalled();
   });
 });
 
@@ -622,10 +694,51 @@ describe('addAccountLink', () => {
       data: { updatedAt: expect.any(Date), updatedBy: 'user-1' },
     });
   });
+
+  it('lets a rep link a contact they created to an account they own', async () => {
+    db.account.findFirst.mockResolvedValue(accountRow({ ownerId: 'rep-1' }));
+    db.contact.findFirst
+      .mockResolvedValueOnce(contactRow({ createdBy: 'rep-1', accountLinks: [] }))
+      .mockResolvedValue(contactRow({ createdBy: 'rep-1' }));
+    await addAccountLink('acc-1', { contactId: 'con-1' }, rep);
+    expect(db.contactAccountLink.create).toHaveBeenCalled();
+  });
+
+  it('rejects a rep linking another user’s contact to their own account', async () => {
+    db.account.findFirst.mockResolvedValue(accountRow({ ownerId: 'rep-1' }));
+    db.contact.findFirst.mockResolvedValue(contactRow({ createdBy: 'rep-2', accountLinks: [] }));
+
+    await expect(addAccountLink('acc-1', { contactId: 'con-1' }, rep)).rejects.toMatchObject({
+      status: 403,
+      code: 'forbidden',
+      message: 'You do not have permission to modify this contact.',
+    });
+    expect(db.contactAccountLink.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a rep linking a contact to an account they do not own', async () => {
+    db.account.findFirst.mockResolvedValue(accountRow({ ownerId: 'rep-2' }));
+
+    await expect(addAccountLink('acc-1', { contactId: 'con-1' }, rep)).rejects.toMatchObject({
+      status: 403,
+      code: 'forbidden',
+      message: 'You do not have permission to modify this account.',
+    });
+    expect(db.contact.findFirst).not.toHaveBeenCalled();
+  });
 });
 
 describe('removeAccountLink', () => {
+  it('throws 404 when the account does not exist', async () => {
+    await expect(removeAccountLink('missing', 'con-1', actor)).rejects.toMatchObject({
+      status: 404,
+      message: 'Account not found.',
+    });
+    expect(db.contactAccountLink.deleteMany).not.toHaveBeenCalled();
+  });
+
   it('throws 404 when the contact does not exist', async () => {
+    db.account.findFirst.mockResolvedValue(accountRow());
     db.contact.findFirst.mockResolvedValue(null);
     await expect(removeAccountLink('acc-1', 'missing', actor)).rejects.toMatchObject({
       status: 404,
@@ -635,6 +748,7 @@ describe('removeAccountLink', () => {
   });
 
   it('deletes only the link between the given account and contact', async () => {
+    db.account.findFirst.mockResolvedValue(accountRow());
     db.contact.findFirst.mockResolvedValue(contactRow());
     await removeAccountLink('acc-1', 'con-1', actor);
     expect(db.contactAccountLink.deleteMany).toHaveBeenCalledWith({
@@ -643,6 +757,7 @@ describe('removeAccountLink', () => {
   });
 
   it('stamps the contact and returns the refreshed serialized contact', async () => {
+    db.account.findFirst.mockResolvedValue(accountRow());
     db.contact.findFirst
       .mockResolvedValueOnce(contactRow())
       .mockResolvedValue(contactRow({ accountLinks: [] }));
@@ -652,5 +767,15 @@ describe('removeAccountLink', () => {
       data: { updatedAt: expect.any(Date), updatedBy: 'user-1' },
     });
     expect(result.accountLinks).toEqual([]);
+  });
+
+  it('rejects a rep unlinking a contact from an account they do not own', async () => {
+    db.account.findFirst.mockResolvedValue(accountRow({ ownerId: 'rep-2' }));
+    await expect(removeAccountLink('acc-1', 'con-1', rep)).rejects.toMatchObject({
+      status: 403,
+      code: 'forbidden',
+      message: 'You do not have permission to modify this account.',
+    });
+    expect(db.contactAccountLink.deleteMany).not.toHaveBeenCalled();
   });
 });

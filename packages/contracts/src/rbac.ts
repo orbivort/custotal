@@ -22,3 +22,18 @@ export function canViewOwnerScoped(user: User, ownerId: string): boolean {
   if (user.role === 'admin' || user.role === 'manager' || user.role === 'readonly') return true;
   return ownerId === user.id;
 }
+
+/**
+ * Owner-scoped *write* permission (FR-CC-02). admin / manager may mutate any
+ * record; a rep may only mutate a record they own; readonly never may.
+ *
+ * A record can expose more than one owner id — a contact is owned by its creator
+ * *and* by whoever owns each account it is linked to — so the check passes when
+ * the user owns any of them. Mirrors the per-service `assertCanMutate` guards in
+ * `opportunity-service`, `task-service` and `interaction-service`.
+ */
+export function canMutateOwnerScoped(user: User, ownerIds: readonly string[]): boolean {
+  if (user.role === 'admin' || user.role === 'manager') return true;
+  if (user.role === 'readonly') return false;
+  return ownerIds.includes(user.id);
+}

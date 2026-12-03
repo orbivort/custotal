@@ -8,6 +8,7 @@ import { ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
 import { ArrowLeftIcon } from '../../components/icons';
 import { useMeta } from '../meta/MetaContext';
 import { useSession } from '../auth/SessionContext';
+import { canMutateOwnerScoped } from '../../lib/rbac';
 import { toConflict, type ConflictInfo } from '../../lib/conflicts';
 import { createAccount, getAccount, updateAccount } from './accountsApi';
 import type { Account } from '@custotal/contracts/domain';
@@ -50,6 +51,7 @@ export default function AccountFormPage() {
     ownerId: user?.id ?? '',
     notes: '',
   });
+  const [loadedOwnerId, setLoadedOwnerId] = useState<string | null>(null);
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<string | undefined>();
@@ -58,10 +60,15 @@ export default function AccountFormPage() {
   const [loadError, setLoadError] = useState('');
   const [conflict, setConflict] = useState<ConflictInfo<Account> | null>(null);
 
+  // A rep may only hand records to themselves (FR-CC-02); managers and admins may
+  // assign any teammate. The API enforces the same rule.
+  const ownerOptions = user?.role === 'rep' ? users.filter((u) => u.id === user.id) : users;
+
   useEffect(() => {
     if (!id) return;
     getAccount(id)
       .then(({ account }) => {
+        setLoadedOwnerId(account.ownerId);
         setForm(toFormState(account));
         setUpdatedAt(account.updatedAt);
       })
@@ -136,6 +143,7 @@ export default function AccountFormPage() {
   /** Discard the draft and continue from the stored version. */
   function loadLatest() {
     if (!conflict) return;
+    setLoadedOwnerId(conflict.current.ownerId);
     setForm(toFormState(conflict.current));
     setUpdatedAt(conflict.current.updatedAt);
     setErrors({});
@@ -145,6 +153,13 @@ export default function AccountFormPage() {
 
   if (loading) return <LoadingBlock label="Loading account…" />;
   if (loadError) return <ErrorBanner message={loadError} />;
+
+  // A hand-typed /accounts/:id/edit URL must not present a form the mutation guard
+  // will reject (FR-CC-02). Ownership comes from the record itself, so this check
+  // needs no extra request.
+  if (loadedOwnerId !== null && !(user !== null && canMutateOwnerScoped(user, [loadedOwnerId]))) {
+    return <ErrorBanner message="You do not have permission to edit this account." />;
+  }
 
   return (
     <div className="space-y-6 animate-fade-up">
@@ -199,7 +214,7 @@ export default function AccountFormPage() {
                 value={form.ownerId}
                 onChange={(e) => set('ownerId', e.target.value)}
               >
-                {users.map((u) => (
+                {ownerOptions.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name}
                   </option>

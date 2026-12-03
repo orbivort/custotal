@@ -3,6 +3,7 @@
 // External collaborators are mocked so the tests focus on page behavior:
 // - contactsApi.getContact/deleteContact/exportContact -> data + mutations
 // - MetaContext.useMeta        -> account/user name resolution + refresh
+// - SessionContext.useSession  -> RBAC (canMutateContact stays real)
 // - toast.useToast             -> success / error feedback
 // - QuickLogForm / Timeline    -> stubbed children, so their own network calls
 //   stay out of these tests while their wiring is still asserted
@@ -21,6 +22,7 @@ const h = vi.hoisted(() => ({
   deleteContact: vi.fn(),
   exportContact: vi.fn(),
   useMeta: vi.fn(),
+  useSession: vi.fn(),
   refresh: vi.fn(),
   show: vi.fn(),
   navigate: vi.fn(),
@@ -32,6 +34,7 @@ vi.mock('./contactsApi', () => ({
   exportContact: h.exportContact,
 }));
 vi.mock('../meta/MetaContext', () => ({ useMeta: h.useMeta }));
+vi.mock('../auth/SessionContext', () => ({ useSession: h.useSession }));
 vi.mock('../../components/toast', () => ({ useToast: () => ({ show: h.show }) }));
 vi.mock('react-router', async () => {
   const actual = await vi.importActual<typeof import('react-router')>('react-router');
@@ -66,6 +69,16 @@ const ACCOUNTS = [
   { id: 'acc1', name: 'Acme Corp', ownerId: 'u1' },
   { id: 'acc2', name: 'Initech', ownerId: 'u2' },
 ];
+
+const ADMIN: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
+const OWNER_REP: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'rep' };
+const OTHER_REP: User = { id: 'u9', name: 'Rita Rep', email: 'rita@example.com', role: 'rep' };
+const READONLY: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'readonly',
+};
 
 const USER_NAMES: Record<string, string> = { u1: 'Ada Lovelace', u2: 'Ben Smith' };
 
@@ -138,6 +151,7 @@ describe('ContactDetailPage', () => {
       refresh: h.refresh,
       users: [] as User[],
     });
+    h.useSession.mockReturnValue({ user: ADMIN });
     h.getContact.mockResolvedValue(makeContact());
     h.deleteContact.mockResolvedValue(undefined);
     h.exportContact.mockResolvedValue(exportPayload(makeContact()));
@@ -427,6 +441,53 @@ describe('ContactDetailPage', () => {
       await user.click(screen.getByRole('button', { name: /Export data/ }));
 
       await waitFor(() => expect(h.show).toHaveBeenCalledWith('Export failed', 'error'));
+    });
+  });
+
+  describe('owner-scoped writes (FR-CC-02)', () => {
+    it('hides Edit and Delete from a rep who neither created the contact nor owns a linked account', async () => {
+      h.useSession.mockReturnValue({ user: OTHER_REP });
+
+      renderPage();
+
+      await screen.findByRole('heading', { name: 'Grace Hopper' });
+      expect(screen.queryByRole('button', { name: /Edit/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
+      // Export is a read operation and stays available.
+      expect(screen.getByRole('button', { name: /Export data/ })).toBeInTheDocument();
+    });
+
+    it('keeps Edit and Delete for the owner of a linked account', async () => {
+      h.useSession.mockReturnValue({ user: OWNER_REP });
+
+      renderPage();
+
+      await screen.findByRole('heading', { name: 'Grace Hopper' });
+      expect(screen.getByRole('button', { name: /Edit/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Delete/ })).toBeInTheDocument();
+    });
+
+    it('keeps Edit and Delete for a rep who created an unlinked contact', async () => {
+      h.useSession.mockReturnValue({
+        user: { ...OWNER_REP, id: 'u7' },
+      });
+      h.getContact.mockResolvedValue(makeContact({ createdBy: 'u7', accountLinks: [] }));
+
+      renderPage();
+
+      await screen.findByRole('heading', { name: 'Grace Hopper' });
+      expect(screen.getByRole('button', { name: /Edit/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Delete/ })).toBeInTheDocument();
+    });
+
+    it('hides Edit and Delete from read-only users', async () => {
+      h.useSession.mockReturnValue({ user: READONLY });
+
+      renderPage();
+
+      await screen.findByRole('heading', { name: 'Grace Hopper' });
+      expect(screen.queryByRole('button', { name: /Edit/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
     });
   });
 

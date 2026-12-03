@@ -39,7 +39,7 @@ accountRouter.patch('/:id', requireCanEdit, async (req, res) => {
 });
 
 accountRouter.delete('/:id', requireCanEdit, async (req, res) => {
-  await accountService.softDeleteAccount(pstr(req.params.id));
+  await accountService.softDeleteAccount(pstr(req.params.id), authedUser(req));
   res.json({ ok: true });
 });
 

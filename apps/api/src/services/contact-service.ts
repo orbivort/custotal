@@ -9,6 +9,7 @@ import {
   optionalString,
 } from '../lib/validation.ts';
 import { toContact } from '../serializers.ts';
+import { assertCanMutateContact } from '../lib/ownership.ts';
 import type { Contact, User } from '@custotal/contracts/domain';
 
 export interface ContactListParams {
@@ -202,9 +203,15 @@ export async function updateContact(
 ): Promise<Contact> {
   const existing = await prisma.contact.findFirst({
     where: { id, deletedAt: null },
-    include: { accountLinks: true },
+    // Linked account owners decide whether a rep may edit this contact (FR-CC-02).
+    include: {
+      accountLinks: { include: { account: { select: { ownerId: true, deletedAt: true } } } },
+    },
   });
   if (!existing) throw errors.notFound('not_found', 'Contact not found.');
+  // Authorization first: a 409 carries the stored record, so it must never reach a
+  // caller the mutation guard would reject.
+  assertCanMutateContact(actor, existing);
   assertNoConflict(body.updatedAt, existing.updatedAt, () => toContact(existing));
 
   const next = {
@@ -250,12 +257,18 @@ export async function updateContact(
   return toContact(row);
 }
 
-export async function softDeleteContact(id: string): Promise<void> {
-  const existing = await prisma.contact.findFirst({ where: { id, deletedAt: null } });
+export async function softDeleteContact(id: string, actor: User): Promise<void> {
+  const existing = await prisma.contact.findFirst({
+    where: { id, deletedAt: null },
+    include: {
+      accountLinks: { include: { account: { select: { ownerId: true, deletedAt: true } } } },
+    },
+  });
   if (!existing) throw errors.notFound('not_found', 'Contact not found.');
+  assertCanMutateContact(actor, existing);
   await prisma.contact.update({
     where: { id },
-    data: { deletedAt: new Date(), updatedAt: new Date(), updatedBy: existing.updatedBy },
+    data: { deletedAt: new Date(), updatedAt: new Date(), updatedBy: actor.id },
   });
 }
 

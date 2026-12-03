@@ -4,6 +4,12 @@ import { prisma } from '../db.ts';
 import { errors } from '../lib/errors.ts';
 import { assertNoConflict, optionalString } from '../lib/validation.ts';
 import { toAccount, toContact, toOpportunity } from '../serializers.ts';
+import {
+  ACCOUNT_FORBIDDEN,
+  assertCanAssignOwner,
+  assertCanMutateContact,
+  assertCanMutateOwned,
+} from '../lib/ownership.ts';
 import type { User } from '@custotal/contracts/domain';
 
 export interface AccountListParams {
@@ -104,6 +110,8 @@ export async function createAccount(
   if (!name) {
     throw errors.validation([{ field: 'name', message: 'Account name is required.' }]);
   }
+  const ownerId = optionalString(body.ownerId) ?? actor.id;
+  assertCanAssignOwner(actor, ownerId);
   const now = new Date();
   const row = await prisma.account.create({
     data: {
@@ -113,7 +121,7 @@ export async function createAccount(
       phone: optionalString(body.phone) ?? null,
       billingAddress: optionalString(body.billingAddress) ?? null,
       notes: optionalString(body.notes) ?? null,
-      ownerId: optionalString(body.ownerId) ?? actor.id,
+      ownerId,
       createdBy: actor.id,
       updatedBy: actor.id,
       createdAt: now,
@@ -129,7 +137,12 @@ export async function updateAccount(
   actor: User,
 ) {
   const existing = await getAccountRow(id);
+  // Authorization first: a 409 carries the stored record, so it must never reach a
+  // caller the mutation guard would reject.
+  assertCanMutateOwned(actor, [existing.ownerId], ACCOUNT_FORBIDDEN);
   assertNoConflict(body.updatedAt, existing.updatedAt, () => toAccount(existing));
+  const ownerId = optionalString(body.ownerId) ?? existing.ownerId;
+  assertCanAssignOwner(actor, ownerId);
 
   const now = new Date();
   const row = await prisma.account.update({
@@ -141,7 +154,7 @@ export async function updateAccount(
       phone: optionalString(body.phone) ?? existing.phone,
       billingAddress: optionalString(body.billingAddress) ?? existing.billingAddress,
       notes: optionalString(body.notes) ?? existing.notes,
-      ownerId: (optionalString(body.ownerId) ?? existing.ownerId) as string,
+      ownerId,
       updatedBy: actor.id,
       updatedAt: now,
     },
@@ -149,15 +162,21 @@ export async function updateAccount(
   return toAccount(row);
 }
 
-export async function softDeleteAccount(id: string): Promise<void> {
-  await getAccountRow(id);
+export async function softDeleteAccount(id: string, actor: User): Promise<void> {
+  const existing = await getAccountRow(id);
+  assertCanMutateOwned(actor, [existing.ownerId], ACCOUNT_FORBIDDEN);
   await prisma.account.update({ where: { id }, data: { deletedAt: new Date() } });
 }
 
 async function getLiveContact(contactId: string) {
   const contact = await prisma.contact.findFirst({
     where: { id: contactId, deletedAt: null },
-    include: { accountLinks: true },
+    // Nested account owners let the link endpoints apply the account guard to the
+    // contact as well, so a rep cannot attach someone else's contact and inherit
+    // edit rights through it (FR-CC-02).
+    include: {
+      accountLinks: { include: { account: { select: { ownerId: true, deletedAt: true } } } },
+    },
   });
   if (!contact) throw errors.notFound('not_found', 'Contact not found.');
   return contact;
@@ -168,11 +187,13 @@ export async function addAccountLink(
   body: { contactId?: unknown; primary?: unknown; role?: unknown },
   actor: User,
 ) {
-  await getAccountRow(accountId);
+  const account = await getAccountRow(accountId);
+  assertCanMutateOwned(actor, [account.ownerId], ACCOUNT_FORBIDDEN);
   const contactId = optionalString(body.contactId);
   if (!contactId)
     throw errors.validation([{ field: 'contactId', message: 'A contact is required.' }]);
   const contact = await getLiveContact(contactId);
+  assertCanMutateContact(actor, contact);
 
   const existing = contact.accountLinks.find((l) => l.accountId === accountId);
   const now = new Date();
@@ -202,7 +223,10 @@ export async function addAccountLink(
 }
 
 export async function removeAccountLink(accountId: string, contactId: string, actor: User) {
+  const account = await getAccountRow(accountId);
+  assertCanMutateOwned(actor, [account.ownerId], ACCOUNT_FORBIDDEN);
   const contact = await getLiveContact(contactId);
+  assertCanMutateContact(actor, contact);
   const now = new Date();
   await prisma.contactAccountLink.deleteMany({ where: { contactId, accountId } });
   await prisma.contact.update({

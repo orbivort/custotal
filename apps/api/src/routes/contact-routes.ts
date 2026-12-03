@@ -39,7 +39,7 @@ contactRouter.patch('/:id', requireCanEdit, async (req, res) => {
 });
 
 contactRouter.delete('/:id', requireCanEdit, async (req, res) => {
-  await contactService.softDeleteContact(pstr(req.params.id));
+  await contactService.softDeleteContact(pstr(req.params.id), authedUser(req));
   res.json({ ok: true });
 });
 

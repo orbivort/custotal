@@ -7,7 +7,9 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ArrowLeftIcon, EditIcon, MailIcon, PhoneIcon, TrashIcon } from '../../components/icons';
 import { useToast } from '../../components/toast';
 import { formatDateTime } from '../../lib/format';
+import { canMutateContact } from '../../lib/rbac';
 import { useQuery } from '../../lib/hooks';
+import { useSession } from '../auth/SessionContext';
 import { useMeta } from '../meta/MetaContext';
 import { deleteContact, exportContact, getContact } from './contactsApi';
 import { QuickLogForm } from '../interactions/QuickLogForm';
@@ -37,6 +39,7 @@ export default function ContactDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
+  const { user } = useSession();
   const { accountName, userName, accounts, refresh } = useMeta();
   const [reloadKey, setReloadKey] = useState(0);
   const [pendingDelete, setPendingDelete] = useState(false);
@@ -64,6 +67,9 @@ export default function ContactDetailPage() {
   const primaryAccountId =
     contact.accountLinks.find((l) => l.primary)?.accountId ?? contact.accountLinks[0]?.accountId;
   const exportName = `${contact.firstName}-${contact.lastName}-export.json`;
+  // Mirrors the API guard: the creator or the owner of a linked account may edit
+  // (FR-CC-02); managers/admins always, read-only never.
+  const canEdit = canMutateContact(user, contact, accounts);
 
   function confirmDelete() {
     setPendingDelete(false);
@@ -112,16 +118,20 @@ export default function ContactDetailPage() {
           <Button variant="secondary" onClick={handleExport}>
             Export data
           </Button>
-          <Button variant="secondary" onClick={() => navigate(`/contacts/${id}/edit`)}>
-            <EditIcon className="size-4" /> Edit
-          </Button>
-          <Button
-            variant="ghost"
-            className="text-danger hover:bg-danger/5"
-            onClick={() => setPendingDelete(true)}
-          >
-            <TrashIcon className="size-4" /> Delete
-          </Button>
+          {canEdit ? (
+            <>
+              <Button variant="secondary" onClick={() => navigate(`/contacts/${id}/edit`)}>
+                <EditIcon className="size-4" /> Edit
+              </Button>
+              <Button
+                variant="ghost"
+                className="text-danger hover:bg-danger/5"
+                onClick={() => setPendingDelete(true)}
+              >
+                <TrashIcon className="size-4" /> Delete
+              </Button>
+            </>
+          ) : null}
         </div>
       </div>
 

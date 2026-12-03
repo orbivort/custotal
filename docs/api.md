@@ -16,6 +16,12 @@ separate private API.
 | Editor | `requireCanEdit` | admin, manager, or rep (viewers are read-only).            |
 | Admin  | `requireAdmin`   | Administrators only.                                       |
 
+**Owner-scoped writes.** Records that carry an owner (accounts, opportunities, tasks,
+interactions) are readable team-wide but writable only by their owner: a `rep` must own the record,
+while `admin` and `manager` may write any record. A write by a non-owning rep returns `403
+forbidden`. Contacts inherit ownership from their creator and from the owner of each account they
+are linked to, which is why the account link endpoints require edit rights on both sides.
+
 ## Conventions
 
 - **Content type:** JSON request and response bodies.
@@ -76,6 +82,10 @@ All routes require **User**; writes require **Editor**.
 List query parameters include `q`, `owner`, `letter`, `sort`, `page`, and `pageSize`; see
 `contact-routes.ts` for the authoritative set.
 
+Writes (`POST`, `PATCH`, `DELETE`) require **Editor** _and_ ownership: a `rep` may modify a contact
+they created or one linked to an account they own; otherwise the call returns `403 forbidden`.
+Reads stay team-wide.
+
 ## Accounts
 
 All routes require **User**; writes require **Editor**.
@@ -89,6 +99,11 @@ All routes require **User**; writes require **Editor**.
 | DELETE | `/api/accounts/:id`                  | Soft delete.                                |
 | POST   | `/api/accounts/:id/links`            | Link a contact (primary + role).            |
 | DELETE | `/api/accounts/:id/links/:contactId` | Remove a contact link (record preserved).   |
+
+A `rep` may only modify, relink or delete an account whose `ownerId` is their own; otherwise the call
+returns `403 forbidden`. A rep may create an account only for themselves and cannot reassign
+ownership to another user. The link endpoints require edit rights on the account **and** on the
+contact, so a rep cannot attach a colleague's contact to gain access to it.
 
 ## Interactions
 

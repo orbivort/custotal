@@ -167,7 +167,7 @@ describe('DELETE /api/accounts/:id', () => {
     const { res, done } = call(accountRouter, 'delete', '/:id', { params: { id: 'acc-1' }, user });
     await done;
 
-    expect(service.softDeleteAccount).toHaveBeenCalledWith('acc-1');
+    expect(service.softDeleteAccount).toHaveBeenCalledWith('acc-1', user);
     expect(res.body).toEqual({ ok: true });
   });
 });

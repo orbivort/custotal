@@ -126,15 +126,21 @@ much you can **see**.
 
 | Role shown in the app | Can create, edit, and delete? | What they can see                                                                    |
 | --------------------- | ----------------------------- | ------------------------------------------------------------------------------------ |
-| **Administrator**     | Yes                           | Everything, plus the Admin area.                                                     |
-| **Manager**           | Yes                           | Everything across the team.                                                          |
-| **Sales Rep**         | Yes                           | The team's contacts and accounts; **only their own** deals, tasks, and interactions. |
+| **Administrator**     | Yes — any record              | Everything, plus the Admin area.                                                     |
+| **Manager**           | Yes — any record              | Everything across the team.                                                          |
+| **Sales Rep**         | Yes — their own records only  | The team's contacts and accounts; **only their own** deals, tasks, and interactions. |
 | **Read-Only**         | No — viewing only             | Everything across the team, but no edit buttons anywhere.                            |
 
-Two rules are worth memorizing:
+Three rules are worth memorizing:
 
-- **Contacts and accounts are shared.** Every signed-in user sees the full list,
-  regardless of role.
+- **Contacts and accounts are shared — for reading.** Every signed-in user sees the
+  full list, regardless of role.
+- **Editing follows ownership.** A Sales Rep can change an account they own, and a
+  contact they created or that belongs to one of their accounts. Managers and
+  administrators can change any record; a Sales Rep cannot hand a record to someone
+  else, and a contact outside their accounts is read-only for them (the server
+  returns "You do not have permission to modify…"). Opening an edit URL for a
+  record you may not change shows a permission message instead of the form.
 - **Deals, tasks, and interactions are "owner-scoped" for Sales Reps.** A Sales
   Rep sees only the deals they own, the tasks assigned to them, and the
   interactions they logged or are responsible for. Managers, administrators, and
@@ -353,6 +359,9 @@ Buttons in the header:
 - **Edit** a contact from its page, change any fields, and click **Save changes**.
 - **Delete** a contact from its page and confirm. The contact disappears from the
   list and can be restored by an administrator for 30 days.
+- **Who can do this:** you can edit a contact you created, or one linked to an
+  account you own. Managers and administrators can edit any contact. The Edit and
+  Delete buttons are hidden when the record is not yours to change.
 
 ### 7.5 Exporting the list
 
@@ -384,7 +393,8 @@ The Accounts list is shown as cards, each displaying the account name, industry
 1. Click **New account**.
 2. Fill in **Account name** (required), then optionally **Industry**, **Website**,
    **Phone**, **Billing address**, and **Notes**.
-3. Choose an **Owner** — it defaults to you.
+3. Choose an **Owner** — it defaults to you. A Sales Rep can only choose
+   themselves; managers and administrators can assign any teammate.
 4. Click **Create account**.
 
 ### 8.3 The account page
@@ -418,6 +428,9 @@ close date, stage, and value. Click one to open it.
 - **Edit** an account from its page and click **Save changes**.
 - **Delete** an account from its page and confirm. Like a contact, it is
   recoverable for 30 days.
+- **Who can do this:** Sales Reps can edit an account they own (and link or unlink
+  its contacts); the buttons are hidden on accounts owned by someone else.
+  Managers and administrators can edit any account.
 
 ### 8.5 Exporting the list
 

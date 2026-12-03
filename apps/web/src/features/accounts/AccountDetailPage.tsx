@@ -7,7 +7,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { ArrowLeftIcon, EditIcon, LinkIcon, TrashIcon } from '../../components/icons';
 import { useToast } from '../../components/toast';
 import { formatCurrency, formatDate, formatDateTime } from '../../lib/format';
-import { canWrite } from '../../lib/rbac';
+import { canMutateOwnerScoped } from '../../lib/rbac';
 import { useQuery } from '../../lib/hooks';
 import { useSession } from '../auth/SessionContext';
 import { useMeta } from '../meta/MetaContext';
@@ -47,7 +47,6 @@ export default function AccountDetailPage() {
   const [linkOpen, setLinkOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState(false);
   const [pendingUnlink, setPendingUnlink] = useState<Contact | null>(null);
-  const write = canWrite(user);
 
   const { data, loading, error } = useQuery<AccountDetailPayload>(
     () => getAccount(id ?? ''),
@@ -58,6 +57,9 @@ export default function AccountDetailPage() {
   if (error || !data) return <ErrorBanner message={error ?? 'Account not found.'} />;
 
   const { account, contacts, opportunities } = data;
+  // Mirrors the API guard: only the account owner (or a manager/admin) may edit,
+  // delete or relink contacts (FR-CC-02).
+  const canEdit = user !== null && canMutateOwnerScoped(user, [account.ownerId]);
 
   function confirmUnlink() {
     const contact = pendingUnlink;
@@ -107,16 +109,20 @@ export default function AccountDetailPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={() => navigate(`/accounts/${id}/edit`)}>
-            <EditIcon className="size-4" /> Edit
-          </Button>
-          <Button
-            variant="ghost"
-            className="text-danger hover:bg-danger/5"
-            onClick={() => setPendingDelete(true)}
-          >
-            <TrashIcon className="size-4" /> Delete
-          </Button>
+          {canEdit ? (
+            <>
+              <Button variant="secondary" onClick={() => navigate(`/accounts/${id}/edit`)}>
+                <EditIcon className="size-4" /> Edit
+              </Button>
+              <Button
+                variant="ghost"
+                className="text-danger hover:bg-danger/5"
+                onClick={() => setPendingDelete(true)}
+              >
+                <TrashIcon className="size-4" /> Delete
+              </Button>
+            </>
+          ) : null}
         </div>
       </div>
 
@@ -148,7 +154,7 @@ export default function AccountDetailPage() {
           <Card
             title="Contacts"
             action={
-              write ? (
+              canEdit ? (
                 <Button size="sm" variant="subtle" onClick={() => setLinkOpen(true)}>
                   <LinkIcon className="size-3.5" /> Link contact
                 </Button>
@@ -174,7 +180,7 @@ export default function AccountDetailPage() {
                           <span className="truncate text-12 text-ink-faint">· {c.link.role}</span>
                         ) : null}
                       </Link>
-                      {write ? (
+                      {canEdit ? (
                         <button
                           onClick={() => setPendingUnlink(c)}
                           className="tap-target ml-1 shrink-0 rounded-sm p-1.5 text-ink-faint opacity-0 transition-opacity hover:bg-danger/5 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"

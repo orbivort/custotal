@@ -54,6 +54,15 @@ controls to render:
 
 - `canEditRole` — admin/manager/rep may write; viewers may not.
 - `canViewOwnerScoped` — representatives see only their own owner-scoped records.
+- `canMutateOwnerScoped` — admin/manager may write any record; a rep only one they own.
+
+Ownership itself is per store: an account (and an opportunity, task or interaction) is owned by a
+single `ownerId`. A contact has no owner column — it is owned by its creator (`createdBy`) and by the
+owner of every account it is linked to, so a rep may maintain the contacts of the accounts they own
+even when a colleague created the record. `src/lib/ownership.ts` turns that rule into the service-level
+`assertCanMutateOwned` / `assertCanMutateContact` / `assertCanAssignOwner` guards, which run before
+`assertNoConflict` because a `409` carries a snapshot the caller may not be allowed to read. Reads are
+never owner-scoped for contacts and accounts: both lists stay visible team-wide.
 
 ### Data model conventions
 
@@ -132,15 +141,16 @@ sync.
 
 Where each concern lives:
 
-| Concern                                                        | Location                                                |
-| -------------------------------------------------------------- | ------------------------------------------------------- |
-| Wire types (every request/response body)                       | `packages/contracts/src/domain.ts`                      |
-| Role policy (`canEditRole`, `canViewOwnerScoped`, `ALL_ROLES`) | `packages/contracts/src/rbac.ts`                        |
-| Pure validators, enum tuples, import field lists               | `packages/contracts/src/validation.ts`                  |
-| Presentation only (role labels, components)                    | `apps/web/src/lib/rbac.ts`, `apps/web/src/components/*` |
-| Server-only guards (`assertNoConflict`) and error factories    | `apps/api/src/lib/{validation,errors}.ts`               |
-| Persistence                                                    | `apps/api/prisma/schema.prisma`                         |
-| Mock server                                                    | `apps/web/src/mocks/handlers/*`                         |
+| Concern                                                                                | Location                                                |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Wire types (every request/response body)                                               | `packages/contracts/src/domain.ts`                      |
+| Role policy (`canEditRole`, `canViewOwnerScoped`, `canMutateOwnerScoped`, `ALL_ROLES`) | `packages/contracts/src/rbac.ts`                        |
+| Pure validators, enum tuples, import field lists                                       | `packages/contracts/src/validation.ts`                  |
+| Presentation only (role labels, components)                                            | `apps/web/src/lib/rbac.ts`, `apps/web/src/components/*` |
+| Server-only guards (`assertNoConflict`) and error factories                            | `apps/api/src/lib/{validation,errors}.ts`               |
+| Ownership assertions (`assertCanMutateOwned`, `assertCanMutateContact`)                | `apps/api/src/lib/ownership.ts`                         |
+| Persistence                                                                            | `apps/api/prisma/schema.prisma`                         |
+| Mock server                                                                            | `apps/web/src/mocks/handlers/*`                         |
 
 Changing a payload therefore touches one shared file first, then the layers that consume it:
 

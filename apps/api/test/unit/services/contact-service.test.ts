@@ -40,6 +40,10 @@ const { prisma } = (await import('../../../src/db.ts')) as unknown as {
 
 const actor: User = { id: 'u1', name: 'Admin', email: 'admin@example.com', role: 'admin' };
 
+function rep(id: string): User {
+  return { id, name: 'Sales Rep', email: `${id}@example.com`, role: 'rep' };
+}
+
 const NOW = new Date('2026-01-15T10:00:00.000Z');
 
 function contactRow(overrides: Record<string, unknown> = {}) {
@@ -351,6 +355,78 @@ describe('updateContact', () => {
     });
   });
 
+  it('lets a rep update a contact they created', async () => {
+    prisma.contact.findFirst.mockResolvedValue(contactRow({ createdBy: 'rep-1' }));
+    prisma.contact.findUniqueOrThrow.mockResolvedValue(contactRow({ createdBy: 'rep-1' }));
+
+    await updateContact('c1', { jobTitle: 'CTO' }, rep('rep-1'));
+
+    expect(prisma.contact.update).toHaveBeenCalled();
+  });
+
+  it('lets a rep update a contact linked to an account they own', async () => {
+    prisma.contact.findFirst.mockResolvedValue(
+      contactRow({
+        createdBy: 'rep-2',
+        accountLinks: [
+          {
+            id: 'l1',
+            contactId: 'c1',
+            accountId: 'a1',
+            primary: true,
+            role: '',
+            account: { ownerId: 'rep-1', deletedAt: null },
+          },
+        ],
+      }),
+    );
+    prisma.contact.findUniqueOrThrow.mockResolvedValue(contactRow());
+
+    await updateContact('c1', { jobTitle: 'CTO' }, rep('rep-1'));
+
+    expect(prisma.contact.update).toHaveBeenCalled();
+  });
+
+  it('ignores ownership conferred by a soft-deleted account', async () => {
+    prisma.contact.findFirst.mockResolvedValue(
+      contactRow({
+        createdBy: 'rep-2',
+        accountLinks: [
+          {
+            id: 'l1',
+            contactId: 'c1',
+            accountId: 'a1',
+            primary: true,
+            role: '',
+            account: { ownerId: 'rep-1', deletedAt: NOW },
+          },
+        ],
+      }),
+    );
+
+    await expect(updateContact('c1', { jobTitle: 'CTO' }, rep('rep-1'))).rejects.toMatchObject({
+      status: 403,
+      code: 'forbidden',
+      message: 'You do not have permission to modify this contact.',
+    });
+    expect(prisma.contact.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects a rep updating another user’s unlinked contact before the conflict check', async () => {
+    prisma.contact.findFirst.mockResolvedValue(
+      contactRow({ createdBy: 'rep-2', accountLinks: [] }),
+    );
+
+    await expect(
+      updateContact('c1', { jobTitle: 'CTO', updatedAt: '2020-01-01T00:00:00.000Z' }, rep('rep-1')),
+    ).rejects.toMatchObject({
+      status: 403,
+      code: 'forbidden',
+      message: 'You do not have permission to modify this contact.',
+    });
+    expect(prisma.contact.update).not.toHaveBeenCalled();
+  });
+
   it('throws 409 conflict with the stored contact on an updatedAt mismatch (FR-CC-13)', async () => {
     prisma.contact.findFirst.mockResolvedValue(existing);
 
@@ -474,24 +550,49 @@ describe('softDeleteContact', () => {
   it('throws 404 when the contact does not exist', async () => {
     prisma.contact.findFirst.mockResolvedValue(null);
 
-    await expect(softDeleteContact('missing')).rejects.toMatchObject({
+    await expect(softDeleteContact('missing', actor)).rejects.toMatchObject({
       status: 404,
       message: 'Contact not found.',
     });
     expect(prisma.contact.update).not.toHaveBeenCalled();
   });
 
-  it('stamps deletedAt/updatedAt while preserving updatedBy', async () => {
+  it('stamps deletedAt/updatedAt and records the acting user', async () => {
     const existing = contactRow({ updatedBy: 'u7' });
     prisma.contact.findFirst.mockResolvedValue(existing);
     prisma.contact.update.mockResolvedValue({ ...existing, deletedAt: NOW });
 
-    await softDeleteContact('c1');
+    await softDeleteContact('c1', actor);
 
     expect(prisma.contact.update).toHaveBeenCalledWith({
       where: { id: 'c1' },
-      data: { deletedAt: expect.any(Date), updatedAt: expect.any(Date), updatedBy: 'u7' },
+      data: { deletedAt: expect.any(Date), updatedAt: expect.any(Date), updatedBy: 'u1' },
     });
+  });
+
+  it('lets a rep delete a contact they created', async () => {
+    const existing = contactRow({ createdBy: 'rep-1' });
+    prisma.contact.findFirst.mockResolvedValue(existing);
+    prisma.contact.update.mockResolvedValue({ ...existing, deletedAt: NOW });
+
+    await softDeleteContact('c1', rep('rep-1'));
+
+    expect(prisma.contact.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'c1' } }),
+    );
+  });
+
+  it('rejects a rep deleting another user’s contact (FR-CC-02)', async () => {
+    prisma.contact.findFirst.mockResolvedValue(
+      contactRow({ createdBy: 'rep-2', accountLinks: [] }),
+    );
+
+    await expect(softDeleteContact('c1', rep('rep-1'))).rejects.toMatchObject({
+      status: 403,
+      code: 'forbidden',
+      message: 'You do not have permission to modify this contact.',
+    });
+    expect(prisma.contact.update).not.toHaveBeenCalled();
   });
 });
 

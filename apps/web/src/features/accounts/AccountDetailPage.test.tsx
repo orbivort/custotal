@@ -621,8 +621,44 @@ describe('AccountDetailPage', () => {
       await screen.findByRole('link', { name: /Grace Hopper/ });
       expect(screen.queryByRole('button', { name: /Link contact/ })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Unlink Grace Hopper' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Edit/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
       // Read-only users still see the record itself.
       expect(screen.getByText('Primary')).toBeInTheDocument();
+    });
+  });
+
+  describe('owner-scoped writes (FR-CC-02)', () => {
+    // The fixture account is owned by u2.
+    const OWNER_REP: User = { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' };
+    const OTHER_REP: User = { id: 'u4', name: 'Rita Rep', email: 'rita@example.com', role: 'rep' };
+
+    it('hides Edit, Delete and link controls from a rep who does not own the account', async () => {
+      h.useSession.mockReturnValue({ user: OTHER_REP });
+      h.getAccount.mockResolvedValue(
+        payload({
+          contacts: [makeContact({ link: { accountId: 'a1', primary: true, role: 'Champion' } })],
+        }),
+      );
+
+      renderPage();
+
+      await screen.findByRole('link', { name: /Grace Hopper/ });
+      expect(screen.queryByRole('button', { name: /Edit/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Link contact/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Unlink Grace Hopper' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the controls for the owning rep', async () => {
+      h.useSession.mockReturnValue({ user: OWNER_REP });
+
+      renderPage();
+
+      await screen.findByRole('heading', { name: 'Acme Corp' });
+      expect(screen.getByRole('button', { name: /Edit/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Delete/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Link contact/ })).toBeInTheDocument();
     });
   });
 });

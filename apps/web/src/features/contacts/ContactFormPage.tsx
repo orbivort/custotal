@@ -7,6 +7,8 @@ import { Field, Input, Select, Textarea } from '../../components/ui/Field';
 import { ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
 import { ArrowLeftIcon, PlusIcon, XIcon } from '../../components/icons';
 import { useMeta } from '../meta/MetaContext';
+import { useSession } from '../auth/SessionContext';
+import { canMutateContact } from '../../lib/rbac';
 import { isValidEmail } from '../../lib/validation';
 import { toConflict, type ConflictInfo } from '../../lib/conflicts';
 import { createContact, getContact, updateContact } from './contactsApi';
@@ -69,7 +71,9 @@ export default function ContactFormPage() {
   const isEdit = Boolean(id);
   const navigate = useNavigate();
   const { accounts } = useMeta();
+  const { user } = useSession();
   const [form, setForm] = useState<FormState>(emptyForm);
+  const [loaded, setLoaded] = useState<Contact | null>(null);
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<string | undefined>();
@@ -82,6 +86,7 @@ export default function ContactFormPage() {
     if (!id) return;
     getContact(id)
       .then((c) => {
+        setLoaded(c);
         setForm(toFormState(c));
         setUpdatedAt(c.updatedAt);
       })
@@ -200,6 +205,17 @@ export default function ContactFormPage() {
 
   if (loading) return <LoadingBlock label="Loading contact…" />;
   if (loadError) return <ErrorBanner message={loadError} />;
+
+  // The server is authoritative, but a hand-typed /contacts/:id/edit URL must not
+  // present a form the mutation guard will reject (FR-CC-02). Ownership depends on
+  // linked-account owners, so we only deny once the shared meta index knows every
+  // link; while it is still loading the server answers on submit.
+  const ownershipKnown =
+    loaded !== null &&
+    loaded.accountLinks.every((link) => accounts.some((a) => a.id === link.accountId));
+  if (loaded !== null && ownershipKnown && !canMutateContact(user, loaded, accounts)) {
+    return <ErrorBanner message="You do not have permission to edit this contact." />;
+  }
 
   return (
     <div className="space-y-6 animate-fade-up">

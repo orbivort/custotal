@@ -4,4 +4,9 @@
 // the API and the SPA cannot disagree about what a role may do. This module stays
 // as the API-side entry point because enforcement is a server concern: middleware
 // and the service layer (deny-by-default) import from here.
-export { ALL_ROLES, canEditRole, canViewOwnerScoped } from '@custotal/contracts/rbac';
+export {
+  ALL_ROLES,
+  canEditRole,
+  canMutateOwnerScoped,
+  canViewOwnerScoped,
+} from '@custotal/contracts/rbac';

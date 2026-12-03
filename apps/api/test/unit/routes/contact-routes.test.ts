@@ -178,7 +178,7 @@ describe('DELETE /api/contacts/:id', () => {
     const { res, done } = call(contactRouter, 'delete', '/:id', { params: { id: 'con-1' }, user });
     await done;
 
-    expect(service.softDeleteContact).toHaveBeenCalledWith('con-1');
+    expect(service.softDeleteContact).toHaveBeenCalledWith('con-1', user);
     expect(res.body).toEqual({ ok: true });
   });
 

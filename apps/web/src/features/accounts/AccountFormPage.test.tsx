@@ -41,6 +41,9 @@ const USERS: User[] = [
   { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' },
 ];
 
+const REP_BEN = USERS[1] as User;
+const OTHER_REP: User = { id: 'u3', name: 'Cara Rep', email: 'cara@example.com', role: 'rep' };
+
 function makeAccount(overrides: Partial<Account> = {}): Account {
   return {
     id: 'a1',
@@ -149,6 +152,15 @@ describe('AccountFormPage', () => {
         'Ada Lovelace',
         'Ben Smith',
       ]);
+    });
+
+    it('offers only the signed-in user to a rep (FR-CC-02)', () => {
+      h.useSession.mockReturnValue({ user: USERS[1] });
+
+      renderCreate();
+
+      expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Ben Smith']);
+      expect(screen.getByLabelText('Owner')).toHaveValue('u2');
     });
 
     it('blocks submission and shows a field error when the name is blank', async () => {
@@ -275,6 +287,26 @@ describe('AccountFormPage', () => {
   });
 
   describe('edit mode', () => {
+    it('refuses the form when the account belongs to another rep (FR-CC-02)', async () => {
+      h.useSession.mockReturnValue({ user: OTHER_REP });
+
+      renderEdit();
+
+      expect(
+        await screen.findByText('You do not have permission to edit this account.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText(NAME_FIELD)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Save changes/ })).not.toBeInTheDocument();
+    });
+
+    it('keeps the form for the owning rep', async () => {
+      h.useSession.mockReturnValue({ user: REP_BEN });
+
+      renderEdit();
+
+      expect(await screen.findByLabelText(NAME_FIELD)).toHaveValue('Acme Corp');
+    });
+
     it('loads the account and prefills every field', async () => {
       renderEdit();
 

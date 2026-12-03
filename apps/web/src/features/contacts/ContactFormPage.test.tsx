@@ -3,13 +3,14 @@
 // External collaborators are mocked so the tests focus on form behavior:
 // - contactsApi.getContact/createContact/updateContact -> load + save paths
 // - MetaContext.useMeta    -> account options for the link rows
+// - SessionContext.useSession -> role/ownership gate (canMutateContact stays real)
 // - react-router.useNavigate -> redirect assertions (routing itself stays real,
 //   so `useParams` drives the create/edit distinction like in the app)
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Contact } from '@custotal/contracts/domain';
+import type { Contact, User } from '@custotal/contracts/domain';
 import { ApiError } from '../../lib/api';
 import ContactFormPage from './ContactFormPage';
 
@@ -18,6 +19,7 @@ const h = vi.hoisted(() => ({
   createContact: vi.fn(),
   updateContact: vi.fn(),
   useMeta: vi.fn(),
+  useSession: vi.fn(),
   navigate: vi.fn(),
 }));
 
@@ -27,6 +29,7 @@ vi.mock('./contactsApi', () => ({
   updateContact: h.updateContact,
 }));
 vi.mock('../meta/MetaContext', () => ({ useMeta: h.useMeta }));
+vi.mock('../auth/SessionContext', () => ({ useSession: h.useSession }));
 vi.mock('react-router', async () => {
   const actual = await vi.importActual<typeof import('react-router')>('react-router');
   return { ...actual, useNavigate: () => h.navigate };
@@ -36,6 +39,9 @@ const ACCOUNTS = [
   { id: 'acc1', name: 'Acme Corp', ownerId: 'u1' },
   { id: 'acc2', name: 'Initech', ownerId: 'u2' },
 ];
+
+const ADMIN: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
+const OTHER_REP: User = { id: 'u9', name: 'Rita Rep', email: 'rita@example.com', role: 'rep' };
 
 // Required fields render an extra `*` marker inside their <label>, so the
 // accessible label text is "First name*"/"Last name*" — match on the prefix.
@@ -114,6 +120,7 @@ describe('ContactFormPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     h.useMeta.mockReturnValue({ accounts: ACCOUNTS });
+    h.useSession.mockReturnValue({ user: ADMIN });
     h.getContact.mockResolvedValue(makeContact());
     h.createContact.mockResolvedValue(
       makeContact({ id: 'c9', firstName: 'Alan', lastName: 'Turing' }),
@@ -402,6 +409,33 @@ describe('ContactFormPage', () => {
   });
 
   describe('edit mode', () => {
+    it('refuses the form when the contact belongs to another rep (FR-CC-02)', async () => {
+      h.useSession.mockReturnValue({ user: OTHER_REP });
+
+      renderEdit();
+
+      expect(
+        await screen.findByText('You do not have permission to edit this contact.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByLabelText(FIRST_NAME)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Save changes/ })).not.toBeInTheDocument();
+    });
+
+    it('keeps the form for a rep who owns a linked account', async () => {
+      h.useSession.mockReturnValue({ user: { ...OTHER_REP, id: 'u2' } });
+      h.getContact.mockResolvedValue(
+        makeContact({
+          createdBy: 'u1',
+          accountLinks: [{ accountId: 'acc2', primary: true, role: '' }],
+        }),
+      );
+
+      // acc2 is owned by u2, so the rep may maintain the contact of their account.
+      renderEdit();
+
+      expect(await screen.findByLabelText(FIRST_NAME)).toHaveValue('Grace');
+    });
+
     it('loads the contact and prefills every field', async () => {
       renderEdit();
 
