@@ -5,6 +5,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
 import { Input, Select } from '../../components/ui/Field';
+import { FiltersDisclosure } from '../../components/ui/FiltersDisclosure';
 import { Pagination } from '../../components/ui/Pagination';
 import { DownloadIcon, PlusIcon, SearchIcon } from '../../components/icons';
 import { useToast } from '../../components/toast';
@@ -131,42 +132,46 @@ export default function ContactsListPage() {
             aria-label="Search contacts"
           />
         </div>
-        <Select
-          value={status}
-          onChange={(e) => setFilter(setStatus, e.target.value)}
-          className="w-full sm:w-40"
-          aria-label="Filter by status"
-        >
-          <option value="">All statuses</option>
-          <option value="active">Active</option>
-          <option value="inactive">Inactive</option>
-        </Select>
-        <Select
-          value={owner}
-          onChange={(e) => setFilter(setOwner, e.target.value)}
-          className="w-full sm:w-44"
-          aria-label="Filter by owner"
-        >
-          <option value="">All owners</option>
-          {users.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.name}
-            </option>
-          ))}
-        </Select>
-        <Select
-          value={letter}
-          onChange={(e) => setFilter(setLetter, e.target.value)}
-          className="w-full sm:w-24"
-          aria-label="Filter by first letter of last name"
-        >
-          <option value="">A–Z</option>
-          {ALPHABET.map((l) => (
-            <option key={l} value={l}>
-              {l}
-            </option>
-          ))}
-        </Select>
+        {/* Search stays on the row: it is the one control a phone user reaches
+            for first. The three narrowing selects move behind the toggle. */}
+        <FiltersDisclosure activeCount={[status, owner, letter].filter(Boolean).length}>
+          <Select
+            value={status}
+            onChange={(e) => setFilter(setStatus, e.target.value)}
+            className="w-full sm:w-40"
+            aria-label="Filter by status"
+          >
+            <option value="">All statuses</option>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </Select>
+          <Select
+            value={owner}
+            onChange={(e) => setFilter(setOwner, e.target.value)}
+            className="w-full sm:w-44"
+            aria-label="Filter by owner"
+          >
+            <option value="">All owners</option>
+            {users.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={letter}
+            onChange={(e) => setFilter(setLetter, e.target.value)}
+            className="w-full sm:w-24"
+            aria-label="Filter by first letter of last name"
+          >
+            <option value="">A–Z</option>
+            {ALPHABET.map((l) => (
+              <option key={l} value={l}>
+                {l}
+              </option>
+            ))}
+          </Select>
+        </FiltersDisclosure>
       </div>
 
       {error ? (
@@ -188,13 +193,14 @@ export default function ContactsListPage() {
           {/* Scrolls rather than clips: below `md` the table still carries four
               columns, and a clipped one is unreachable. The floor keeps the
               columns legible rather than letting them crush to a few characters
-              before the scroll engages. */}
-          <div className="overflow-x-auto plate">
+              before the scroll engages. The name column is pinned (`pin`) so the
+              identity never scrolls out from under the values it belongs to. */}
+          <div className="scroll-x plate">
             <table className="w-full min-w-136 text-left text-sm">
               <thead>
                 <tr className="border-b hairline text-12 uppercase tracking-label text-ink-faint">
                   <th
-                    className="px-5 py-3 font-semibold"
+                    className="pin px-5 py-3 font-semibold"
                     aria-sort={
                       sortKey === 'name' ? (sortDesc ? 'descending' : 'ascending') : 'none'
                     }
@@ -235,7 +241,7 @@ export default function ContactsListPage() {
                     c.accountLinks[0]?.accountId;
                   return (
                     <tr key={c.id} className="transition-colors hover:bg-fill">
-                      <td className="px-5 py-3.5">
+                      <td className="pin px-5 py-3.5">
                         <Link
                           to={`/contacts/${c.id}`}
                           className="font-medium text-ink hover:text-forest"

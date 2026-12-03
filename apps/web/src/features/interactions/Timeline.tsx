@@ -151,14 +151,23 @@ export function Timeline({
                       {i.direction === 'inbound' ? 'Inbound' : 'Outbound'}
                     </span>
                   ) : null}
-                  <span className="text-12 text-ink-faint">{formatDateTime(i.dateTime)}</span>
-                  <span className="text-12 text-ink-faint">· {userName(i.responsibleUserId)}</span>
+                  {/* The separator rides with the timestamp, so a wrapped
+                      author name does not start a line with a stray "·". */}
+                  <span className="whitespace-nowrap text-12 text-ink-faint">
+                    {formatDateTime(i.dateTime)} ·
+                  </span>
+                  <span className="text-12 text-ink-faint">{userName(i.responsibleUserId)}</span>
                   {mutable ? (
-                    <span className="ml-auto flex items-center gap-1.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                    // `hover-reveal` hides these only where hovering exists. A
+                    // touch device sees them at full opacity: an invisible but
+                    // tappable delete sitting beside the entry is worse than a
+                    // busy row. `tap-target` gives each one a 44px hit area
+                    // under a finger without changing its visual size.
+                    <span className="ml-auto flex items-center gap-1.5 hover-reveal">
                       <button
                         type="button"
                         onClick={() => setEditing(i)}
-                        className="rounded-md p-1.5 text-ink-faint hover:bg-fill hover:text-ink cursor-pointer"
+                        className="tap-target rounded-md p-1.5 text-ink-faint hover:bg-fill hover:text-ink cursor-pointer"
                         aria-label="Edit interaction"
                         title="Edit interaction"
                       >
@@ -167,7 +176,7 @@ export function Timeline({
                       <button
                         type="button"
                         onClick={() => setDeleting(i)}
-                        className="rounded-md p-1.5 text-ink-faint hover:bg-danger/10 hover:text-danger cursor-pointer"
+                        className="tap-target rounded-md p-1.5 text-ink-faint hover:bg-danger/10 hover:text-danger cursor-pointer"
                         aria-label="Delete interaction"
                         title="Delete interaction"
                       >

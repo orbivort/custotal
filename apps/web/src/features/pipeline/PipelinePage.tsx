@@ -5,6 +5,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
 import { Field, Select, Textarea } from '../../components/ui/Field';
+import { FiltersDisclosure } from '../../components/ui/FiltersDisclosure';
 import { Modal } from '../../components/ui/Modal';
 import { DownloadIcon, PlusIcon } from '../../components/icons';
 import { useToast } from '../../components/toast';
@@ -203,34 +204,40 @@ export default function PipelinePage() {
       />
 
       <div className="flex flex-wrap items-center gap-3">
-        {canViewAllOwners ? (
+        <FiltersDisclosure
+          activeCount={[canViewAllOwners ? owner : '', stageFilter].filter(Boolean).length}
+        >
+          {canViewAllOwners ? (
+            <Select
+              value={owner}
+              onChange={(e) => setOwner(e.target.value)}
+              className="w-full sm:w-48"
+              aria-label="Filter by owner"
+            >
+              <option value="">All owners</option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </Select>
+          ) : null}
           <Select
-            value={owner}
-            onChange={(e) => setOwner(e.target.value)}
-            className="w-full sm:w-48"
-            aria-label="Filter by owner"
+            value={stageFilter}
+            onChange={(e) => setStageFilter(e.target.value)}
+            className="w-full sm:w-44"
+            aria-label="Filter by stage"
           >
-            <option value="">All owners</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
+            <option value="">All stages</option>
+            {columns.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
               </option>
             ))}
           </Select>
-        ) : null}
-        <Select
-          value={stageFilter}
-          onChange={(e) => setStageFilter(e.target.value)}
-          className="w-full sm:w-44"
-          aria-label="Filter by stage"
-        >
-          <option value="">All stages</option>
-          {columns.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </Select>
+        </FiltersDisclosure>
+        {/* The running total is the headline of this screen, so it stays on the
+            row at every width rather than folding into the disclosure. */}
         <span className="text-sm text-ink-faint">
           {visible.length} deals · {formatCurrency(visible.reduce((s, o) => s + o.valueMinor, 0))}{' '}
           total value
@@ -242,9 +249,12 @@ export default function PipelinePage() {
       ) : loading ? (
         <LoadingBlock />
       ) : view === 'board' ? (
-        // Bleeds to the page gutter on phones so the swipe is edge-to-edge,
-        // and snaps column-to-column instead of stopping mid-card.
-        <div className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 sm:-mx-2 sm:px-2">
+        // Bleeds to the page gutter on phones so the swipe is edge-to-edge, and
+        // snaps column-to-column instead of stopping mid-card. From `sm` up the
+        // board sits inside the page gutters like every other surface: the
+        // wider gutter is where the bleed stops being a deliberate cue and
+        // starts being a 4px overhang.
+        <div className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0">
           {columns.map((stage) => {
             const stageOpps = visible.filter((o) => o.stageId === stage.id);
             const stageValue = stageOpps.reduce((s, o) => s + o.valueMinor, 0);
@@ -301,7 +311,7 @@ export default function PipelinePage() {
                         </Link>
                         <div className="mt-2 flex items-center justify-between border-t hairline pt-2">
                           <div className="flex items-center gap-1.5">
-                            <span className="flex size-5 items-center justify-center rounded-full bg-forest/15 text-9 font-semibold text-forest">
+                            <span className="flex size-5 items-center justify-center rounded-full bg-forest/15 text-9 font-semibold text-forest touch:text-11">
                               {initials(userName(o.ownerId))}
                             </span>
                             <span className="text-12 text-ink-faint">
@@ -312,7 +322,7 @@ export default function PipelinePage() {
                             value={o.stageId}
                             onChange={(e) => handleMove(o, e.target.value)}
                             aria-label={`Move ${o.name} to stage`}
-                            className="max-w-28 cursor-pointer rounded-sm border hairline bg-transparent px-1.5 py-1 text-12 text-ink-muted transition-colors focus:border-line-strong focus-visible:field-ring"
+                            className="max-w-28 cursor-pointer rounded-sm border hairline bg-transparent px-1.5 py-1 text-12 text-ink-muted transition-colors touch:text-16 focus:border-line-strong focus-visible:field-ring"
                           >
                             {columns.map((s) => (
                               <option key={s.id} value={s.id}>
@@ -333,11 +343,11 @@ export default function PipelinePage() {
         // Every column is meaningful here (unlike the contacts table, which
         // drops two below `md`), so the list scrolls sideways rather than
         // squashing the deal names to nothing.
-        <div className="overflow-x-auto plate">
+        <div className="scroll-x plate">
           <table className="w-full min-w-168 text-left text-sm">
             <thead>
               <tr className="border-b hairline text-12 uppercase tracking-label text-ink-faint">
-                <th className="px-5 py-3 font-semibold">Deal</th>
+                <th className="pin px-5 py-3 font-semibold">Deal</th>
                 <th
                   className="px-5 py-3 font-semibold"
                   aria-sort={sortKey === 'value' ? (sortDesc ? 'descending' : 'ascending') : 'none'}
@@ -387,7 +397,7 @@ export default function PipelinePage() {
             <tbody className="divide-y hairline">
               {sorted.map((o) => (
                 <tr key={o.id} className="transition-colors hover:bg-fill">
-                  <td className="px-5 py-3.5">
+                  <td className="pin px-5 py-3.5">
                     <Link
                       to={`/opportunities/${o.id}`}
                       className="font-medium text-ink hover:text-forest"

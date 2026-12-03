@@ -1,6 +1,22 @@
 @import 'tailwindcss';
 
 /* ---------------------------------------------------------------------------
+   Capability variant
+
+   `touch` is the correct gate for anything that must differ on a finger rather
+   than at a width: control type size, hover-only affordances and target
+   padding. It is declared as a variant on purpose, because it has to land in
+   @layer utilities.
+
+   The size floor used to be a plain `@media (pointer: coarse)` rule inside
+   @layer base, and it never applied: every control carries a `text-*` utility,
+   and a utility always outranks a base-layer declaration regardless of the
+   media query. That is the cascade defect this variant replaces — see the
+   control recipe in components/ui/Field.tsx, which now reads `touch:text-16`.
+   ------------------------------------------------------------------------- */
+@custom-variant touch (@media (pointer: coarse));
+
+/* ---------------------------------------------------------------------------
    Custotal design system — "Institutional Ledger"
 
    A self-hosted record-keeping tool for a small sales team, not a SaaS
@@ -396,6 +412,11 @@
      never fake a weight or a slant we did not load. */
   body {
     margin: 0;
+
+    /* A phone with a home indicator needs the scroll to end above it. The inset
+       resolves to 0 without `viewport-fit=cover` (index.html) and to 0 on every
+       desktop, so this costs nothing where it is not needed. */
+    padding-bottom: env(safe-area-inset-bottom);
     background-color: var(--color-paper);
     color: var(--color-ink);
     font-family: var(--font-sans);
@@ -438,6 +459,13 @@
     color: var(--color-ink);
     font-variant-numeric: proportional-nums;
     text-wrap: balance;
+
+    /* A record name is user data, not prose: one long token (a domain-style
+       account name, a hyphenated surname) must wrap inside its column instead
+       of setting a min-content width that scrolls the whole page sideways on a
+       phone. `anywhere` — rather than `break-word` — is what also shrinks the
+       intrinsic contribution, which is the width that was overflowing. */
+    overflow-wrap: anywhere;
   }
 
   /* h1 is the page title and takes the one responsive step in the system: 26px
@@ -695,22 +723,18 @@
 
   /* --- Touch ------------------------------------------------------------ */
 
-  /* Two adjustments that only apply where a finger is the input device, so
-     the desktop density above is left completely untouched.
+  /* Height only, and only where a finger is the input device: padding alone
+     leaves a control around 34–38px, which is under the touch minimum for a
+     primary action.
 
-     1. Control type is lifted to the platform minimum. iOS Safari zooms the
-        viewport when a focused field renders below 16px, which throws the
-        whole page off-centre mid-form. Every control is 13–15px by design,
-        so without this the app is unusable on an iPhone.
-     2. Controls get a 44px minimum height. Padding alone leaves them around
-        34–38px, which is under the touch minimum for a primary action. */
+     Type size is deliberately NOT set here. It used to be, and the declaration
+     never applied: a `font-size` inside @layer base loses to any `text-*`
+     utility on the same element, and every control carries one — so iOS Safari
+     still zoomed the viewport on focus and threw the page off-centre mid-form.
+     The floor now travels with the control through the `touch:` variant (see
+     the capability variant at the top of this file), which lands in
+     @layer utilities where it can actually win. */
   @media (pointer: coarse) {
-    input,
-    select,
-    textarea {
-      font-size: 1rem;
-    }
-
     input:not([type='checkbox'], [type='radio']),
     select,
     textarea {
@@ -773,6 +797,19 @@
   box-shadow: 0 0 0 var(--focus-ring-halo-width) var(--focus-ring-halo);
 }
 
+/* Bottom safe-area offset, for a fixed surface that hugs the bottom edge (the
+   toast stack). `max()` keeps the visual gap on devices without an inset. */
+@utility bottom-safe {
+  bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* The same floor as padding, for a sheet whose footer reaches the viewport
+   edge. Custom utilities sort before core ones, so pair it with `pt-*` (never
+   `py-*`) or the core utility would overwrite the bottom value. */
+@utility pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
 /* ---------------------------------------------------------------------------
    Tap target
 
@@ -811,6 +848,128 @@
       transform: translate(-50%, -50%);
     }
   }
+
+  /* -------------------------------------------------------------------------
+     Hover reveal
+
+     Row actions (edit, delete, unlink) stay out of the way until the row is
+     hovered or focused. That only makes sense where hovering exists: gated on
+     width instead, a touch device would keep the actions at `opacity: 0` while
+     they stayed in the hit-test layer — invisible but tappable, right beside
+     the row's own link. Gating on the *capability* means a finger sees the
+     actions at full opacity (and the host pairs this with a real target size),
+     while a mouse or trackpad still gets the quiet row.
+     ------------------------------------------------------------------------- */
+  @media (hover: hover) and (pointer: fine) {
+    .hover-reveal {
+      opacity: 0;
+      transition: opacity var(--default-transition-duration)
+        var(--default-transition-timing-function);
+    }
+
+    .group:hover .hover-reveal,
+    .group:focus-within .hover-reveal {
+      opacity: 1;
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+     Collapsible filter bar
+
+     Below `sm` a filter bar with four to six controls is a wall of stacked
+     selects — the first row of data ends up a full screen down. The controls
+     move behind a labelled toggle there, and flatten back into the page's own
+     filter row from `sm` up, so the desktop layout is exactly what it was.
+
+     A checkbox rather than <details>: a closed <details> hides its content
+     through engine internals (a `display: none` rule in older engines,
+     `content-visibility` on `::details-content` in newer ones), neither of
+     which can be reliably overridden at a breakpoint. The checkbox gives the
+     state to author CSS, where the breakpoint can simply take over.
+
+     `.filters` is `display: contents` in both modes so the toggle, the label
+     and the body stay children of the page's filter row; from `sm` up the body
+     is `contents` too, so each control becomes a direct flex item again.
+     ------------------------------------------------------------------------- */
+  .filters {
+    display: contents;
+  }
+
+  .filters-body {
+    display: none;
+  }
+
+  @media (width < 40rem) {
+    .filters-toggle:checked ~ .filters-body {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    /* The chevron turns to point at the panel it opened. */
+    .filters-toggle:checked ~ .filters-label .filters-chevron {
+      transform: rotate(180deg);
+    }
+  }
+
+  @media (width >= 40rem) {
+    .filters-body {
+      display: contents;
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+     Horizontal scroller
+
+     Five tables keep a legible column floor and scroll sideways on a phone
+     rather than crushing every column. Two things make that usable:
+
+     - the scroll is contained, so a diagonal swipe on a phone cannot turn into
+       a browser back-gesture;
+     - the identity column (`pin`) stays anchored, because scrolling a contact
+       list until the name disappears leaves a grid of anonymous values.
+
+     The seam is a box-shadow rather than a border: the base table recipe
+     collapses borders, and a collapsed border is painted by the table rather
+     than the cell, so it would scroll away from the pinned cell that owns it.
+     ------------------------------------------------------------------------- */
+  .scroll-x {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .scroll-x .pin {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background-color: var(--color-cream);
+    box-shadow: 1px 0 0 var(--color-border);
+  }
+
+  /* Above the body pins, below the topbar (z-20) and the drawer (z-40). */
+  .scroll-x thead .pin {
+    z-index: 2;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Scroll cue
+
+   A table wider than its plate reads as *cut off* rather than scrollable, so
+   the right edge gets a soft inner shadow: the cue that a column is hiding
+   behind it. Only the right edge needs one — the pinned column already marks
+   the left.
+
+   Unlayered on purpose. `.plate` is a @utility, and a utility outranks every
+   layer, so the same `box-shadow` inside @layer components would be silently
+   replaced by the plate's own elevation (this is not hypothetical: that is
+   exactly what happened first). Restating the elevation in the same declaration
+   keeps both shadows instead of trading one for the other.
+   --------------------------------------------------------------------------- */
+.scroll-x {
+  box-shadow:
+    var(--shadow-sm),
+    inset -20px 0 18px -18px color-mix(in oklab, var(--color-ink) 40%, transparent);
 }
 
 /* ---------------------------------------------------------------------------
@@ -872,6 +1031,15 @@
     display: none;
   }
 
+  /* A pinned table cell is readable only because it carries the plate fill and
+     a shadow seam; both are removed here, so restate them with system colours
+     or the columns scrolling underneath show through the anchored cell. */
+  .scroll-x .pin {
+    background-color: Canvas;
+    box-shadow: none;
+    border-right: 1px solid CanvasText;
+  }
+
   ::selection {
     background-color: Highlight;
     color: HighlightText;
@@ -922,6 +1090,19 @@
     box-shadow: none;
     border-color: #767676;
     background: transparent;
+  }
+
+  /* A table that scrolls sideways on screen must print every column: an
+     overflow container would clip it to the first page-width, and a pinned
+     cell would print on top of the columns it is anchored over. */
+  .scroll-x {
+    overflow: visible !important;
+  }
+
+  .scroll-x .pin {
+    position: static !important;
+    background: transparent !important;
+    box-shadow: none !important;
   }
 
   /* Any entrance animation would otherwise finish after the first page is

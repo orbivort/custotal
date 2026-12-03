@@ -205,11 +205,11 @@ describe('SearchBox', () => {
       await user.type(searchInput(), 'ada');
 
       expect(await screen.findByText('Acme Corp')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Ada Lovelace/ })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Renewal/ })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Send proposal/ })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: /Ada Lovelace/ })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: /Renewal/ })).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: /Send proposal/ })).toBeInTheDocument();
       expect(
-        screen.getByRole('button', { name: /Discussed the renewal timeline/ }),
+        screen.getByRole('option', { name: /Discussed the renewal timeline/ }),
       ).toBeInTheDocument();
       expect(screen.getByText('Contacts')).toBeInTheDocument();
       expect(screen.getByText('Deals')).toBeInTheDocument();
@@ -224,7 +224,7 @@ describe('SearchBox', () => {
 
       await user.type(searchInput(), 'ben');
 
-      expect(await screen.findByRole('button', { name: /Ben Smith/ })).toBeInTheDocument();
+      expect(await screen.findByRole('option', { name: /Ben Smith/ })).toBeInTheDocument();
       expect(screen.getByText('· Contact')).toBeInTheDocument();
     });
   });
@@ -236,11 +236,11 @@ describe('SearchBox', () => {
       renderSearchBox();
 
       await user.type(searchInput(), 'ada');
-      await user.click(await screen.findByRole('button', { name: /Ada Lovelace/ }));
+      await user.click(await screen.findByRole('option', { name: /Ada Lovelace/ }));
 
       expect(h.navigate).toHaveBeenCalledWith('/contacts/c1');
       expect(searchInput()).toHaveValue('');
-      expect(screen.queryByRole('button', { name: /Ada Lovelace/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: /Ada Lovelace/ })).not.toBeInTheDocument();
     });
 
     it('navigates to the account detail route', async () => {
@@ -249,7 +249,7 @@ describe('SearchBox', () => {
       renderSearchBox();
 
       await user.type(searchInput(), 'acme');
-      await user.click(await screen.findByRole('button', { name: /Acme Corp/ }));
+      await user.click(await screen.findByRole('option', { name: /Acme Corp/ }));
 
       expect(h.navigate).toHaveBeenCalledWith('/accounts/a1');
     });
@@ -260,7 +260,7 @@ describe('SearchBox', () => {
       renderSearchBox();
 
       await user.type(searchInput(), 'ren');
-      await user.click(await screen.findByRole('button', { name: /Renewal/ }));
+      await user.click(await screen.findByRole('option', { name: /Renewal/ }));
 
       expect(h.navigate).toHaveBeenCalledWith('/opportunities/o1');
     });
@@ -271,7 +271,7 @@ describe('SearchBox', () => {
       renderSearchBox();
 
       await user.type(searchInput(), 'pro');
-      await user.click(await screen.findByRole('button', { name: /Send proposal/ }));
+      await user.click(await screen.findByRole('option', { name: /Send proposal/ }));
 
       expect(h.navigate).toHaveBeenCalledWith('/tasks');
     });
@@ -282,7 +282,7 @@ describe('SearchBox', () => {
       renderSearchBox();
 
       await user.type(searchInput(), 'disc');
-      await user.click(await screen.findByRole('button', { name: /Discussed the renewal/ }));
+      await user.click(await screen.findByRole('option', { name: /Discussed the renewal/ }));
 
       expect(h.navigate).toHaveBeenCalledWith('/contacts/c1');
     });
@@ -299,16 +299,85 @@ describe('SearchBox', () => {
     });
   });
 
+  describe('combobox semantics', () => {
+    it('exposes the input as a collapsed combobox', () => {
+      renderSearchBox();
+
+      const input = searchInput();
+      expect(input).toHaveAttribute('role', 'combobox');
+      expect(input).toHaveAttribute('aria-autocomplete', 'list');
+      expect(input).toHaveAttribute('aria-expanded', 'false');
+      expect(input).not.toHaveAttribute('aria-activedescendant');
+    });
+
+    it('moves through the options with the arrow keys and opens one with Enter', async () => {
+      const user = userEvent.setup();
+      h.searchAll.mockResolvedValue(results({ contacts: [CONTACT], accounts: [ACCOUNT] }));
+      renderSearchBox();
+
+      await user.type(searchInput(), 'ada');
+      await screen.findByRole('option', { name: /Ada Lovelace/ });
+
+      const input = searchInput();
+      expect(input).toHaveAttribute('aria-expanded', 'true');
+
+      await user.keyboard('{ArrowDown}');
+      expect(screen.getByRole('option', { name: /Ada Lovelace/ })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      expect(input).toHaveAttribute('aria-activedescendant', 'search-option-0');
+
+      await user.keyboard('{ArrowDown}');
+      expect(screen.getByRole('option', { name: /Acme Corp/ })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+
+      await user.keyboard('{Enter}');
+
+      expect(h.navigate).toHaveBeenCalledWith('/accounts/a1');
+    });
+
+    it('closes the list on Escape without discarding the term', async () => {
+      const user = userEvent.setup();
+      h.searchAll.mockResolvedValue(results({ contacts: [CONTACT] }));
+      renderSearchBox();
+
+      await user.type(searchInput(), 'ada');
+      await screen.findByRole('option', { name: /Ada Lovelace/ });
+
+      await user.keyboard('{Escape}');
+
+      expect(screen.queryByRole('option', { name: /Ada Lovelace/ })).not.toBeInTheDocument();
+      expect(searchInput()).toHaveValue('ada');
+    });
+  });
+
+  it('clears the term and the results from the clear control', async () => {
+    const user = userEvent.setup();
+    h.searchAll.mockResolvedValue(results({ contacts: [CONTACT] }));
+    renderSearchBox();
+
+    await user.type(searchInput(), 'ada');
+    await screen.findByRole('option', { name: /Ada Lovelace/ });
+
+    await user.click(screen.getByRole('button', { name: 'Clear search' }));
+
+    expect(searchInput()).toHaveValue('');
+    expect(screen.queryByRole('option', { name: /Ada Lovelace/ })).not.toBeInTheDocument();
+  });
+
   it('closes the dropdown when a click lands outside of it', async () => {
     const user = userEvent.setup();
     h.searchAll.mockResolvedValue(results({ accounts: [ACCOUNT] }));
     renderSearchBox();
 
     await user.type(searchInput(), 'acme');
-    expect(await screen.findByRole('button', { name: /Acme Corp/ })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: /Acme Corp/ })).toBeInTheDocument();
 
     fireEvent.mouseDown(document.body);
 
-    expect(screen.queryByRole('button', { name: /Acme Corp/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Acme Corp/ })).not.toBeInTheDocument();
   });
 });

@@ -4,6 +4,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { Button } from '../../components/ui/Button';
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
 import { Input, Select } from '../../components/ui/Field';
+import { FiltersDisclosure } from '../../components/ui/FiltersDisclosure';
 import { Pagination } from '../../components/ui/Pagination';
 import { DownloadIcon, PlusIcon, SearchIcon } from '../../components/icons';
 import { useToast } from '../../components/toast';
@@ -121,32 +122,36 @@ export default function AccountsListPage() {
             aria-label="Search accounts"
           />
         </div>
-        <Select
-          value={owner}
-          onChange={(e) => setFilter(setOwner, e.target.value)}
-          className="w-full sm:w-48"
-          aria-label="Filter by owner"
-        >
-          <option value="">All owners</option>
-          {users.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.name}
-            </option>
-          ))}
-        </Select>
-        <Select
-          value={letter}
-          onChange={(e) => setFilter(setLetter, e.target.value)}
-          className="w-full sm:w-24"
-          aria-label="Filter by first letter of account name"
-        >
-          <option value="">A–Z</option>
-          {ALPHABET.map((l) => (
-            <option key={l} value={l}>
-              {l}
-            </option>
-          ))}
-        </Select>
+        {/* Sort is not a filter and never reads as one, so it stays on the row
+            with search; the two narrowing selects fold away on a phone. */}
+        <FiltersDisclosure activeCount={[owner, letter].filter(Boolean).length}>
+          <Select
+            value={owner}
+            onChange={(e) => setFilter(setOwner, e.target.value)}
+            className="w-full sm:w-48"
+            aria-label="Filter by owner"
+          >
+            <option value="">All owners</option>
+            {users.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={letter}
+            onChange={(e) => setFilter(setLetter, e.target.value)}
+            className="w-full sm:w-24"
+            aria-label="Filter by first letter of account name"
+          >
+            <option value="">A–Z</option>
+            {ALPHABET.map((l) => (
+              <option key={l} value={l}>
+                {l}
+              </option>
+            ))}
+          </Select>
+        </FiltersDisclosure>
         <Select
           value={`${sortKey}:${sortDesc ? 'desc' : 'asc'}`}
           onChange={(e) => {
@@ -185,7 +190,10 @@ export default function AccountsListPage() {
               <Link
                 key={a.id}
                 to={`/accounts/${a.id}`}
-                className="group plate p-5 transition-all hover:-translate-y-0.5 hover:border-forest/30 hover:shadow-md"
+                // `min-w-0`: a grid item defaults to `min-width: auto`, so a
+                // long account name or hostname would widen the card (and the
+                // column, and the page) instead of truncating inside it.
+                className="group plate min-w-0 p-5 transition-all hover:-translate-y-0.5 hover:border-forest/30 hover:shadow-md"
               >
                 <div className="flex items-start justify-between">
                   <h3 className="font-display text-lg font-semibold text-ink group-hover:text-forest">
@@ -193,9 +201,16 @@ export default function AccountsListPage() {
                   </h3>
                 </div>
                 <p className="mt-1 text-13 text-ink-faint">{a.industry ?? 'No industry'}</p>
-                <div className="mt-4 flex items-center justify-between border-t hairline pt-3 text-13 text-ink-muted">
-                  <span>Owner: {userName(a.ownerId)}</span>
-                  {a.website ? <span className="text-ink-faint">{a.website}</span> : null}
+                {/* The owner keeps its width and the website truncates: a long
+                    hostname used to widen the card instead, which pushed the
+                    owner out of the row and made the grid ragged. */}
+                <div className="mt-4 flex items-center justify-between gap-3 border-t hairline pt-3 text-13 text-ink-muted">
+                  <span className="min-w-0 truncate">Owner: {userName(a.ownerId)}</span>
+                  {a.website ? (
+                    // Both halves may truncate: pinning the hostname with
+                    // `shrink-0` was what pushed the footer wider than the card.
+                    <span className="min-w-0 max-w-[55%] truncate text-ink-faint">{a.website}</span>
+                  ) : null}
                 </div>
               </Link>
             ))}

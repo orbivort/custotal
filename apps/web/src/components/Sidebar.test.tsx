@@ -89,10 +89,23 @@ describe('Sidebar', () => {
     ]);
   });
 
-  it('labels the reports group', () => {
-    renderSidebar();
+  it('labels every nav group', () => {
+    renderSidebar(ADMIN);
 
+    expect(screen.getByText('Workspace')).toBeInTheDocument();
     expect(screen.getByText('Reports')).toBeInTheDocument();
+    expect(screen.getByText('Admin')).toBeInTheDocument();
+  });
+
+  it('gives every nav entry an icon so the collapsed rail stays readable', () => {
+    // Regression guard: an icon-less entry used to render as an empty 18px hit
+    // area once the rail folded, i.e. seven unreachable-looking destinations.
+    renderSidebar(ADMIN, '/', { collapsed: true });
+
+    const nav = screen.getByRole('navigation');
+    for (const link of within(nav).getAllByRole('link')) {
+      expect(link.querySelector('svg')).not.toBeNull();
+    }
   });
 
   it('marks Dashboard as current only on the exact root path', () => {
@@ -152,10 +165,10 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: 'Overview' })).not.toHaveAttribute('aria-current');
   });
 
-  it('renders the product name and the release version on one footer line', () => {
+  it('renders the release version on the footer line without repeating the brand', () => {
     renderSidebar();
 
-    expect(screen.getByText('Custotal - Customer Mgmt v0.1.0')).toHaveAttribute(
+    expect(screen.getByText('Custotal v0.1.0')).toHaveAttribute(
       'title',
       'Version 0.1.0 · production',
     );

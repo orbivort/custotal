@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { PageHeader } from '../../components/PageHeader';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
@@ -97,19 +98,11 @@ export default function AccountDetailPage() {
         <ArrowLeftIcon className="size-4" /> Back to accounts
       </Link>
 
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-display font-semibold tracking-tight text-ink">
-              {account.name}
-            </h1>
-          </div>
-          <p className="mt-1 text-15 text-ink-muted">
-            {account.industry ?? 'No industry'} · Owned by {userName(account.ownerId)}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canEdit ? (
+      <PageHeader
+        title={account.name}
+        subtitle={`${account.industry ?? 'No industry'} · Owned by ${userName(account.ownerId)}`}
+        actions={
+          canEdit ? (
             <>
               <Button variant="secondary" onClick={() => navigate(`/accounts/${id}/edit`)}>
                 <EditIcon className="size-4" /> Edit
@@ -122,9 +115,9 @@ export default function AccountDetailPage() {
                 <TrashIcon className="size-4" /> Delete
               </Button>
             </>
-          ) : null}
-        </div>
-      </div>
+          ) : undefined
+        }
+      />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">
@@ -183,7 +176,10 @@ export default function AccountDetailPage() {
                       {canEdit ? (
                         <button
                           onClick={() => setPendingUnlink(c)}
-                          className="tap-target ml-1 shrink-0 rounded-sm p-1.5 text-ink-faint opacity-0 transition-opacity hover:bg-danger/5 hover:text-danger focus-visible:opacity-100 group-hover:opacity-100"
+                          // Revealed on hover where a pointer can hover; always
+                          // visible under a finger, where an opacity-0 control
+                          // would stay tappable but unseeable.
+                          className="tap-target hover-reveal ml-1 shrink-0 rounded-sm p-1.5 text-ink-faint hover:bg-danger/5 hover:text-danger focus-visible:opacity-100"
                           aria-label={`Unlink ${c.firstName} ${c.lastName}`}
                         >
                           <TrashIcon className="size-3.5" />

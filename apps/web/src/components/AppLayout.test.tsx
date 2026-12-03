@@ -118,6 +118,21 @@ describe('AppLayout', () => {
     );
   });
 
+  it('moves focus into the drawer and returns it to the header on close', async () => {
+    renderLayout();
+
+    const trigger = screen.getByRole('button', { name: 'Open navigation' });
+    fireEvent.click(trigger);
+
+    // The drawer exists to navigate, so focus lands on the first destination
+    // rather than on the close control.
+    expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveFocus();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    expect(trigger).toHaveFocus();
+  });
+
   it('persists the rail preference for the next visit', () => {
     renderLayout();
 
@@ -137,6 +152,6 @@ describe('AppLayout', () => {
   it('renders the sidebar imprint from the instance probe', () => {
     renderLayout();
 
-    expect(screen.getByText('Custotal - Customer Mgmt v0.1.0')).toBeInTheDocument();
+    expect(screen.getByText('Custotal v0.1.0')).toBeInTheDocument();
   });
 });

@@ -4,6 +4,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { Button } from '../../components/ui/Button';
 import { ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
 import { Input, Select } from '../../components/ui/Field';
+import { FiltersDisclosure } from '../../components/ui/FiltersDisclosure';
 import { toCsv, downloadCsv } from '../../lib/csv';
 import { formatCurrency, formatPercent, valueLabel } from '../../lib/format';
 import { useQuery } from '../../lib/hooks';
@@ -80,36 +81,53 @@ export default function WinLossReportPage() {
       </nav>
 
       <div className="flex flex-wrap items-center gap-3">
-        {canViewAll ? (
-          <Select
-            value={owner}
-            onChange={(e) => setOwner(e.target.value)}
-            className="w-full sm:w-48"
-            aria-label="Filter by owner"
+        {/* Same order and the same date-range wrapper as the pipeline report:
+            the two tabs sit next to each other, so their filter rows must not
+            move when the reader switches between them. */}
+        <div className="flex w-full flex-col gap-1.5 sm:w-auto sm:flex-row sm:items-center sm:gap-2">
+          {/* Same visible caption as the pipeline report: a date input has no
+              self-describing value, so the pair needs a name on screen and not
+              only in the accessibility tree. */}
+          <span id="winloss-close-date" className="text-12 font-medium text-ink-muted">
+            Close date
+          </span>
+          <div
+            className="flex items-center gap-2"
+            role="group"
+            aria-labelledby="winloss-close-date"
           >
-            <option value="">All owners</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </Select>
-        ) : null}
-        <div className="flex items-center gap-2">
-          <Input
-            type="date"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-            aria-label="Close date from"
-          />
-          <span className="text-ink-faint">to</span>
-          <Input
-            type="date"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-            aria-label="Close date to"
-          />
+            <Input
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              aria-label="Close date from"
+            />
+            <span className="text-ink-faint">to</span>
+            <Input
+              type="date"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              aria-label="Close date to"
+            />
+          </div>
         </div>
+        <FiltersDisclosure activeCount={[canViewAll ? owner : ''].filter(Boolean).length}>
+          {canViewAll ? (
+            <Select
+              value={owner}
+              onChange={(e) => setOwner(e.target.value)}
+              className="w-full sm:w-48"
+              aria-label="Filter by owner"
+            >
+              <option value="">All owners</option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+        </FiltersDisclosure>
       </div>
 
       {error ? (
@@ -144,6 +162,7 @@ export default function WinLossReportPage() {
                     { label: 'Lost', value: data.lostValue },
                   ]}
                   formatValue={(n) => formatCurrency(n)}
+                  label="Closed value by outcome"
                 />
               ) : null}
             </div>

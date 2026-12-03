@@ -6,7 +6,7 @@
 //
 // react-router is used for real (MemoryRouter) because the page reads its term
 // from the `?q=` query parameter and every row is a Link.
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -177,9 +177,9 @@ describe('SearchPage', () => {
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Search' })).toBeInTheDocument();
     expect(screen.getByText('Type to search')).toBeInTheDocument();
-    expect(
-      screen.getByText(/Use the search box in the header, or open this page with \?q=/),
-    ).toBeInTheDocument();
+    // The page owns a field. The header combobox is hidden below `sm`, so the
+    // prompt can no longer point at it.
+    expect(screen.getByRole('searchbox', { name: 'Search the workspace' })).toBeInTheDocument();
     expect(h.searchAll).not.toHaveBeenCalled();
   });
 
@@ -187,9 +187,23 @@ describe('SearchPage', () => {
     renderAt('?q=a');
 
     expect(await screen.findByText('Type to search')).toBeInTheDocument();
-    // The two-character guard is applied when rendering, not when fetching, so
-    // the request still fires — the page just keeps showing the prompt.
-    expect(h.searchAll).toHaveBeenCalledWith('a', true);
+    // One character matches most of the workspace, so the guard is two — the
+    // same threshold the header combobox uses, and it gates the request rather
+    // than only the rendering.
+    expect(h.searchAll).not.toHaveBeenCalled();
+  });
+
+  it('searches from its own field, so a phone can refine without the header combobox', async () => {
+    renderAt();
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search the workspace' }), {
+      target: { value: 'ada' },
+    });
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Results for “ada”' }),
+    ).toBeInTheDocument();
+    expect(h.searchAll).toHaveBeenCalledWith('ada', true);
   });
 
   it('treats a whitespace-only term as too short to search', async () => {
@@ -434,7 +448,9 @@ describe('SearchPage', () => {
     renderAt();
 
     expect(await screen.findByText('Type to search')).toBeInTheDocument();
-    // The footnote is below the early return, so it must not be rendered there.
-    expect(screen.queryByText(/Results respect your role/)).not.toBeInTheDocument();
+    // The page no longer returns early on a short term: the field, the prompt and
+    // the footnote share one tree, so the reminder reads the same before and
+    // after a search.
+    expect(screen.getByText(/Results respect your role/)).toBeInTheDocument();
   });
 });

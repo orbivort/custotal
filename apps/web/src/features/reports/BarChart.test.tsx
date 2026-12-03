@@ -1,10 +1,14 @@
 // Component tests for BarChart.
 //
-// The chart is pure SVG with no data layer, so these tests render it directly
-// and assert the emitted geometry: bar count, the scaling of every bar against
-// the largest value, the minimum bar height for zero values, the bar-width cap,
-// and that `formatValue` drives the value labels.
-import { cleanup, render, screen } from '@testing-library/react';
+// The chart has no data layer, so these tests render it directly and assert the
+// emitted geometry: bar count, the scaling of every bar against the largest
+// value, the minimum bar height for zero values, the bar-width cap, and that
+// `formatValue` drives the value labels.
+//
+// The same data is also emitted as a bar list for phone widths. That branch is
+// asserted here too — it is the one a phone user actually sees, and it is the
+// one that has no SVG geometry to check.
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BarChart } from './BarChart';
 
@@ -166,5 +170,56 @@ describe('BarChart', () => {
     const { container } = renderChart([{ label: 'Down', value: -5 }], formatValue);
 
     expect(bars(container)[0].valueLabel).toBe('v:-5');
+  });
+
+  it('renders the same data as a labelled bar list for phone widths', () => {
+    renderChart([
+      { label: 'Discovery', value: 150000 },
+      { label: 'Proposal', value: 50000 },
+    ]);
+
+    const list = screen.getByRole('list', { name: 'Bar chart' });
+    // Hidden from `sm` up, where the SVG takes over. Only one of the two is
+    // displayed at a time, so only one is announced.
+    expect(list).toHaveClass('sm:hidden');
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    expect(items[0].textContent).toContain('Discovery');
+    expect(items[0].textContent).toContain('$ 1500');
+    expect(items[1].textContent).toContain('Proposal');
+    expect(items[1].textContent).toContain('$ 500');
+  });
+
+  it('scales the list bars against the largest value and keeps a sliver for zero', () => {
+    renderChart([
+      { label: 'Full', value: 100 },
+      { label: 'Half', value: 50 },
+      { label: 'None', value: 0 },
+    ]);
+
+    const fills = Array.from(
+      screen.getByRole('list', { name: 'Bar chart' }).querySelectorAll('span[style]'),
+    ).map((el) => (el as HTMLElement).style.width);
+    expect(fills).toEqual(['100%', '50%', '2%']);
+  });
+
+  it('hides the SVG below sm, where the list is shown instead', () => {
+    renderChart([{ label: 'Won', value: 100 }]);
+
+    const svg = screen.getByRole('img', { name: 'Bar chart' });
+    expect(svg).toHaveClass('hidden', 'sm:block');
+    expect(svg.querySelector('desc')?.textContent).toContain('Largest value $ 1');
+  });
+
+  it('thins the axis ticks past six categories so labels stop colliding', () => {
+    const data = Array.from({ length: 8 }, (_, i) => ({ label: `Stage ${i}`, value: i + 1 }));
+    const { container } = renderChart(data);
+
+    const axisLabels = bars(container).map((b) => b.axisLabel);
+    expect(axisLabels.filter(Boolean)).toHaveLength(4);
+    // Every other tick, starting with the first.
+    expect(axisLabels[0]).toBe('Stage 0');
+    expect(axisLabels[1]).toBe('');
+    expect(axisLabels[2]).toBe('Stage 2');
   });
 });

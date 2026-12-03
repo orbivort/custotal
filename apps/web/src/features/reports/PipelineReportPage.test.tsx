@@ -144,7 +144,11 @@ describe('PipelineReportPage', () => {
     it('renders the bar chart of total value per stage', async () => {
       renderPage();
 
-      expect(await screen.findByRole('img', { name: 'Bar chart' })).toBeInTheDocument();
+      // The chart is named for its subject, not "Bar chart": the accessible name
+      // is the only thing a screen-reader user gets from an SVG.
+      expect(
+        await screen.findByRole('img', { name: 'Pipeline value by stage' }),
+      ).toBeInTheDocument();
     });
 
     it('renders an empty table (but still a chart) when the report has no rows', async () => {
@@ -154,7 +158,7 @@ describe('PipelineReportPage', () => {
 
       await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
       expect(tableRows()).toEqual([]);
-      expect(screen.getByRole('img', { name: 'Bar chart' })).toBeInTheDocument();
+      expect(screen.getByRole('img', { name: 'Pipeline value by stage' })).toBeInTheDocument();
       expect(exportButton()).toBeDisabled();
     });
 

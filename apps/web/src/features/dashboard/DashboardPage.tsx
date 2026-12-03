@@ -97,14 +97,21 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <section className="plate lg:col-span-2">
+        {/* `min-w-0` on each column: a grid item defaults to `min-width: auto`,
+            so a row of nowrap text inside it (a deal name, a currency amount)
+            sets a min-content width that widens the whole column past the
+            viewport instead of letting the row's own truncation engage. */}
+        <section className="plate min-w-0 lg:col-span-2">
           <div className="flex items-center justify-between border-b hairline px-5 py-4">
             <h2 className="flex items-center gap-2 font-display text-lg text-ink">
               <ColumnsIcon className="size-5 text-forest" /> Open pipeline
             </h2>
             <Link
               to="/pipeline"
-              className="flex items-center gap-1 text-sm text-forest hover:underline"
+              // A 20px text link is under the WCAG 2.5.8 target minimum and
+              // awkward to hit with a thumb; the negative margin keeps the
+              // header's visual height while the link itself grows.
+              className="tap-target -my-2 flex items-center gap-1 py-2 text-sm text-forest hover:underline"
             >
               View board <ChevronRightIcon className="size-4" />
             </Link>
@@ -146,14 +153,14 @@ export default function DashboardPage() {
           )}
         </section>
 
-        <section className="plate">
+        <section className="plate min-w-0">
           <div className="flex items-center justify-between border-b hairline px-5 py-4">
             <h2 className="flex items-center gap-2 font-display text-lg text-ink">
               <ClockIcon className="size-5 text-forest" /> Follow-ups
             </h2>
             <Link
               to="/tasks"
-              className="flex items-center gap-1 text-sm text-forest hover:underline"
+              className="tap-target -my-2 flex items-center gap-1 py-2 text-sm text-forest hover:underline"
             >
               All tasks <ChevronRightIcon className="size-4" />
             </Link>

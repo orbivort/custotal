@@ -96,11 +96,11 @@ export default function AdminUsersPage() {
       ) : (
         // The role selector alone is 11rem wide, so the table keeps a floor and
         // scrolls on a phone instead of squashing the name column.
-        <div className="overflow-x-auto plate">
+        <div className="scroll-x plate">
           <table className="w-full min-w-144 text-left text-sm">
             <thead>
               <tr className="border-b hairline text-12 uppercase tracking-label text-ink-faint">
-                <th className="px-5 py-3 font-semibold">Name</th>
+                <th className="pin px-5 py-3 font-semibold">Name</th>
                 <th className="hidden px-5 py-3 font-semibold md:table-cell">Email</th>
                 <th className="px-5 py-3 font-semibold">Role</th>
                 <th className="px-5 py-3 text-right font-semibold">Actions</th>
@@ -109,7 +109,7 @@ export default function AdminUsersPage() {
             <tbody className="divide-y hairline">
               {users.map((u) => (
                 <tr key={u.id} className="transition-colors hover:bg-fill">
-                  <td className="px-5 py-3.5">
+                  <td className="pin px-5 py-3.5">
                     <span className="flex items-center gap-3">
                       <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-forest/15 text-11 font-semibold text-forest">
                         {initials(u.name)}
@@ -129,7 +129,7 @@ export default function AdminUsersPage() {
                       value={u.role}
                       onChange={(e) => updateRole(u, e.target.value as Role)}
                       aria-label={`Role for ${u.name}`}
-                      className="w-44 !py-1.5 text-13"
+                      className="w-44 py-1.5! text-13 touch:text-16"
                     >
                       {roleOptions()}
                     </Select>

@@ -163,7 +163,7 @@ export function MapColumnsStep({
                   value={mapping[header] ?? ''}
                   onChange={(e) => setField(header, e.target.value)}
                   aria-label={`Map column "${header}" to a field`}
-                  className="w-64 !py-1.5 text-13"
+                  className="w-64 py-1.5! text-13 touch:text-16"
                 >
                   <option value="">— Ignore this column —</option>
                   {options.map((opt) => (
@@ -239,7 +239,7 @@ export function MapColumnsStep({
               onChange={(e) => setTemplateName(e.target.value)}
               placeholder="Template name"
               aria-label="Template name"
-              className="w-full rounded-md border border-line-strong bg-cream px-3 py-2 text-sm text-ink transition-colors placeholder:text-ink-faint focus:border-forest focus-visible:outline-hidden focus-visible:field-ring"
+              className="w-full rounded-md border border-line-strong bg-cream px-3 py-2 text-sm text-ink transition-colors touch:text-16 placeholder:text-ink-faint focus:border-forest focus-visible:outline-hidden focus-visible:field-ring"
             />
             <Button
               variant="secondary"

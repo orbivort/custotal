@@ -205,10 +205,12 @@ describe('Timeline', () => {
       expect(screen.getByText('Email')).toBeInTheDocument();
       expect(screen.getByText('Outbound')).toBeInTheDocument();
       expect(screen.getByText('Inbound')).toBeInTheDocument();
-      expect(screen.getByText(formatDateTime(I1.dateTime))).toBeInTheDocument();
-      expect(screen.getByText(formatDateTime(I2.dateTime))).toBeInTheDocument();
+      // The separator is part of the timestamp's span so it cannot start a
+      // wrapped line, hence the trailing "·" in each match.
+      expect(screen.getByText(`${formatDateTime(I1.dateTime)} ·`)).toBeInTheDocument();
+      expect(screen.getByText(`${formatDateTime(I2.dateTime)} ·`)).toBeInTheDocument();
       // Both entries share the same owner, hence getAllByText.
-      expect(screen.getAllByText('· Ada Lovelace')).toHaveLength(2);
+      expect(screen.getAllByText('Ada Lovelace')).toHaveLength(2);
     });
 
     it('omits the direction label when an entry has no direction', async () => {

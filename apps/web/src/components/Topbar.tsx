@@ -25,6 +25,7 @@ export function Topbar({
   const { user, logout } = useSession();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   const { data: summary } = useQuery<TaskSummary>(getTaskSummary);
   const badge = (summary?.dueToday ?? 0) + (summary?.overdue ?? 0);
@@ -37,29 +38,51 @@ export function Topbar({
     return () => document.removeEventListener('mousedown', onClick);
   }, []);
 
+  // Escape closes the account menu and hands focus back to its trigger, so a
+  // keyboard user is never dropped at the top of the document. The button is a
+  // disclosure (`aria-expanded`), not a `menu`: it holds two ordinary links,
+  // and claiming `aria-haspopup="menu"` without menu roles or arrow-key
+  // navigation would promise an interaction model this popup does not have.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setMenuOpen(false);
+      menuButtonRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [menuOpen]);
+
   if (!user) return null;
 
   return (
     <header
       className={cn(
-        // Full-bleed below `lg`, where there is no rail to clear; the rail
-        // offset is applied from `lg` up so both shells move together.
+        // Full-bleed below `md`, where there is no rail to clear; from `md` up
+        // the header starts at the rail's edge (icon rail, then either width on
+        // a desktop) so both shells move together.
         //
         // The surface is opaque on purpose: a translucent header over a
         // scrolling table lets the rows show through the tab labels and
         // changes the contrast ratio of the chrome with whatever happens to be
         // underneath it. See the design note at the top of index.css.
-        'fixed left-0 right-0 top-0 z-20 flex h-16 items-center gap-2 border-b hairline bg-paper px-4 transition-[left] sm:gap-4 sm:px-6',
+        //
+        // `surface-tint` is the same token the rail uses, so the brand block
+        // and the header band read as one continuous frame around the canvas
+        // rather than as two surfaces meeting at a hard tonal step.
+        'fixed left-0 right-0 top-0 z-20 flex h-16 items-center gap-2 border-b hairline bg-surface-tint px-4 sm:gap-4 sm:px-6 md:left-16',
         collapsed ? 'lg:left-16' : 'lg:left-60',
       )}
     >
       <button
         type="button"
+        id="mobile-nav-trigger"
         onClick={onOpenMobileNav}
         aria-label="Open navigation"
         aria-expanded={mobileNavOpen}
         aria-controls="sidebar"
-        className="tap-target -ml-1 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-fill hover:text-ink lg:hidden"
+        className="tap-target -ml-1 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-fill hover:text-ink active:bg-fill-strong md:hidden"
       >
         <MenuIcon className="size-5" />
       </button>
@@ -72,7 +95,7 @@ export function Topbar({
       <Link
         to="/search"
         aria-label="Search"
-        className="tap-target flex size-10 shrink-0 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-fill hover:text-ink sm:hidden"
+        className="tap-target flex size-10 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-fill hover:text-ink active:bg-fill-strong sm:hidden"
       >
         <SearchIcon className="size-5" />
       </Link>
@@ -80,23 +103,25 @@ export function Topbar({
       <div className="ml-auto flex shrink-0 items-center gap-2">
         <Link
           to="/tasks"
-          className="relative rounded-full p-2 text-ink-muted transition-colors hover:bg-fill hover:text-ink"
+          className="tap-target relative flex items-center justify-center rounded-lg p-2 text-ink-muted transition-colors hover:bg-fill hover:text-ink active:bg-fill-strong"
           aria-label="Open tasks"
         >
           <InboxIcon />
           {badge > 0 ? (
-            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-10 font-semibold text-cream">
-              {badge}
+            <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-10 font-semibold text-cream touch:text-11">
+              {badge > 99 ? '99+' : badge}
             </span>
           ) : null}
         </Link>
 
         <div ref={menuRef} className="relative">
           <button
+            ref={menuButtonRef}
+            type="button"
             onClick={() => setMenuOpen((v) => !v)}
-            aria-haspopup="menu"
             aria-expanded={menuOpen}
-            className="flex items-center gap-2.5 rounded-full py-1 pl-1 pr-2.5 transition-colors hover:bg-fill cursor-pointer"
+            aria-controls="account-menu"
+            className="flex cursor-pointer items-center gap-2.5 rounded-lg py-1 pl-1 pr-2.5 transition-colors hover:bg-fill active:bg-fill-strong"
           >
             <span className="flex size-8 items-center justify-center rounded-full bg-forest text-sm font-semibold text-paper">
               {initials(user.name)}
@@ -105,22 +130,28 @@ export function Topbar({
               <span className="block text-sm font-medium leading-tight text-ink">{user.name}</span>
               <span className="block text-xs text-ink-faint">{ROLE_LABELS[user.role]}</span>
             </span>
-            <ChevronDownIcon className="size-4 text-ink-faint" aria-hidden />
+            <ChevronDownIcon
+              className={cn('size-4 text-ink-faint transition-transform', menuOpen && 'rotate-180')}
+              aria-hidden
+            />
           </button>
 
           {menuOpen ? (
-            <div className="absolute right-0 top-full z-30 mt-2 w-60 plate p-1.5 shadow-xl animate-scale-in">
+            <div
+              id="account-menu"
+              className="absolute right-0 top-full z-30 mt-2 w-60 plate p-1.5 shadow-xl animate-scale-in"
+            >
               <Link
                 to="/change-password"
                 onClick={() => setMenuOpen(false)}
-                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-ink-muted transition-colors hover:bg-fill cursor-pointer"
+                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-ink-muted transition-colors hover:bg-fill active:bg-fill-strong cursor-pointer"
               >
                 <LockIcon className="size-4" aria-hidden />
                 Change password
               </Link>
               <button
                 onClick={logout}
-                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-danger transition-colors hover:bg-danger/5 cursor-pointer"
+                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-danger transition-colors hover:bg-danger/10 active:bg-danger/15 cursor-pointer"
               >
                 <LogOutIcon className="size-4" aria-hidden />
                 Sign out

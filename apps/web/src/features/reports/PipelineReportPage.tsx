@@ -4,6 +4,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { Button } from '../../components/ui/Button';
 import { ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
 import { Input, Select } from '../../components/ui/Field';
+import { FiltersDisclosure } from '../../components/ui/FiltersDisclosure';
 import { toCsv, downloadCsv } from '../../lib/csv';
 import { formatCurrency, valueLabel } from '../../lib/format';
 import { useQuery } from '../../lib/hooks';
@@ -70,36 +71,53 @@ export default function PipelineReportPage() {
       </nav>
 
       <div className="flex flex-wrap items-center gap-3">
-        {canViewAll ? (
-          <Select
-            value={owner}
-            onChange={(e) => setOwner(e.target.value)}
-            className="w-full sm:w-48"
-            aria-label="Filter by owner"
+        {/* The date range is the report's subject, not an optional narrowing —
+            it stays on the row; the owner selector folds away on a phone. */}
+        <div className="flex w-full flex-col gap-1.5 sm:w-auto sm:flex-row sm:items-center sm:gap-2">
+          {/* A date input has no self-describing value the way a select does
+              ("All statuses"), so without a visible caption a sighted reader
+              sees two bare date pickers and has to guess what they range over.
+              The caption names the pair; each input keeps its own aria-label. */}
+          <span id="pipeline-close-date" className="text-12 font-medium text-ink-muted">
+            Close date
+          </span>
+          <div
+            className="flex items-center gap-2"
+            role="group"
+            aria-labelledby="pipeline-close-date"
           >
-            <option value="">All owners</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </Select>
-        ) : null}
-        <div className="flex w-full items-center gap-2 sm:w-auto">
-          <Input
-            type="date"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-            aria-label="Close date from"
-          />
-          <span className="text-ink-faint">to</span>
-          <Input
-            type="date"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-            aria-label="Close date to"
-          />
+            <Input
+              type="date"
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+              aria-label="Close date from"
+            />
+            <span className="text-ink-faint">to</span>
+            <Input
+              type="date"
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+              aria-label="Close date to"
+            />
+          </div>
         </div>
+        <FiltersDisclosure activeCount={[canViewAll ? owner : ''].filter(Boolean).length}>
+          {canViewAll ? (
+            <Select
+              value={owner}
+              onChange={(e) => setOwner(e.target.value)}
+              className="w-full sm:w-48"
+              aria-label="Filter by owner"
+            >
+              <option value="">All owners</option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+        </FiltersDisclosure>
       </div>
 
       {error ? (
@@ -112,14 +130,15 @@ export default function PipelineReportPage() {
             <BarChart
               data={rows.map((r) => ({ label: r.stageName, value: r.totalValue }))}
               formatValue={(n) => formatCurrency(n)}
+              label="Pipeline value by stage"
             />
           </div>
 
-          <div className="overflow-x-auto plate">
+          <div className="scroll-x plate">
             <table className="w-full min-w-136 text-left text-sm">
               <thead>
                 <tr className="border-b hairline text-12 uppercase tracking-label text-ink-faint">
-                  <th className="px-5 py-3 font-semibold">Stage</th>
+                  <th className="pin px-5 py-3 font-semibold">Stage</th>
                   <th className="px-5 py-3 text-right font-semibold">Deals</th>
                   <th className="px-5 py-3 text-right font-semibold">Total value</th>
                   <th className="px-5 py-3 text-right font-semibold">Weighted value</th>
@@ -128,7 +147,7 @@ export default function PipelineReportPage() {
               <tbody className="divide-y hairline">
                 {rows.map((r) => (
                   <tr key={r.stageId} className="hover:bg-fill">
-                    <td className="px-5 py-3 font-medium text-ink">{r.stageName}</td>
+                    <td className="pin px-5 py-3 font-medium text-ink">{r.stageName}</td>
                     <td className="px-5 py-3 text-right text-ink-muted">{r.count}</td>
                     <td className="px-5 py-3 text-right font-medium text-ink">
                       {formatCurrency(r.totalValue)}

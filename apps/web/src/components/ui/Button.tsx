@@ -12,9 +12,14 @@ const variantCls: Record<Variant, string> = {
   subtle: 'text-forest hover:bg-forest/10 active:bg-forest/15',
 };
 
+// Padding alone leaves a button around 30–38px tall, under the touch minimum
+// for a primary action. The coarse-pointer floor is applied as a height, not as
+// extra padding, so desktop density and icon alignment stay exactly as they
+// were. Dense clusters of icon buttons do not use this component — those get
+// `.tap-target`, which widens the hit area without changing the visual size.
 const sizeCls: Record<Size, string> = {
-  sm: 'text-13 px-2.5 py-1.5',
-  md: 'text-sm px-4 py-2',
+  sm: 'text-13 px-2.5 py-1.5 touch:min-h-11',
+  md: 'text-sm px-4 py-2 touch:min-h-11',
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

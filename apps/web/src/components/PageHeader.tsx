@@ -5,11 +5,18 @@ export function PageHeader({
   title,
   subtitle,
   actions,
+  badge,
   brandMark = false,
 }: {
   title: string;
   subtitle?: string;
   actions?: ReactNode;
+  /**
+   * Trailing marker beside the title — the status chip on a contact, the stage
+   * chip on a deal. It lives in the title row so a record page has the same
+   * anatomy as a list page instead of hand-rolling its own heading block.
+   */
+  badge?: ReactNode;
   /**
    * Puts the mark beside the heading. Off by default, and it should stay off
    * for anything rendered inside the app shell: the rail already carries the
@@ -26,16 +33,24 @@ export function PageHeader({
     // part of the header that stays usable either way.
     <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-4">
       <div className="min-w-0">
-        <div className="flex items-center gap-2.5">
-          {/* 26px tracks the h1 across its 24px→30px responsive step: it reads
+        {/* The badge wraps with the title rather than pushing it off the row.
+            `min-w-0` on the heading is what lets a long record name break inside
+            the column: without it the flex item's min-content width wins and the
+            whole page scrolls sideways. The break itself comes from the base
+            `overflow-wrap: anywhere` on headings in src/index.css — a
+            `break-words` utility here would replace it with the weaker
+            `break-word` and lose the intrinsic-width fix. */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* 26px tracks the h1 across its 26px→30px responsive step: it reads
               as a heading ornament at the small end and still belongs at the
               large one, which no single fixed size manages at both. */}
           {/* Size, family, weight and tracking come from the base `h1` rule in
               src/index.css, which is the single definition of the page-title
-              step (26px, 30px from `sm`). Restating them here is how the two
-              drifted apart in the first place. */}
+              step. Restating them here is how the two drifted apart in the
+              first place. */}
           {brandMark ? <BrandMark size={26} /> : null}
-          <h1>{title}</h1>
+          <h1 className="min-w-0">{title}</h1>
+          {badge}
         </div>
         {subtitle ? <p className="mt-1 text-15 text-ink-muted">{subtitle}</p> : null}
       </div>

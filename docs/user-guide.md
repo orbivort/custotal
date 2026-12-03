@@ -253,10 +253,11 @@ sign in again with the new password.
 Custotal has a left **sidebar** for navigation and a top bar for search and your
 account:
 
-- **Sidebar (left):** **Dashboard**, **Contacts**, **Accounts**, **Pipeline**,
-  **Tasks**, then a **Reports** group (**Pipeline by Stage**, **Win / Loss**), and
-  — for administrators — an **Admin** group (**Overview**, **Users & roles**,
-  **Pipeline stages**, **CSV import**, **Recovery**).
+- **Sidebar (left):** a **Workspace** group (**Dashboard**, **Contacts**,
+  **Accounts**, **Pipeline**, **Tasks**), then a **Reports** group (**Pipeline by
+  Stage**, **Win / Loss**), and — for administrators — an **Admin** group
+  (**Overview**, **Users & roles**, **Pipeline stages**, **CSV import**,
+  **Recovery**).
 - **Collapse the sidebar** with the chevron at its foot to gain screen space;
   Custotal remembers your choice.
 - **Top bar:** a global **Search** box (_"Search customers, deals, tasks…"_), a
@@ -264,6 +265,9 @@ account:
   your name menu with **Change password** and **Sign out**.
 - **Small screens:** the sidebar becomes a menu you open from the top bar, and
   search collapses to an icon that opens the full search page.
+- **Tablets:** from a tablet width up the sidebar stays on screen as a narrow
+  icon rail — same destinations, no menu to open. On a phone it is a menu; on a
+  desktop it is the full labelled sidebar.
 
 ---
 
@@ -928,6 +932,10 @@ and lost deals by their expected close date within the range you have set.
 **Can I use Custotal on my phone?**
 Yes, in a mobile browser — the layout adapts and the sidebar becomes a menu. There
 is no separate mobile app.
+
+On a narrow screen the list filters fold behind a **Filters** button that counts
+how many are active, tables keep the name column in view while you scroll them
+sideways, and a record's form opens full screen rather than as a floating dialog.
 
 **Can our team run more than one pipeline?**
 No. Custotal has a single configurable pipeline per workspace, by design.

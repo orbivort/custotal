@@ -26,6 +26,14 @@ export const SearchIcon = (p: IconProps) => (
   </svg>
 );
 
+// Funnel, not sliders: the control it labels opens a set of narrowing filters,
+// which is the funnel's meaning rather than a settings panel's.
+export const FilterIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M3 5h18l-7 8v6l-4 2v-8Z" />
+  </svg>
+);
+
 export const MenuIcon = (p: IconProps) => (
   <svg {...base(p)}>
     <path d="M4 6h16M4 12h16M4 18h16" />

@@ -26,7 +26,7 @@ describe('AdminNav', () => {
     const links = screen.getAllByRole('link');
     expect(links.map((l) => l.textContent)).toEqual([
       'Overview',
-      'Users',
+      'Users & roles',
       'Pipeline stages',
       'CSV import',
       'Recovery',
@@ -44,13 +44,16 @@ describe('AdminNav', () => {
     renderAt('/admin');
 
     expect(screen.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'Users' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('link', { name: 'Users & roles' })).not.toHaveAttribute('aria-current');
   });
 
   it('marks the matching section as current on a subroute', () => {
     renderAt('/admin/users');
 
-    expect(screen.getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Users & roles' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
     expect(screen.getByRole('link', { name: 'Overview' })).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('link', { name: 'Pipeline stages' })).not.toHaveAttribute(
       'aria-current',

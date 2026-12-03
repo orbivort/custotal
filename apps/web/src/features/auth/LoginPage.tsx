@@ -135,9 +135,11 @@ export default function LoginPage() {
           <div className="mx-auto mb-5 flex size-12 items-center justify-center rounded-xl border hairline bg-cream text-ink-faint">
             <ServerIcon className="size-6" />
           </div>
-          <h1 className="font-display text-22 font-semibold tracking-tight text-ink">
-            Can't reach your server
-          </h1>
+          {/* Size, family and tracking come from the base `h1` rule, which is
+              the one definition of the page-title step. These screens have no
+              PageHeader, so a local size utility was the only thing making
+              their heading drift from every other page's. */}
+          <h1>Can't reach your server</h1>
           <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-ink-muted">
             Custotal couldn't connect. Check that the server is running and that this browser can
             reach it.
@@ -158,9 +160,7 @@ export default function LoginPage() {
       <div className={SHELL}>
         <div className="w-full max-w-sm text-center">
           {wordmark}
-          <h1 className="mt-6 font-display text-22 font-semibold tracking-tight text-ink">
-            Finish setting up {instance.orgName}
-          </h1>
+          <h1 className="mt-6">Finish setting up {instance.orgName}</h1>
           <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed text-ink-muted">
             No administrator account exists yet. Complete the first-run setup to create your
             workspace.
@@ -176,9 +176,7 @@ export default function LoginPage() {
         {wordmark}
 
         <div className="mt-7 text-center">
-          <h1 className="font-display text-26 font-semibold tracking-tight text-ink">
-            Welcome back
-          </h1>
+          <h1>Welcome back</h1>
           {/* The lockup above already names the product, so the supporting line
               states the task rather than repeating the brand. */}
           <p className="mt-2.5 text-15 text-ink-muted">Sign in to your workspace</p>

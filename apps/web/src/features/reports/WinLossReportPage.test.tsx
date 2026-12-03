@@ -65,9 +65,21 @@ function card(label: string): string {
   return node.nextElementSibling?.textContent ?? '';
 }
 
+/**
+ * The loss-reason list, scoped to its panel.
+ *
+ * A bare `getByRole('list')` stopped being unique when the chart gained its
+ * phone-width bar list, which is also a list.
+ */
+function lossReasonList(): HTMLElement | null {
+  const panel = screen.getByText('Loss reasons').closest('div');
+  return panel?.querySelector('ul') ?? null;
+}
+
 /** Text of every loss-reason list item, in render order. */
 function lossReasonItems(): string[] {
-  const list = screen.getByRole('list');
+  const list = lossReasonList();
+  if (!list) throw new Error('No loss-reason list rendered');
   return Array.from(list.querySelectorAll('li')).map((li) => li.textContent ?? '');
 }
 
@@ -152,7 +164,9 @@ describe('WinLossReportPage', () => {
     it('renders the closed-value bar chart once data is available', async () => {
       renderPage();
 
-      expect(await screen.findByRole('img', { name: 'Bar chart' })).toBeInTheDocument();
+      expect(
+        await screen.findByRole('img', { name: 'Closed value by outcome' }),
+      ).toBeInTheDocument();
     });
 
     it('renders the loss-reason breakdown with pluralized counts', async () => {
@@ -168,7 +182,7 @@ describe('WinLossReportPage', () => {
       renderPage();
 
       expect(await screen.findByText('No losses recorded in this period.')).toBeInTheDocument();
-      expect(screen.queryByRole('list')).not.toBeInTheDocument();
+      expect(lossReasonList()).toBeNull();
     });
 
     it('shows zeroed summary and no chart when the response carries no payload', async () => {
@@ -182,7 +196,9 @@ describe('WinLossReportPage', () => {
       expect(card('Win rate')).toBe('0%');
       expect(card('Won value')).toBe(formatCurrency(0));
       expect(card('Lost value')).toBe(formatCurrency(0));
-      expect(screen.queryByRole('img', { name: 'Bar chart' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('img', { name: 'Closed value by outcome' }),
+      ).not.toBeInTheDocument();
       expect(exportButton()).toBeDisabled();
     });
   });

@@ -53,7 +53,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2">
+      {/* On a phone the stack spans the screen with a matching gutter and clears
+          the home indicator; from `sm` up it returns to a bottom-right card that
+          can never grow wider than a readable measure. */}
+      <div className="fixed inset-x-4 bottom-safe z-50 flex flex-col gap-2 sm:inset-x-auto sm:right-5 sm:w-full sm:max-w-sm">
         {toasts.map((t) => {
           const Icon = iconFor[t.type];
           return (
@@ -64,7 +67,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               className={`flex items-center gap-2 rounded-lg border px-4 py-3 text-sm shadow-lg animate-fade-up ${toneCls[t.type]}`}
             >
               <Icon className="size-4 shrink-0" aria-hidden />
-              <span>{t.message}</span>
+              <span className="min-w-0 break-words">{t.message}</span>
               <button
                 onClick={() => dismiss(t.id)}
                 className="tap-target ml-2 cursor-pointer opacity-70 hover:opacity-100"

@@ -22,7 +22,7 @@ function ErrorScreen({ message }: { message: string }) {
         <AlertIcon className="size-6" />
       </div>
       <div>
-        <h1 className="font-display text-lg text-ink">Something went wrong</h1>
+        <h1>Something went wrong</h1>
         <p className="mt-1 max-w-md text-sm text-ink-faint">{message}</p>
       </div>
       <div className="flex gap-2">

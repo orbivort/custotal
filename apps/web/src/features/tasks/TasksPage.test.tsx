@@ -222,9 +222,13 @@ describe('TasksPage', () => {
 
       await screen.findByRole('listitem');
       const row = rowFor('Send proposal');
-      expect(within(row).getByText('Acme Corp')).toBeInTheDocument();
-      expect(within(row).getByText(formatDate(dueDate))).toBeInTheDocument();
-      expect(within(row).getByText('medium')).toBeInTheDocument();
+      // The row carries the same facts twice: once in the single-line desktop
+      // layout and once in the two-line phone layout. Only one copy is displayed
+      // at a time (the other is `hidden`), so the assertion is presence, not
+      // uniqueness.
+      expect(within(row).getAllByText('Acme Corp').length).toBeGreaterThan(0);
+      expect(within(row).getAllByText(formatDate(dueDate)).length).toBeGreaterThan(0);
+      expect(within(row).getAllByText('medium').length).toBeGreaterThan(0);
       expect(within(row).queryByText(/overdue/)).not.toBeInTheDocument();
     });
 
@@ -235,9 +239,9 @@ describe('TasksPage', () => {
 
       renderPage();
 
-      await screen.findByText('No due date');
+      await screen.findAllByText('No due date');
       const row = rowFor('Send proposal');
-      expect(within(row).getByText('No due date')).toBeInTheDocument();
+      expect(within(row).getAllByText('No due date').length).toBeGreaterThan(0);
       expect(row).toHaveTextContent('No account');
     });
 
@@ -260,7 +264,7 @@ describe('TasksPage', () => {
 
       renderPage();
 
-      expect(await screen.findByText(/overdue/)).toBeInTheDocument();
+      expect(await screen.findAllByText(/overdue/)).not.toHaveLength(0);
     });
 
     it('does not mark completed tasks as overdue', async () => {

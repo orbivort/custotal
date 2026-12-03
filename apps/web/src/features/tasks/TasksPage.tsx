@@ -4,6 +4,7 @@ import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
 import { Select } from '../../components/ui/Field';
+import { FiltersDisclosure } from '../../components/ui/FiltersDisclosure';
 import { CheckIcon, ClockIcon, EditIcon, PlusIcon, TrashIcon } from '../../components/icons';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/toast';
@@ -142,54 +143,64 @@ export default function TasksPage() {
             </button>
           </div>
         ) : null}
-        <Select
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          className="w-full sm:w-36"
-          aria-label="Filter by status"
+        {/* The scope toggle stays visible — it is the one control that changes
+            what the list *is*, not just which rows survive. The four narrowing
+            selects fold away below `sm`; stacked they were 270px of chrome
+            before the first task. */}
+        <FiltersDisclosure
+          activeCount={
+            [status, priority, scope === 'all' ? owner : '', related].filter(Boolean).length
+          }
         >
-          <option value="">All statuses</option>
-          <option value="open">Open</option>
-          <option value="completed">Completed</option>
-        </Select>
-        <Select
-          value={priority}
-          onChange={(e) => setPriority(e.target.value)}
-          className="w-full sm:w-36"
-          aria-label="Filter by priority"
-        >
-          <option value="">All priorities</option>
-          <option value="high">High</option>
-          <option value="medium">Medium</option>
-          <option value="low">Low</option>
-        </Select>
-        {scope === 'all' && canViewAll ? (
           <Select
-            value={owner}
-            onChange={(e) => setOwner(e.target.value)}
-            className="w-full sm:w-44"
-            aria-label="Filter by owner"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            className="w-full sm:w-36"
+            aria-label="Filter by status"
           >
-            <option value="">All owners</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
+            <option value="">All statuses</option>
+            <option value="open">Open</option>
+            <option value="completed">Completed</option>
           </Select>
-        ) : null}
-        <Select
-          value={related}
-          onChange={(e) => setRelated(e.target.value)}
-          className="w-full sm:w-48"
-          aria-label="Filter by related record"
-        >
-          <option value="">All related records</option>
-          <option value="contact">Linked to a contact</option>
-          <option value="account">Linked to an account</option>
-          <option value="opportunity">Linked to a deal</option>
-          <option value="none">No linked record</option>
-        </Select>
+          <Select
+            value={priority}
+            onChange={(e) => setPriority(e.target.value)}
+            className="w-full sm:w-36"
+            aria-label="Filter by priority"
+          >
+            <option value="">All priorities</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </Select>
+          {scope === 'all' && canViewAll ? (
+            <Select
+              value={owner}
+              onChange={(e) => setOwner(e.target.value)}
+              className="w-full sm:w-44"
+              aria-label="Filter by owner"
+            >
+              <option value="">All owners</option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </Select>
+          ) : null}
+          <Select
+            value={related}
+            onChange={(e) => setRelated(e.target.value)}
+            className="w-full sm:w-48"
+            aria-label="Filter by related record"
+          >
+            <option value="">All related records</option>
+            <option value="contact">Linked to a contact</option>
+            <option value="account">Linked to an account</option>
+            <option value="opportunity">Linked to a deal</option>
+            <option value="none">No linked record</option>
+          </Select>
+        </FiltersDisclosure>
         <Select
           value={sortKey}
           onChange={(e) => setSortKey(e.target.value as SortKey)}
@@ -231,7 +242,9 @@ export default function TasksPage() {
             return (
               <li
                 key={task.id}
-                className="flex items-center gap-3 plate px-4 py-3 transition-colors hover:border-line-strong"
+                // `flex-wrap` below `sm` lets the meta line below claim the full
+                // row width; from `sm` up the row is a single fixed line again.
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 plate px-4 py-3 transition-colors hover:border-line-strong sm:flex-nowrap"
               >
                 <button
                   onClick={() => write && toggleComplete(task)}
@@ -249,19 +262,28 @@ export default function TasksPage() {
                 </button>
 
                 <div className="min-w-0 flex-1">
+                  {/* Two lines on a phone. A single 15px line in a ~100px column
+                      renders about ten characters, so every row read
+                      "Review new …" and "Approve Charli…" — a list of stubs you
+                      cannot tell apart. From `sm` up the row has the width for
+                      one line and keeps the column rhythm. */}
                   <p
-                    className={`truncate text-15 ${task.status === 'completed' ? 'text-ink-faint line-through' : 'text-ink'}`}
+                    className={`line-clamp-2 text-15 sm:truncate ${task.status === 'completed' ? 'text-ink-faint line-through' : 'text-ink'}`}
+                    title={task.title}
                   >
                     {task.title}
                   </p>
-                  <p className="truncate text-12 text-ink-faint">
+                  <p className="mt-0.5 hidden truncate text-12 text-ink-faint sm:block">
                     {task.accountId ? accountName(task.accountId) : 'No account'}
                     {task.contactId ? ' · linked to a contact' : ''}
                     {task.opportunityId ? ' · linked to a deal' : ''}
                   </p>
                 </div>
 
-                <Badge tone={priorityTone[task.priority]} className="capitalize">
+                <Badge
+                  tone={priorityTone[task.priority]}
+                  className="hidden shrink-0 capitalize sm:inline-flex"
+                >
                   {task.priority}
                 </Badge>
 
@@ -309,6 +331,27 @@ export default function TasksPage() {
                     </button>
                   </div>
                 ) : null}
+
+                {/* Phone-only meta line. The badge, the due date and the assignee
+                    are inline columns from `sm` up; below that the row is a
+                    two-line card and this line gets the full width, which is the
+                    only way all three fit without truncating the account to
+                    "C…". `w-full` is what forces it onto its own line. */}
+                <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 pl-9 text-12 text-ink-faint sm:hidden">
+                  <Badge tone={priorityTone[task.priority]} className="capitalize">
+                    {task.priority}
+                  </Badge>
+                  <span className={overdue ? 'font-medium text-danger' : undefined}>
+                    {task.dueDate ? formatDate(task.dueDate) : 'No due date'}
+                    {overdue ? ' · overdue' : ''}
+                  </span>
+                  <span className="min-w-0 truncate">
+                    {task.accountId ? accountName(task.accountId) : 'No account'}
+                  </span>
+                  {scope === 'all' ? (
+                    <span className="min-w-0 truncate">· {userName(task.assigneeId)}</span>
+                  ) : null}
+                </div>
               </li>
             );
           })}

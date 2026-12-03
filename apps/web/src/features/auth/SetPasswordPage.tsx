@@ -96,9 +96,7 @@ export default function SetPasswordPage({ mode }: { mode: Mode }) {
         <BrandLockup size={40} tile className="justify-center" />
 
         <div className="mt-7 text-center">
-          <h1 className="font-display text-26 font-semibold tracking-tight text-ink">
-            {copy.title}
-          </h1>
+          <h1>{copy.title}</h1>
           <p className="mt-2 text-15 text-ink-muted">{copy.intro}</p>
         </div>
 

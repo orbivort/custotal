@@ -2,7 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- `viewport-fit=cover` is what makes env(safe-area-inset-*) resolve to the
+         real notch/home-indicator insets instead of 0; the layout spends them
+         on the content bottom edge and the toast stack. Zoom is left enabled:
+         pinning maximum-scale would break the reader who needs it. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta
       name="description"
       content="Custotal — a self-hosted CRM that keeps your customer data in your custody."

@@ -81,6 +81,31 @@ export default defineConfig({
       use: { ...devices['Desktop Safari'], storageState: ADMIN_STATE },
       dependencies: ['setup'],
     },
+    // Device profiles for the responsive contract (e2e/responsive.spec.ts).
+    //
+    // They are scoped to that one file on purpose: the journey specs assert
+    // desktop affordances (hover, wide tables) and re-running the whole suite on
+    // three more engines would cost minutes per run to prove nothing new. What
+    // these profiles add is a real coarse pointer and a real narrow viewport —
+    // neither of which a resized desktop browser reproduces.
+    {
+      name: 'mobile-chrome',
+      testMatch: /responsive\.spec\.ts/,
+      use: { ...devices['Pixel 7'], storageState: ADMIN_STATE },
+      dependencies: ['setup'],
+    },
+    {
+      name: 'mobile-safari',
+      testMatch: /responsive\.spec\.ts/,
+      use: { ...devices['iPhone SE'], storageState: ADMIN_STATE },
+      dependencies: ['setup'],
+    },
+    {
+      name: 'tablet-safari',
+      testMatch: /responsive\.spec\.ts/,
+      use: { ...devices['iPad (gen 7)'], storageState: ADMIN_STATE },
+      dependencies: ['setup'],
+    },
   ],
   webServer: process.env.PLAYWRIGHT_BASE_URL
     ? undefined

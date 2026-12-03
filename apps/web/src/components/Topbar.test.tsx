@@ -131,6 +131,35 @@ describe('Topbar', () => {
     expect(screen.queryByText('Sign out')).not.toBeInTheDocument();
   });
 
+  it('closes the menu on Escape and returns focus to the trigger', async () => {
+    const user = userEvent.setup();
+    renderTopbar();
+
+    const trigger = screen.getByRole('button', { name: /Ada Lovelace/ });
+    await user.click(trigger);
+    expect(screen.getByText('Sign out')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByText('Sign out')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('describes the account popup as a disclosure, not a menu', async () => {
+    const user = userEvent.setup();
+    renderTopbar();
+
+    const trigger = screen.getByRole('button', { name: /Ada Lovelace/ });
+    // Two ordinary links do not carry menu roles or arrow-key navigation, so
+    // the trigger must not claim `aria-haspopup="menu"`.
+    expect(trigger).not.toHaveAttribute('aria-haspopup');
+    expect(trigger).toHaveAttribute('aria-controls', 'account-menu');
+
+    await user.click(trigger);
+
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  });
+
   it('calls logout when Sign out is clicked', async () => {
     const user = userEvent.setup();
     renderTopbar();

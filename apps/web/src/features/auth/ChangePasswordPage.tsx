@@ -65,9 +65,7 @@ export default function ChangePasswordPage() {
     <div className="grid min-h-screen place-items-center p-4 supports-[height:1dvh]:min-h-dvh sm:p-6">
       <div className="w-full max-w-sm animate-fade-up">
         <div className="text-center">
-          <h1 className="font-display text-26 font-semibold tracking-tight text-ink">
-            Choose your own password
-          </h1>
+          <h1>Choose your own password</h1>
           <p className="mt-2 text-15 text-ink-muted">
             You're signed in with a temporary password. Set a new one to continue.
           </p>

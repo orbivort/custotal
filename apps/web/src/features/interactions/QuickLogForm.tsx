@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Button } from '../../components/ui/Button';
 import { Field, Select, Textarea } from '../../components/ui/Field';
 import { useToast } from '../../components/toast';
+import { formatDate, todayISO } from '../../lib/format';
 import { canWrite } from '../../lib/rbac';
 import { createInteraction } from './interactionsApi';
 import type { InteractionDirection, InteractionType } from '@custotal/contracts/domain';
@@ -117,9 +118,15 @@ export function QuickLogForm({
           />
         </Field>
       </div>
-      <div className="mt-3 flex items-center justify-between gap-3">
+      {/* Stacked on a phone: the attribution line and the button do not fit on
+          one row, and a wrapped "12/4/2026" under the button read as a stray
+          fragment. From `sm` up they share the row as before. */}
+      <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         <span className="min-w-0 text-12 text-ink-faint">
-          Logged by {user?.name ?? 'you'} · {new Date().toLocaleDateString('en-US')}
+          {/* The same date format as the rest of the app; a bare
+              `toLocaleDateString()` rendered 12/4/2026 beside "Dec 4, 2026"
+              everywhere else. */}
+          Logged by {user?.name ?? 'you'} · {formatDate(todayISO())}
         </span>
         <Button
           type="submit"

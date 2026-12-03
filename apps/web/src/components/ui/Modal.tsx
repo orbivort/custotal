@@ -73,7 +73,11 @@ export function Modal({
   // (e.g. pages animated with transform-based fade-up would otherwise trap
   // this fixed element and let the fixed Topbar/Sidebar paint over it).
   return createPortal(
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4">
+    // Phones get a sheet, not a floating card: on a 360×640 screen in landscape
+    // a centred dialog capped at 90dvh leaves the body about two rows tall,
+    // which is where forms become unusable. From `sm` up the same panel is the
+    // centred dialog it always was.
+    <div className="fixed inset-0 z-40 flex items-stretch justify-center sm:items-center sm:p-4">
       <div
         className="absolute inset-0 bg-scrim backdrop-blur-scrim animate-fade-in"
         onClick={onClose}
@@ -85,11 +89,14 @@ export function Modal({
         aria-labelledby={titleId}
         tabIndex={-1}
         className={cn(
-          // Height is capped against the *dynamic* viewport where it is
-          // supported, so a mobile browser's collapsing toolbar cannot push the
-          // footer off-screen mid-interaction.
-          'relative z-10 flex max-h-[90vh] w-full flex-col plate shadow-2xl outline-hidden animate-scale-in supports-[height:1dvh]:max-h-[90dvh]',
-          wide ? 'max-w-2xl' : 'max-w-lg',
+          // Sheet below `sm`: full height, edge to edge, square. From `sm` up
+          // the plate returns, and the height is capped against the *dynamic*
+          // viewport where it is supported, so a mobile browser's collapsing
+          // toolbar cannot push the footer off-screen mid-interaction.
+          'relative z-10 flex w-full flex-col plate shadow-2xl outline-hidden animate-scale-in',
+          'h-full max-h-none rounded-none border-0',
+          'sm:h-auto sm:max-h-[90vh] sm:rounded-2xl sm:border sm:supports-[height:1dvh]:max-h-[90dvh]',
+          wide ? 'sm:max-w-2xl' : 'sm:max-w-lg',
         )}
       >
         <div className="flex items-center justify-between gap-3 border-b hairline px-panel py-4">
@@ -104,9 +111,11 @@ export function Modal({
             <XIcon />
           </button>
         </div>
-        <div className="overflow-auto overscroll-contain px-panel py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-auto overscroll-contain px-panel py-4">
+          {children}
+        </div>
         {footer ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t hairline px-panel py-4">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t hairline px-panel pt-4 pb-safe sm:pb-4">
             {footer}
           </div>
         ) : null}

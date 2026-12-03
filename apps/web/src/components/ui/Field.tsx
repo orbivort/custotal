@@ -20,8 +20,13 @@ import { cn } from '../../lib/cn';
 // only, plus a border step that also covers the mouse case. `outline-hidden`
 // leaves a transparent outline in place for Windows High Contrast, which is
 // the one environment that ignores the halo.
+// The type step is paired with a coarse-pointer override rather than left to
+// the base layer: iOS Safari zooms the viewport when a focused field renders
+// below 16px, and a `font-size` in @layer base loses to this utility. `touch:`
+// is a capability variant (see src/index.css), so a finger gets 16px and a
+// mouse keeps the dense 15px.
 const controlBase =
-  'w-full rounded-md border bg-cream px-3 py-2 text-15 text-ink placeholder:text-ink-faint transition-colors focus-visible:outline-hidden focus-visible:field-ring';
+  'w-full rounded-md border bg-cream px-3 py-2 text-15 text-ink placeholder:text-ink-faint transition-colors touch:text-16 focus-visible:outline-hidden focus-visible:field-ring';
 const controlNormal = 'border-line-strong focus:border-forest';
 const controlInvalid = 'border-danger/60 focus:border-danger';
 

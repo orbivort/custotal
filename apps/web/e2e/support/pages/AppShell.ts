@@ -10,7 +10,10 @@ export class AppShell {
   constructor(page: Page) {
     this.page = page;
     this.sidebarNav = page.locator('#sidebar-nav');
-    this.accountMenu = page.locator('header button[aria-haspopup="menu"]');
+    // Keyed on the control the button owns, not on `aria-haspopup`: the trigger
+    // deliberately does not claim a menu role (see Topbar.test.tsx), and the
+    // panel is the thing this locator is about.
+    this.accountMenu = page.locator('header button[aria-controls="account-menu"]');
     this.signOutButton = page.getByRole('button', { name: 'Sign out' });
   }
 

@@ -120,14 +120,14 @@ export default function AdminStagesPage() {
               return (
                 <li
                   key={stage.id}
-                  className="flex flex-wrap items-center gap-3 px-5 py-3.5 transition-colors hover:bg-fill"
+                  className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3.5 transition-colors hover:bg-fill"
                 >
                   <div className="flex items-center gap-3">
                     <div className="flex flex-col">
                       <button
                         onClick={() => moveStage(stage, -1)}
                         disabled={isFirst}
-                        className="rounded-sm p-1.5 text-ink-faint hover:text-ink disabled:opacity-25 cursor-pointer"
+                        className="tap-target rounded-sm p-1.5 text-ink-faint hover:text-ink disabled:opacity-25 cursor-pointer"
                         aria-label={`Move ${stage.name} up`}
                       >
                         <ArrowUpIcon className="size-3.5" />
@@ -135,7 +135,7 @@ export default function AdminStagesPage() {
                       <button
                         onClick={() => moveStage(stage, 1)}
                         disabled={isLast}
-                        className="rounded-sm p-1.5 text-ink-faint hover:text-ink disabled:opacity-25 cursor-pointer"
+                        className="tap-target rounded-sm p-1.5 text-ink-faint hover:text-ink disabled:opacity-25 cursor-pointer"
                         aria-label={`Move ${stage.name} down`}
                       >
                         <ArrowDownIcon className="size-3.5" />
@@ -157,41 +157,47 @@ export default function AdminStagesPage() {
                     <p className="text-12 text-ink-faint">#{index + 1} in pipeline order</p>
                   </div>
 
-                  <Badge tone={classificationTone[stage.classification]}>
-                    {classificationLabel[stage.classification]}
-                  </Badge>
+                  {/* Below `sm` the metadata and the actions drop to a second
+                      line, right-aligned. Left to wrap individually, the fixed
+                      widths (badge, 8rem win column, 5rem count) broke the row
+                      into a ragged three-line stack. */}
+                  <div className="flex w-full items-center gap-3 sm:w-auto">
+                    <Badge tone={classificationTone[stage.classification]}>
+                      {classificationLabel[stage.classification]}
+                    </Badge>
 
-                  <span className="hidden w-32 text-right text-13 text-ink-muted sm:block">
-                    Default win:{' '}
-                    <span className="font-medium text-ink">{stage.winProbability}%</span>
-                  </span>
+                    <span className="hidden w-32 text-right text-13 text-ink-muted sm:block">
+                      Default win:{' '}
+                      <span className="font-medium text-ink">{stage.winProbability}%</span>
+                    </span>
 
-                  <span
-                    className={`flex w-20 items-center justify-end gap-1 text-13 ${count > 0 ? 'text-ink-muted' : 'text-ink-faint'}`}
-                  >
-                    {count > 0 ? <LockIcon className="size-3.5 text-warn" /> : null}
-                    {count} {count === 1 ? 'deal' : 'deals'}
-                  </span>
-
-                  <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => {
-                        setEditing(stage);
-                        setFormOpen(true);
-                      }}
-                      className="rounded-md p-1.5 text-ink-faint transition-colors hover:bg-fill hover:text-ink cursor-pointer"
-                      aria-label={`Edit ${stage.name}`}
+                    <span
+                      className={`flex w-20 items-center justify-end gap-1 text-13 ${count > 0 ? 'text-ink-muted' : 'text-ink-faint'}`}
                     >
-                      <EditIcon className="size-4" />
-                    </button>
-                    <button
-                      onClick={() => setPendingDelete(stage)}
-                      disabled={count > 0}
-                      className="rounded-md p-1.5 text-ink-faint transition-colors hover:bg-danger/5 hover:text-danger disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer"
-                      aria-label={`Delete ${stage.name}`}
-                    >
-                      <TrashIcon className="size-4" />
-                    </button>
+                      {count > 0 ? <LockIcon className="size-3.5 text-warn" /> : null}
+                      {count} {count === 1 ? 'deal' : 'deals'}
+                    </span>
+
+                    <div className="ml-auto flex items-center gap-1 sm:ml-0">
+                      <button
+                        onClick={() => {
+                          setEditing(stage);
+                          setFormOpen(true);
+                        }}
+                        className="tap-target rounded-md p-1.5 text-ink-faint transition-colors hover:bg-fill hover:text-ink cursor-pointer"
+                        aria-label={`Edit ${stage.name}`}
+                      >
+                        <EditIcon className="size-4" />
+                      </button>
+                      <button
+                        onClick={() => setPendingDelete(stage)}
+                        disabled={count > 0}
+                        className="tap-target rounded-md p-1.5 text-ink-faint transition-colors hover:bg-danger/5 hover:text-danger disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer"
+                        aria-label={`Delete ${stage.name}`}
+                      >
+                        <TrashIcon className="size-4" />
+                      </button>
+                    </div>
                   </div>
                 </li>
               );

@@ -127,11 +127,11 @@ export function ReviewStep({
         </p>
       ) : null}
 
-      <div className="overflow-x-auto plate">
+      <div className="scroll-x plate">
         <table className="w-full min-w-160 text-left text-sm">
           <thead>
             <tr className="border-b hairline text-12 uppercase tracking-label text-ink-faint">
-              <th className="px-4 py-3 font-semibold">#</th>
+              <th className="pin px-4 py-3 font-semibold">#</th>
               <th className="px-4 py-3 font-semibold">Record</th>
               <th className="px-4 py-3 font-semibold">Status</th>
               <th className="px-4 py-3 font-semibold">Details</th>
@@ -140,7 +140,7 @@ export function ReviewStep({
           <tbody className="divide-y hairline">
             {preview.map((row) => (
               <tr key={row.index} className={row.valid ? '' : 'bg-danger/2'}>
-                <td className="px-4 py-3 text-ink-faint">{row.index}</td>
+                <td className="pin px-4 py-3 text-ink-faint">{row.index}</td>
                 <td className="px-4 py-3 font-medium text-ink">{summaryLabel(entity, row.data)}</td>
                 <td className="px-4 py-3">{rowBadge(row)}</td>
                 <td className="px-4 py-3 text-13 text-ink-muted">

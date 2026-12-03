@@ -30,10 +30,11 @@ export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(readStoredCollapsed);
   const toggleSidebar = useCallback(() => setCollapsed((v) => !v), []);
 
-  // Below `lg` there is no room for a permanent rail, so the same navigation
-  // becomes an off-canvas drawer driven by the topbar. The two modes are
-  // mutually exclusive by breakpoint, which is why `collapsed` (a desktop-only
-  // concern) only ever reaches the rail through an `lg:` variant.
+  // Below `md` there is no room for a permanent rail, so the same navigation
+  // becomes an off-canvas drawer driven by the topbar. From `md` up the rail is
+  // a permanent column — icon-only on a tablet, labelled on a desktop — so the
+  // two modes are mutually exclusive by breakpoint. That is also why `collapsed`
+  // (a desktop-only preference) only ever reaches the rail through `lg:`.
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const openMobileNav = useCallback(() => setMobileNavOpen(true), []);
   const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
@@ -46,14 +47,47 @@ export default function AppLayout() {
     }
   }, [collapsed]);
 
-  // Escape closes the drawer, the way every other dismissible overlay behaves.
+  // The drawer is a modal surface, so it owns the keyboard while it is open:
+  // focus moves into it, Tab cycles inside it, Escape closes it, and closing
+  // hands focus back to the header button that opened it. Without this the rail
+  // slides over the page while focus stays on content the scrim now covers.
   useEffect(() => {
     if (!mobileNavOpen) return;
+    const sidebar = document.getElementById('sidebar');
+    // `hidden` controls (the desktop-only collapse toggle) stay in the DOM but
+    // have no client rect, so they are filtered out of the cycle.
+    const focusables = () =>
+      Array.from(
+        sidebar?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') ?? [],
+      ).filter((el) => el.getClientRects().length > 0);
+
+    // Land on the first destination, not on the close button: the drawer exists
+    // to navigate.
+    (sidebar?.querySelector<HTMLElement>('#sidebar-nav a') ?? focusables()[0])?.focus();
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileNavOpen(false);
+      if (e.key === 'Escape') {
+        setMobileNavOpen(false);
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const list = focusables();
+      const first = list[0];
+      const last = list[list.length - 1];
+      if (!first || !last) return;
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.getElementById('mobile-nav-trigger')?.focus();
+    };
   }, [mobileNavOpen]);
 
   // The page behind the drawer must not scroll under the finger.
@@ -87,7 +121,7 @@ export default function AppLayout() {
               the rail is an overlay rather than a column. */}
           {mobileNavOpen ? (
             <div
-              className="fixed inset-0 z-30 bg-scrim backdrop-blur-scrim animate-fade-in lg:hidden"
+              className="fixed inset-0 z-30 bg-scrim backdrop-blur-scrim animate-fade-in md:hidden"
               onClick={closeMobileNav}
               aria-hidden="true"
             />
@@ -97,11 +131,14 @@ export default function AppLayout() {
             mobileNavOpen={mobileNavOpen}
             onOpenMobileNav={openMobileNav}
           />
-          {/* Below `lg` the content owns the full viewport width; the rail
-              offset is applied only once the rail is a permanent column. */}
+          {/* Below `md` the content owns the full viewport width; the rail
+              offset is applied only once the rail is a permanent column, and it
+              starts at the icon-rail width there. The offset is not
+              transitioned: folding the rail would otherwise reflow every row of
+              the page behind it for 150ms. */}
           <main
             id="main-content"
-            className={cn('pt-16 transition-[padding]', collapsed ? 'lg:pl-16' : 'lg:pl-60')}
+            className={cn('pt-16', 'md:pl-16', collapsed ? 'lg:pl-16' : 'lg:pl-60')}
           >
             <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-gutter">
               {/* Lazily-loaded route pages (see App.tsx) suspend here while

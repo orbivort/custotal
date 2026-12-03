@@ -1,8 +1,9 @@
-import { type ComponentType } from 'react';
+import { type ComponentType, useDeferredValue, useEffect, useState, type FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { PageHeader } from '../../components/PageHeader';
 import { Badge } from '../../components/ui/Badge';
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
+import { Input } from '../../components/ui/Field';
 import {
   BuildingIcon,
   CheckCircleIcon,
@@ -33,29 +34,42 @@ interface ResultSection {
 }
 
 export default function SearchPage() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const term = (params.get('q') ?? '').trim();
   const { accountName, stageById } = useMeta();
 
-  const { data, loading, error } = useQuery<SearchResults | null>(
-    () => (term ? searchAll(term, true) : Promise.resolve(null)),
-    [term],
-  );
+  // The page owns its own field. The header combobox is hidden below `sm`
+  // (there is no room for it next to the shell controls on a phone), so a
+  // query-string-only screen would leave a phone user with no way to refine a
+  // search — the empty state used to point at a control that was not there.
+  const [draft, setDraft] = useState(term);
+  const deferredDraft = useDeferredValue(draft);
 
-  if (term.length < 2) {
-    return (
-      <div className="space-y-6 animate-fade-up">
-        <PageHeader
-          title="Search"
-          subtitle="Find contacts, accounts, deals, tasks, and interaction notes."
-        />
-        <EmptyState
-          title="Type to search"
-          description="Use the search box in the header, or open this page with ?q= to see grouped results."
-        />
-      </div>
-    );
+  // Live, debounced write into `?q=`. The query below keys on `term`, so the
+  // page settles once typing stops — the same rhythm as the header combobox,
+  // and no timer state to keep in sync. `replace` keeps one search out of the
+  // back stack per keystroke.
+  useEffect(() => {
+    const next = deferredDraft.trim();
+    if (next === term) return;
+    setParams(next ? { q: next } : {}, { replace: true });
+  }, [deferredDraft, term, setParams]);
+
+  /** Enter applies immediately instead of waiting for the deferred value. */
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const next = draft.trim();
+    setParams(next ? { q: next } : {}, { replace: true });
   }
+
+  // One character matches most of the workspace, so the gate is two — the same
+  // threshold the header combobox uses.
+  const active = term.length >= 2;
+
+  const { data, loading, error } = useQuery<SearchResults | null>(
+    () => (active ? searchAll(term, true) : Promise.resolve(null)),
+    [term, active],
+  );
 
   const sections: ResultSection[] = [];
   if (data) {
@@ -132,15 +146,38 @@ export default function SearchPage() {
   return (
     <div className="space-y-6 animate-fade-up">
       <PageHeader
-        title={`Results for “${term}”`}
+        title={active ? `Results for “${term}”` : 'Search'}
         subtitle={
-          data
-            ? `${resultCount} match${resultCount === 1 ? '' : 'es'} across the workspace`
-            : 'Searching…'
+          !active
+            ? 'Find contacts, accounts, deals, tasks, and interaction notes.'
+            : data
+              ? `${resultCount} match${resultCount === 1 ? '' : 'es'} across the workspace`
+              : 'Searching…'
         }
       />
 
-      {error ? (
+      {/* Same recipe as the header combobox, so the two read as one control in
+          two places: leading icon, full-width field, native clear affordance. */}
+      <form onSubmit={submit} role="search" className="relative w-full sm:max-w-md">
+        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-faint" />
+        <Input
+          type="search"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder="Search contacts, accounts, deals, tasks…"
+          aria-label="Search the workspace"
+          enterKeyHint="search"
+          autoFocus
+          className="pl-9"
+        />
+      </form>
+
+      {!active ? (
+        <EmptyState
+          title="Type to search"
+          description="Search by name, account, email, or a phrase from an interaction note."
+        />
+      ) : error ? (
         <ErrorBanner message={error} />
       ) : loading || !data ? (
         <LoadingBlock label="Searching…" />

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { PageHeader } from '../../components/PageHeader';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -90,33 +91,27 @@ export default function OpportunityDetailPage() {
         <ArrowLeftIcon className="size-4" /> Back to pipeline
       </Link>
 
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-3">
-            <h1 className="text-3xl font-display font-semibold tracking-tight text-ink">
-              {data.name}
-            </h1>
-            {stage ? <Badge tone={tone}>{stage.name}</Badge> : null}
-          </div>
-          <p className="mt-1 text-15 text-ink-muted">
-            {accountName(data.accountId)} · {formatCurrency(data.valueMinor, data.currency)}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" onClick={() => setEditOpen(true)}>
-            <EditIcon className="size-4" /> Edit
-          </Button>
-          {write ? (
-            <Button
-              variant="ghost"
-              className="text-danger hover:bg-danger/5"
-              onClick={() => setPendingDelete(true)}
-            >
-              <TrashIcon className="size-4" /> Delete
+      <PageHeader
+        title={data.name}
+        subtitle={`${accountName(data.accountId)} · ${formatCurrency(data.valueMinor, data.currency)}`}
+        badge={stage ? <Badge tone={tone}>{stage.name}</Badge> : undefined}
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setEditOpen(true)}>
+              <EditIcon className="size-4" /> Edit
             </Button>
-          ) : null}
-        </div>
-      </div>
+            {write ? (
+              <Button
+                variant="ghost"
+                className="text-danger hover:bg-danger/5"
+                onClick={() => setPendingDelete(true)}
+              >
+                <TrashIcon className="size-4" /> Delete
+              </Button>
+            ) : null}
+          </>
+        }
+      />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">

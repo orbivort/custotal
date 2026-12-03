@@ -96,16 +96,21 @@ describe('Modal', () => {
     expect(screen.queryByRole('button', { name: 'Footer action' })).not.toBeInTheDocument();
   });
 
-  it('caps the width at max-w-lg by default and max-w-2xl when wide', () => {
+  it('is a full-height sheet below sm and a capped dialog from sm up', () => {
+    // A centred dialog on a landscape phone leaves the body a couple of rows
+    // tall, so the panel fills the viewport at that width and only becomes the
+    // floating card once there is room for one.
     const onClose = vi.fn();
     const { unmount } = render(<Harness onClose={onClose} />);
     openDialog();
-    expect(screen.getByRole('dialog')).toHaveClass('max-w-lg');
+    const panel = screen.getByRole('dialog');
+    expect(panel).toHaveClass('h-full', 'rounded-none');
+    expect(panel).toHaveClass('sm:h-auto', 'sm:rounded-2xl', 'sm:max-h-[90vh]');
     unmount();
 
     render(<Harness onClose={onClose} wide />);
     openDialog();
-    expect(screen.getByRole('dialog')).toHaveClass('max-w-2xl');
+    expect(screen.getByRole('dialog')).toHaveClass('sm:max-w-2xl');
   });
 
   it('closes via the header close button', () => {
