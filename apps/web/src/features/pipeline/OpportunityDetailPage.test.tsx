@@ -52,17 +52,20 @@ vi.mock('react-router', async () => {
 vi.mock('../interactions/QuickLogForm', () => ({
   QuickLogForm: ({
     contactId,
+    accountId,
     opportunityId,
     contacts,
     onSaved,
   }: {
     contactId?: string;
+    accountId?: string;
     opportunityId?: string;
     contacts?: { id: string; name: string }[];
     onSaved: () => void;
   }) => (
     <div data-testid="quick-log">
       <span data-testid="quick-log-contact">{contactId ?? ''}</span>
+      <span data-testid="quick-log-account">{accountId ?? ''}</span>
       <span data-testid="quick-log-opp">{opportunityId ?? ''}</span>
       <span data-testid="quick-log-contacts">
         {contacts ? contacts.map((c) => c.name).join('|') : 'no-override'}
@@ -288,6 +291,31 @@ describe('OpportunityDetailPage', () => {
       expect(screen.getByText(formatCurrency(250000, 'USD'))).toBeInTheDocument();
     });
 
+    it('shows the recorded close instant and who closed the deal', async () => {
+      h.getOpportunity.mockResolvedValue(
+        makeOpportunity({
+          stageId: 's3',
+          closedAt: '2026-03-31T16:30:00.000Z',
+          closedBy: 'u1',
+        }),
+      );
+
+      renderPage();
+
+      expect(await screen.findByText('Closed')).toBeInTheDocument();
+      expect(screen.getByText(formatDateTime('2026-03-31T16:30:00.000Z'))).toBeInTheDocument();
+      expect(screen.getByText('· Ada Lovelace')).toBeInTheDocument();
+      // The forecast date stays visible alongside the actual close.
+      expect(screen.getByText(formatDate('2026-06-30'))).toBeInTheDocument();
+    });
+
+    it('omits the closed line while the deal is open', async () => {
+      renderPage();
+
+      expect(await screen.findByRole('heading', { name: 'Platform renewal' })).toBeInTheDocument();
+      expect(screen.queryByText('Closed')).not.toBeInTheDocument();
+    });
+
     it('hides the contact link and the manual marker when not applicable', async () => {
       h.getOpportunity.mockResolvedValue(
         makeOpportunity({ contactId: undefined, probabilityManual: false }),
@@ -377,6 +405,9 @@ describe('OpportunityDetailPage', () => {
         expect(screen.getByTestId('quick-log-contacts')).toHaveTextContent('Grace Hopper');
       });
       expect(screen.getByTestId('quick-log-contact')).toHaveTextContent('c1');
+      // The deal's account is passed too, so the log lands on the account
+      // timeline (AC-05/AC-06).
+      expect(screen.getByTestId('quick-log-account')).toHaveTextContent('acc1');
       expect(screen.getByTestId('quick-log-opp')).toHaveTextContent('o1');
       expect(screen.getByTestId('timeline')).toHaveTextContent('o1');
     });

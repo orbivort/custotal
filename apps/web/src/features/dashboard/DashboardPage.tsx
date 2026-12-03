@@ -3,7 +3,14 @@ import { PageHeader } from '../../components/PageHeader';
 import { Badge } from '../../components/ui/Badge';
 import { LoadingBlock } from '../../components/ui/Feedback';
 import { ChevronRightIcon, ClockIcon, ColumnsIcon } from '../../components/icons';
-import { formatCurrency, formatDate, greeting, isOverdue, todayISO } from '../../lib/format';
+import {
+  formatCurrency,
+  formatDate,
+  greeting,
+  isOverdue,
+  monthKeyOf,
+  todayISO,
+} from '../../lib/format';
 import { useQuery } from '../../lib/hooks';
 import { useSession } from '../auth/SessionContext';
 import { useMeta } from '../meta/MetaContext';
@@ -27,10 +34,13 @@ export default function DashboardPage() {
   const open = opps.filter((o) => stageById(o.stageId)?.classification === 'open');
   const openValue = open.reduce((s, o) => s + o.valueMinor, 0);
   const closingThisMonth = open.filter((o) => o.expectedCloseDate.startsWith(monthKey)).length;
+  // Realised revenue: the deal's recorded close instant, not its forecast.
   const wonThisMonth = opps
     .filter(
       (o) =>
-        stageById(o.stageId)?.classification === 'won' && o.expectedCloseDate.startsWith(monthKey),
+        stageById(o.stageId)?.classification === 'won' &&
+        o.closedAt !== undefined &&
+        monthKeyOf(o.closedAt) === monthKey,
     )
     .reduce((s, o) => s + o.valueMinor, 0);
 

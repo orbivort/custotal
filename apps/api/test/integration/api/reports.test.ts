@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { STAGES } from '../../fixtures/demo-ids.ts';
+import { ACCOUNTS, STAGES, USERS } from '../../fixtures/demo-ids.ts';
 import { seedDemoWorkspace } from '../../fixtures/demo-workspace.ts';
+import { createOpportunity } from '../../factories/opportunity.factory.ts';
 import { authedAgent } from '../../support/auth.ts';
 
 describe('reports', () => {
@@ -50,5 +51,30 @@ describe('reports', () => {
     const res = await agent.get('/api/reports/winloss').expect(200);
     // Alex owns both the won (Foxtrot) and the lost (Bravo Pilot) deals.
     expect(res.body).toMatchObject({ wonCount: 1, lostCount: 1 });
+  });
+
+  it('reports a deal in the month it was closed, not the month it was forecast (FR-RA-04)', async () => {
+    // Closed in March 2020 but forecast for June 2020 — the regression behind
+    // GAP-02: the old filter would have counted it in June and missed March.
+    const valueMinor = 7_654_321;
+    await createOpportunity({
+      accountId: ACCOUNTS.acme,
+      stageId: STAGES.won,
+      ownerId: USERS.alex,
+      name: 'March close, June forecast',
+      valueMinor,
+      probability: 100,
+      expectedCloseDate: new Date('2020-06-15T00:00:00.000Z'),
+      closedAt: new Date('2020-03-15T10:00:00.000Z'),
+      closedBy: USERS.alex,
+    });
+
+    const agent = await authedAgent('alex@example.com');
+
+    const march = await agent.get('/api/reports/winloss?from=2020-03-01&to=2020-03-31').expect(200);
+    expect(march.body).toMatchObject({ wonCount: 1, lostCount: 0, wonValue: valueMinor });
+
+    const june = await agent.get('/api/reports/winloss?from=2020-06-01&to=2020-06-30').expect(200);
+    expect(june.body).toMatchObject({ wonCount: 0, lostCount: 0, wonValue: 0 });
   });
 });

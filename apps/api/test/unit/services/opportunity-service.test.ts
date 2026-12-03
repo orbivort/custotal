@@ -64,6 +64,8 @@ function oppRow(overrides: Record<string, unknown> = {}) {
     ownerId: 'u2',
     description: null,
     lossReason: null,
+    closedAt: null,
+    closedBy: null,
     createdAt: NOW,
     createdBy: 'u2',
     updatedAt: NOW,
@@ -495,6 +497,37 @@ describe('createOpportunity', () => {
       new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate())),
     );
   });
+
+  it('leaves the close state empty for a deal created in an open stage', async () => {
+    prisma.account.findFirst.mockResolvedValue({ id: 'a1' });
+    prisma.stage.findFirst.mockResolvedValue(stageRow({ id: 's1', winProbability: 60 }));
+    prisma.stage.findUnique.mockResolvedValue(stageRow({ id: 's1', winProbability: 60 }));
+    prisma.opportunity.create.mockResolvedValue(oppRow());
+
+    await createOpportunity({ name: 'Deal', accountId: 'a1' }, rep);
+
+    expect(prisma.opportunity.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ closedAt: null, closedBy: null }),
+      }),
+    );
+  });
+
+  it('records the close state for a deal created directly in a won stage', async () => {
+    prisma.account.findFirst.mockResolvedValue({ id: 'a1' });
+    prisma.stage.findUnique.mockResolvedValue(
+      stageRow({ id: 'sW', classification: 'won', winProbability: 100 }),
+    );
+    prisma.opportunity.create.mockResolvedValue(oppRow({ stageId: 'sW' }));
+
+    await createOpportunity({ name: 'Deal', accountId: 'a1', stageId: 'sW' }, rep);
+
+    const { data } = prisma.opportunity.create.mock.calls[0][0] as {
+      data: { closedAt: Date; closedBy: string };
+    };
+    expect(data.closedAt).toBeInstanceOf(Date);
+    expect(data.closedBy).toBe('u2');
+  });
 });
 
 describe('updateOpportunity', () => {
@@ -896,6 +929,87 @@ describe('moveOpportunityStage', () => {
     expect(prisma.opportunity.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ stageId: 's2', probability: 100, lossReason: null }),
+      }),
+    );
+  });
+
+  it('records the close instant and actor when entering a won stage (FR-RA-04)', async () => {
+    prisma.opportunity.findFirst.mockResolvedValue(oppRow({ stageId: 's1', closedAt: null }));
+    prisma.stage.findUnique.mockResolvedValue(
+      stageRow({ id: 'sW', classification: 'won', winProbability: 100 }),
+    );
+    prisma.opportunity.update.mockResolvedValue(oppRow({ stageId: 'sW' }));
+
+    await moveOpportunityStage('o1', { toStageId: 'sW' }, rep);
+
+    const { data } = prisma.opportunity.update.mock.calls[0][0] as {
+      data: { closedAt: Date; closedBy: string };
+    };
+    expect(data.closedAt).toBeInstanceOf(Date);
+    expect(data.closedBy).toBe('u2');
+  });
+
+  it('records the close instant when entering a lost stage', async () => {
+    prisma.opportunity.findFirst.mockResolvedValue(oppRow({ stageId: 's1', closedAt: null }));
+    prisma.stage.findUnique.mockResolvedValue(
+      stageRow({ id: 'sL', classification: 'lost', winProbability: 0 }),
+    );
+    prisma.opportunity.update.mockResolvedValue(oppRow({ stageId: 'sL' }));
+
+    await moveOpportunityStage('o1', { toStageId: 'sL', lossReason: 'Price' }, rep);
+
+    const { data } = prisma.opportunity.update.mock.calls[0][0] as {
+      data: { closedAt: Date; closedBy: string };
+    };
+    expect(data.closedAt).toBeInstanceOf(Date);
+    expect(data.closedBy).toBe('u2');
+  });
+
+  it('keeps the original close instant when correcting won <-> lost', async () => {
+    const closedAt = new Date('2026-03-31T16:00:00.000Z');
+    prisma.opportunity.findFirst.mockResolvedValue(
+      oppRow({ stageId: 'sW', closedAt, closedBy: 'u9' }),
+    );
+    prisma.stage.findUnique.mockResolvedValue(
+      stageRow({ id: 'sL', classification: 'lost', winProbability: 0 }),
+    );
+    prisma.opportunity.update.mockResolvedValue(oppRow({ stageId: 'sL' }));
+
+    await moveOpportunityStage('o1', { toStageId: 'sL', lossReason: 'Price' }, rep);
+
+    expect(prisma.opportunity.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ closedAt, closedBy: 'u9' }),
+      }),
+    );
+  });
+
+  it('clears the close state when a closed deal is reopened', async () => {
+    prisma.opportunity.findFirst.mockResolvedValue(
+      oppRow({ stageId: 'sW', closedAt: new Date('2026-03-31T16:00:00.000Z'), closedBy: 'u9' }),
+    );
+    prisma.stage.findUnique.mockResolvedValue(stageRow({ id: 's2', classification: 'open' }));
+    prisma.opportunity.update.mockResolvedValue(oppRow({ stageId: 's2' }));
+
+    await moveOpportunityStage('o1', { toStageId: 's2' }, rep);
+
+    expect(prisma.opportunity.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ closedAt: null, closedBy: null }),
+      }),
+    );
+  });
+
+  it('leaves the close state untouched when moving between open stages', async () => {
+    prisma.opportunity.findFirst.mockResolvedValue(oppRow({ stageId: 's1', closedAt: null }));
+    prisma.stage.findUnique.mockResolvedValue(stageRow({ id: 's2', classification: 'open' }));
+    prisma.opportunity.update.mockResolvedValue(oppRow({ stageId: 's2' }));
+
+    await moveOpportunityStage('o1', { toStageId: 's2' }, rep);
+
+    expect(prisma.opportunity.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ closedAt: null, closedBy: null }),
       }),
     );
   });

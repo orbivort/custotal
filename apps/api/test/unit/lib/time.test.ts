@@ -6,6 +6,7 @@ import {
   dateOnlyString,
   iso,
   parseDateOnly,
+  startOfNextDayUtc,
   todayInTimezone,
   todayUtcDate,
 } from '../../../src/lib/time.ts';
@@ -134,6 +135,24 @@ describe('parseDateOnly', () => {
   it('returns a distinct Date instance per call', () => {
     expect(parseDateOnly('2026-03-01')).not.toBe(parseDateOnly('2026-03-01'));
     expect(parseDateOnly('2026-03-01')?.getTime()).toBe(parseDateOnly('2026-03-01')?.getTime());
+  });
+});
+
+describe('startOfNextDayUtc', () => {
+  it('returns the UTC midnight of the following day', () => {
+    expect(startOfNextDayUtc('2026-03-31')?.toISOString()).toBe('2026-04-01T00:00:00.000Z');
+  });
+
+  it('rolls over month and year boundaries', () => {
+    expect(startOfNextDayUtc('2026-12-31')?.toISOString()).toBe('2027-01-01T00:00:00.000Z');
+    expect(startOfNextDayUtc('2024-02-29')?.toISOString()).toBe('2024-03-01T00:00:00.000Z');
+  });
+
+  it('returns null for empty or malformed input', () => {
+    expect(startOfNextDayUtc(null)).toBeNull();
+    expect(startOfNextDayUtc(undefined)).toBeNull();
+    expect(startOfNextDayUtc('')).toBeNull();
+    expect(startOfNextDayUtc('31/03/2026')).toBeNull();
   });
 });
 

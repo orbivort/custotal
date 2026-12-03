@@ -66,7 +66,13 @@ export async function createInteraction(
   const contactId = optionalString(body.contactId)!;
   const contact = await prisma.contact.findFirst({
     where: { id: contactId, deletedAt: null },
-    select: { id: true },
+    select: {
+      id: true,
+      accountLinks: {
+        select: { accountId: true, primary: true },
+        orderBy: [{ primary: 'desc' }, { accountId: 'asc' }],
+      },
+    },
   });
   if (!contact)
     throw errors.validation([{ field: 'contactId', message: 'A contact is required.' }]);
@@ -80,7 +86,10 @@ export async function createInteraction(
       : INTERACTION_DIRECTIONS.includes(body.direction as (typeof INTERACTION_DIRECTIONS)[number])
         ? (body.direction as string)
         : 'outbound';
-  const accountId = optionalString(body.accountId) ?? null;
+  // FR-IT-03: one interaction belongs to every record it is logged against. A
+  // contact-only log (e.g. from a deal, AC-05/AC-06) is attached to that
+  // contact's primary account so it shows up on the account timeline too.
+  const accountId = optionalString(body.accountId) ?? primaryAccountOf(contact.accountLinks);
   const opportunityId = optionalString(body.opportunityId) ?? null;
   const taskId = optionalString(body.taskId) ?? null;
   await assertLinkedRecords(accountId, opportunityId, taskId);
@@ -105,6 +114,15 @@ export async function createInteraction(
     },
   });
   return toInteraction(row);
+}
+
+/**
+ * The account an interaction should inherit from its contact: the primary link,
+ * or the first link when the contact has none flagged primary.
+ */
+function primaryAccountOf(links: { accountId: string; primary: boolean }[]): string | null {
+  if (links.length === 0) return null;
+  return (links.find((link) => link.primary) ?? links[0]).accountId;
 }
 
 async function assertLinkedRecords(

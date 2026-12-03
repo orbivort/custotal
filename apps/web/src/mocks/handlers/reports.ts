@@ -42,12 +42,19 @@ export const reportHandlers = [
     const classify = (o: { stageId: string }) =>
       db.stages.find((s) => s.id === o.stageId)?.classification ?? 'open';
 
+    // Periodised on the recorded close instant (FR-RA-04), not the forecast.
     let closed = db.opportunities.filter(
       (o) => canViewOwnerScoped(user, o.ownerId) && classify(o) !== 'open',
     );
     if (owner) closed = closed.filter((o) => o.ownerId === owner);
-    if (from) closed = closed.filter((o) => o.expectedCloseDate >= from);
-    if (to) closed = closed.filter((o) => o.expectedCloseDate <= to);
+    if (from || to) {
+      // A range implies a recorded close (legacy rows without one are skipped).
+      closed = closed.filter((o) => {
+        const on = o.closedAt?.slice(0, 10);
+        if (!on) return false;
+        return (!from || on >= from) && (!to || on <= to);
+      });
+    }
 
     const won = closed.filter((o) => classify(o) === 'won');
     const lost = closed.filter((o) => classify(o) === 'lost');

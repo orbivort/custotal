@@ -20,11 +20,34 @@ function buildOpportunity(body: Partial<Opportunity>, existing?: Opportunity): O
     ownerId: body.ownerId ?? existing?.ownerId ?? requireUser()?.id ?? '',
     description: body.description?.trim() || existing?.description || undefined,
     lossReason: body.lossReason ?? existing?.lossReason,
+    // Server-derived only: never taken from the request body.
+    closedAt: existing?.closedAt,
+    closedBy: existing?.closedBy,
     createdAt: existing?.createdAt ?? now,
     createdBy: existing?.createdBy ?? requireUser()?.id ?? '',
     updatedAt: now,
     updatedBy: requireUser()?.id ?? '',
   };
+}
+
+/**
+ * Mirror of the API's close-state rule (FR-RA-04): entering a won/lost stage
+ * records the instant and actor, moving between closed stages keeps the
+ * original close, and reopening clears both.
+ */
+function applyCloseState(
+  opp: Opportunity,
+  classification: string | undefined,
+  actorId: string,
+  now: string,
+): void {
+  if (classification === 'open') {
+    opp.closedAt = undefined;
+    opp.closedBy = undefined;
+    return;
+  }
+  opp.closedAt = opp.closedAt ?? now;
+  opp.closedBy = opp.closedBy ?? actorId;
 }
 
 export const opportunityHandlers = [
@@ -75,6 +98,12 @@ export const opportunityHandlers = [
 
     const db = getDB();
     const opp = buildOpportunity(body);
+    applyCloseState(
+      opp,
+      db.stages.find((s) => s.id === opp.stageId)?.classification,
+      user.id,
+      opp.createdAt,
+    );
     db.opportunities.push(opp);
     db.stageHistory.push({
       id: genId('h'),
@@ -148,7 +177,9 @@ export const opportunityHandlers = [
     } else {
       opp.lossReason = undefined;
     }
-    opp.updatedAt = nowISO();
+    const now = nowISO();
+    applyCloseState(opp, stage.classification, user.id, now);
+    opp.updatedAt = now;
     opp.updatedBy = user.id;
 
     db.stageHistory.push({

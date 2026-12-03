@@ -23,6 +23,16 @@ export function parseDateOnly(s: string | null | undefined): Date | null {
 }
 
 /**
+ * Exclusive upper bound for a date-only range: the UTC midnight strictly after
+ * the given day. Pair with `lt` on a timestamp column so "to 2026-03-31"
+ * includes everything that happened during that day, not only 00:00.
+ */
+export function startOfNextDayUtc(s: string | null | undefined): Date | null {
+  const start = parseDateOnly(s);
+  return start ? new Date(start.getTime() + 86_400_000) : null;
+}
+
+/**
  * Today's date (YYYY-MM-DD) in the configured tenant timezone. Used for the
  * "overdue at 00:00 user-local the day after due" semantics: a task due today is
  * not overdue, one due yesterday is.

@@ -1,7 +1,11 @@
 // Reporting (FR-RA-01/02/03). Both reports honour record visibility: a rep sees
 // only their own data; manager/admin/readonly see everything within their scope.
+//
+// The two reports answer different questions, so they filter on different dates:
+// the pipeline report forecasts on `expectedCloseDate`, while the win/loss report
+// periodises realised outcomes on the recorded close instant (`closedAt`, FR-RA-04).
 import { prisma } from '../db.ts';
-import { parseDateOnly } from '../lib/time.ts';
+import { parseDateOnly, startOfNextDayUtc } from '../lib/time.ts';
 import type { User } from '@custotal/contracts/domain';
 
 interface RangeParams {
@@ -9,6 +13,15 @@ interface RangeParams {
   from?: string;
   to?: string;
 }
+
+const opportunitySelect = {
+  stageId: true,
+  valueMinor: true,
+  probability: true,
+  ownerId: true,
+  lossReason: true,
+  closedAt: true,
+};
 
 function visibility(user: User, owner?: string): { ownerId?: string } | Record<string, never> {
   if (user.role === 'admin' || user.role === 'manager' || user.role === 'readonly') {
@@ -18,21 +31,50 @@ function visibility(user: User, owner?: string): { ownerId?: string } | Record<s
   return { ownerId: user.id };
 }
 
-async function loadOpportunities(user: User, p: RangeParams) {
-  const dateFilter = {
-    ...(p.from ? { expectedCloseDate: { gte: parseDateOnly(p.from)! } } : {}),
-    ...(p.to ? { expectedCloseDate: { lte: parseDateOnly(p.to)! } } : {}),
-  };
+/** Inclusive date-only range for the `@db.Date` forecast column. */
+function expectedCloseRange(p: RangeParams): { gte?: Date; lte?: Date } | null {
+  const gte = p.from ? parseDateOnly(p.from) : null;
+  const lte = p.to ? parseDateOnly(p.to) : null;
+  if (!gte && !lte) return null;
+  return { ...(gte ? { gte } : {}), ...(lte ? { lte } : {}) };
+}
+
+/** Half-open range over the close timestamp: `[from 00:00Z, to+1 00:00Z)`. */
+function closedRange(p: RangeParams): { gte?: Date; lt?: Date } | null {
+  const gte = p.from ? parseDateOnly(p.from) : null;
+  const lt = p.to ? startOfNextDayUtc(p.to) : null;
+  if (!gte && !lt) return null;
+  return { ...(gte ? { gte } : {}), ...(lt ? { lt } : {}) };
+}
+
+async function loadPipelineOpportunities(user: User, p: RangeParams) {
+  const range = expectedCloseRange(p);
   return prisma.opportunity.findMany({
-    where: { deletedAt: null, ...visibility(user, p.owner), ...dateFilter },
-    select: { stageId: true, valueMinor: true, probability: true, ownerId: true, lossReason: true },
+    where: {
+      deletedAt: null,
+      ...visibility(user, p.owner),
+      ...(range ? { expectedCloseDate: range } : {}),
+    },
+    select: opportunitySelect,
+  });
+}
+
+async function loadClosedOpportunities(user: User, p: RangeParams) {
+  const range = closedRange(p);
+  return prisma.opportunity.findMany({
+    where: {
+      deletedAt: null,
+      ...visibility(user, p.owner),
+      ...(range ? { closedAt: range } : {}),
+    },
+    select: opportunitySelect,
   });
 }
 
 export async function pipelineReport(user: User, p: RangeParams) {
   const [stages, opps] = await Promise.all([
     prisma.stage.findMany({ orderBy: { order: 'asc' } }),
-    loadOpportunities(user, p),
+    loadPipelineOpportunities(user, p),
   ]);
   return {
     rows: stages.map((s) => {
@@ -54,7 +96,10 @@ export async function pipelineReport(user: User, p: RangeParams) {
 }
 
 export async function winLossReport(user: User, p: RangeParams) {
-  const [stages, opps] = await Promise.all([prisma.stage.findMany(), loadOpportunities(user, p)]);
+  const [stages, opps] = await Promise.all([
+    prisma.stage.findMany(),
+    loadClosedOpportunities(user, p),
+  ]);
   const classificationOf = (stageId: string) =>
     stages.find((s) => s.id === stageId)?.classification ?? 'open';
   const closed = opps.filter((o) => classificationOf(o.stageId) !== 'open');

@@ -109,6 +109,8 @@ function opportunityRow(overrides: Partial<OpportunityRow> = {}): OpportunityRow
     ownerId: 'user-4',
     description: 'Annual renewal',
     lossReason: null,
+    closedAt: null,
+    closedBy: null,
     createdAt: now,
     createdBy: 'user-4',
     updatedAt: now,

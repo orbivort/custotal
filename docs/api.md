@@ -90,12 +90,16 @@ All routes require **User**; writes require **Editor**.
 
 All routes require **User**; writes require **Editor**.
 
-| Method | Path                    | Purpose                                                      |
-| ------ | ----------------------- | ------------------------------------------------------------ |
-| GET    | `/api/interactions`     | Timeline for a `contactId`, `accountId`, or `opportunityId`. |
-| POST   | `/api/interactions`     | Create.                                                      |
-| PATCH  | `/api/interactions/:id` | Update (author/manager/admin scoping applies).               |
-| DELETE | `/api/interactions/:id` | Soft delete.                                                 |
+| Method | Path                | Purpose                                                      |
+| ------ | ------------------- | ------------------------------------------------------------ |
+| GET    | `/api/interactions` | Timeline for a `contactId`, `accountId`, or `opportunityId`. |
+
+A log that only names a `contactId` inherits that contact's primary account, so the same entry
+appears on the contact, account and (when supplied) opportunity timelines. An explicit `accountId`
+always wins; a contact with no account link leaves `accountId` empty.
+| POST | `/api/interactions` | Create. |
+| PATCH | `/api/interactions/:id` | Update (author/manager/admin scoping applies). |
+| DELETE | `/api/interactions/:id` | Soft delete. |
 
 ## Opportunities (pipeline)
 
@@ -109,6 +113,12 @@ All routes require **User**; writes require **Editor**.
 | PATCH  | `/api/opportunities/:id`       | Update (expects `updatedAt`).                        |
 | DELETE | `/api/opportunities/:id`       | Soft delete.                                         |
 | POST   | `/api/opportunities/:id/stage` | Move stage; records history and updates probability. |
+
+Every opportunity carries `closedAt` (ISO-8601 instant) and `closedBy` (user uuid) once it
+enters a `won` or `lost` stage; both are omitted while the deal is open. They are written by the
+server inside the same transaction as the stage change — the client cannot set them through
+`POST`/`PATCH`. Moving between two closed stages keeps the original instant; reopening the deal
+clears both fields. `expectedCloseDate` remains the forecast and is not affected.
 
 ## Tasks
 
@@ -133,6 +143,12 @@ Require **User**; results are owner-scoped for representatives.
 | ------ | ----------------------- | -------------------------------------------------- |
 | GET    | `/api/reports/pipeline` | Pipeline-by-stage: counts, totals, weighted value. |
 | GET    | `/api/reports/winloss`  | Win/loss totals including loss reasons.            |
+
+Both accept optional `owner`, `from` and `to` (date-only `YYYY-MM-DD`, inclusive). They filter on
+different dates because they answer different questions: the pipeline report forecasts on
+`expectedCloseDate`, while the win/loss report periodises realised outcomes on `closedAt` — a deal
+closed in March but forecast for June is reported in March. Omitting `from`/`to` returns all closed
+deals, including rows that predate `closedAt` and therefore have no recorded close instant.
 
 ## Search
 

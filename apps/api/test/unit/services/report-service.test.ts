@@ -38,13 +38,14 @@ const readonlyUser: User = {
 };
 const rep: User = { id: 'user-4', name: 'Dave', email: 'dave@example.com', role: 'rep' };
 
-// Opportunity rows as returned by `loadOpportunities`' select clause.
+// Opportunity rows as returned by the report queries' select clause.
 interface OppRow {
   stageId: string;
   valueMinor: number;
   probability: number;
   ownerId: string;
   lossReason: string | null;
+  closedAt: Date | null;
 }
 
 function opp(overrides: Partial<OppRow> = {}): OppRow {
@@ -54,9 +55,20 @@ function opp(overrides: Partial<OppRow> = {}): OppRow {
     probability: 50,
     ownerId: 'user-1',
     lossReason: null,
+    closedAt: null,
     ...overrides,
   };
 }
+
+/** The shared select clause both report loaders request. */
+const SELECT = {
+  stageId: true,
+  valueMinor: true,
+  probability: true,
+  ownerId: true,
+  lossReason: true,
+  closedAt: true,
+};
 
 const stages = [
   {
@@ -152,13 +164,7 @@ describe('pipelineReport', () => {
 
     expect(db.opportunity.findMany).toHaveBeenCalledWith({
       where: { deletedAt: null, ownerId: rep.id },
-      select: {
-        stageId: true,
-        valueMinor: true,
-        probability: true,
-        ownerId: true,
-        lossReason: true,
-      },
+      select: SELECT,
     });
   });
 
@@ -169,13 +175,7 @@ describe('pipelineReport', () => {
 
       expect(db.opportunity.findMany).toHaveBeenCalledWith({
         where: { deletedAt: null },
-        select: {
-          stageId: true,
-          valueMinor: true,
-          probability: true,
-          ownerId: true,
-          lossReason: true,
-        },
+        select: SELECT,
       });
     }
   });
@@ -190,18 +190,17 @@ describe('pipelineReport', () => {
     );
   });
 
-  it('applies the to bound; NOTE: both bounds collapse — `to` overwrites `from` (likely source bug)', async () => {
-    // The source spreads two `expectedCloseDate` keys, so the `to` bound
-    // replaces the `from` bound instead of merging `gte`/`lte`. This test pins
-    // the CURRENT behaviour; if the source is fixed to a merged
-    // `{ gte, lte }` range, update this expectation.
+  it('merges both bounds into one inclusive range on the forecast date', async () => {
     await pipelineReport(admin, { from: '2026-01-01', to: '2026-03-31' });
 
     expect(db.opportunity.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           deletedAt: null,
-          expectedCloseDate: { lte: new Date('2026-03-31T00:00:00.000Z') },
+          expectedCloseDate: {
+            gte: new Date('2026-01-01T00:00:00.000Z'),
+            lte: new Date('2026-03-31T00:00:00.000Z'),
+          },
         },
       }),
     );
@@ -221,13 +220,11 @@ describe('pipelineReport', () => {
     expect(args.where.expectedCloseDate).toEqual({ lte: new Date('2026-03-31T00:00:00.000Z') });
   });
 
-  it('sends { gte: null } for an invalid date-only string (NOTE: likely source bug — should skip the filter)', async () => {
-    // `parseDateOnly('not-a-date')` returns null, but the source still emits
-    // `{ expectedCloseDate: { gte: null } }`. Pin the CURRENT behaviour.
+  it('skips the filter for an unparsable date-only string', async () => {
     await pipelineReport(admin, { from: 'not-a-date' });
 
     const args = db.opportunity.findMany.mock.calls[0][0] as { where: Record<string, unknown> };
-    expect(args.where.expectedCloseDate).toEqual({ gte: null });
+    expect(args.where).not.toHaveProperty('expectedCloseDate');
   });
 });
 
@@ -304,13 +301,7 @@ describe('winLossReport', () => {
 
     expect(db.opportunity.findMany).toHaveBeenCalledWith({
       where: { deletedAt: null, ownerId: rep.id },
-      select: {
-        stageId: true,
-        valueMinor: true,
-        probability: true,
-        ownerId: true,
-        lossReason: true,
-      },
+      select: SELECT,
     });
   });
 
@@ -324,23 +315,48 @@ describe('winLossReport', () => {
     );
   });
 
-  it('applies the to bound; NOTE: both bounds collapse — `to` overwrites `from` (likely source bug)', async () => {
+  it('periodises on the recorded close instant, not the forecast date (FR-RA-04)', async () => {
     await winLossReport(admin, { from: '2026-01-01', to: '2026-06-30' });
 
     expect(db.opportunity.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           deletedAt: null,
-          expectedCloseDate: { lte: new Date('2026-06-30T00:00:00.000Z') },
+          closedAt: {
+            gte: new Date('2026-01-01T00:00:00.000Z'),
+            // Half-open upper bound: the whole of 2026-06-30 is included.
+            lt: new Date('2026-07-01T00:00:00.000Z'),
+          },
         },
-        select: {
-          stageId: true,
-          valueMinor: true,
-          probability: true,
-          ownerId: true,
-          lossReason: true,
-        },
+        select: SELECT,
       }),
     );
+  });
+
+  it('omits the filter entirely for an all-time report, so legacy null closedAt rows still count', async () => {
+    db.opportunity.findMany.mockResolvedValue([
+      opp({ stageId: 'stage-won', valueMinor: 100, closedAt: null }),
+    ]);
+
+    const result = await winLossReport(admin, {});
+
+    const args = db.opportunity.findMany.mock.calls[0][0] as { where: Record<string, unknown> };
+    expect(args.where).not.toHaveProperty('closedAt');
+    expect(result.wonCount).toBe(1);
+  });
+
+  it('does not let an open deal leak into the period totals', async () => {
+    db.opportunity.findMany.mockResolvedValue([
+      opp({
+        stageId: 'stage-won',
+        valueMinor: 400,
+        closedAt: new Date('2026-03-31T23:59:00.000Z'),
+      }),
+      opp({ stageId: 'stage-proposal', valueMinor: 999, closedAt: null }),
+    ]);
+
+    const result = await winLossReport(admin, { from: '2026-03-01', to: '2026-03-31' });
+
+    expect(result).toMatchObject({ wonCount: 1, lostCount: 0, wonValue: 400, winRate: 100 });
   });
 });

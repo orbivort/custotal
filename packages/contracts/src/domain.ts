@@ -112,6 +112,10 @@ export interface Opportunity {
   ownerId: string;
   description?: string;
   lossReason?: string;
+  /** Instant the deal entered a won/lost stage; absent while the deal is open. */
+  closedAt?: string;
+  /** User who moved the deal into its closed stage. */
+  closedBy?: string;
   createdAt: string;
   createdBy: string;
   updatedAt: string;

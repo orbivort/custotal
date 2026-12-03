@@ -46,6 +46,16 @@ export function formatPercent(n: number): string {
   return `${n}%`;
 }
 
+/**
+ * `YYYY-MM` of an ISO instant in the viewer's local time. Used to bucket
+ * close timestamps into calendar months without slicing the UTC string, so the
+ * bucket matches the dates the user sees elsewhere.
+ */
+export function monthKeyOf(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
 export function todayISO(): string {
   const now = new Date();
   const y = now.getFullYear();

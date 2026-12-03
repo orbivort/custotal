@@ -47,6 +47,16 @@ export const interactionHandlers = [
     }
 
     const db = getDB();
+    const contact = db.contacts.find((c) => c.id === body.contactId && !c.deletedAt);
+    if (!contact) {
+      return err(400, 'validation', 'The contact does not exist.', [
+        { field: 'contactId', message: 'A contact is required.' },
+      ]);
+    }
+    // Mirrors the API: a contact-only log inherits the contact's primary
+    // account so the account timeline shows it too (FR-IT-03).
+    const primaryLink =
+      contact.accountLinks.find((link) => link.primary) ?? contact.accountLinks[0];
     const now = nowISO();
     const interaction: Interaction = {
       id: genId('i'),
@@ -56,7 +66,7 @@ export const interactionHandlers = [
       direction: body.type === 'note' ? undefined : (body.direction ?? 'outbound'),
       summary: body.summary.trim(),
       contactId: body.contactId,
-      accountId: body.accountId || undefined,
+      accountId: body.accountId || primaryLink?.accountId,
       opportunityId: body.opportunityId || undefined,
       taskId: body.taskId || undefined,
       responsibleUserId: body.responsibleUserId ?? user.id,

@@ -72,6 +72,23 @@ function lastMonth(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-15`;
 }
 
+/** An ISO instant inside the current month (local noon on day 15). */
+function thisMonthInstant(): string {
+  const d = new Date();
+  d.setDate(15);
+  d.setHours(12, 0, 0, 0);
+  return d.toISOString();
+}
+
+/** An ISO instant guaranteed to sit outside the current month. */
+function lastMonthInstant(): string {
+  const d = new Date();
+  d.setDate(1);
+  d.setHours(12, 0, 0, 0);
+  d.setMonth(d.getMonth() - 1);
+  return d.toISOString();
+}
+
 function makeOpp(overrides: Partial<Opportunity> = {}): Opportunity {
   return {
     id: 'o1',
@@ -342,14 +359,16 @@ describe('DashboardPage', () => {
           name: 'Won now',
           stageId: 's3',
           valueMinor: 550000,
-          expectedCloseDate: thisMonth(12),
+          expectedCloseDate: lastMonth(),
+          closedAt: thisMonthInstant(),
         }),
         makeOpp({
           id: 'o4',
           name: 'Won earlier',
           stageId: 's3',
           valueMinor: 400000,
-          expectedCloseDate: lastMonth(),
+          expectedCloseDate: thisMonth(12),
+          closedAt: lastMonthInstant(),
         }),
         makeOpp({
           id: 'o5',
@@ -374,7 +393,8 @@ describe('DashboardPage', () => {
     expect(await screen.findByText('Open now')).toBeInTheDocument();
     // Open = o1 + o2 (won/lost/unknown stages are excluded).
     expect(kpi('Open pipeline')).toEqual({ value: formatCurrency(300000), sub: '2 open deals' });
-    // Only o1 closes this month; only o3 was won this month.
+    // Only o1 is forecast to close this month; only o3 actually closed this
+    // month (o4 was forecast now but closed last month).
     expect(kpi('Closing this month')).toEqual({
       value: '1',
       sub: 'deals expected to close',
@@ -387,6 +407,49 @@ describe('DashboardPage', () => {
     // The unknown-stage deal is not listed nor counted.
     expect(section(/Open pipeline/).querySelectorAll('li')).toHaveLength(2);
     expect(screen.queryByText('Unknown stage')).not.toBeInTheDocument();
+  });
+
+  it('buckets won revenue by the close instant, not the forecast date (FR-RA-04)', async () => {
+    h.listOpportunities.mockResolvedValue(
+      listResult([
+        // Forecast for the current month, but actually closed last month.
+        makeOpp({
+          id: 'o1',
+          name: 'Closed last month',
+          stageId: 's3',
+          valueMinor: 100000,
+          expectedCloseDate: thisMonth(15),
+          closedAt: lastMonthInstant(),
+        }),
+        // Forecast for a later month, but actually closed this month.
+        makeOpp({
+          id: 'o2',
+          name: 'Closed this month',
+          stageId: 's3',
+          valueMinor: 250000,
+          expectedCloseDate: '2099-06-15',
+          closedAt: thisMonthInstant(),
+        }),
+        // A closed deal with no recorded close instant cannot be periodised.
+        makeOpp({
+          id: 'o3',
+          name: 'Legacy won deal',
+          stageId: 's3',
+          valueMinor: 900000,
+          expectedCloseDate: thisMonth(9),
+        }),
+      ]),
+    );
+
+    renderPage();
+
+    // Every fixture deal is closed, so the empty open-pipeline list marks the
+    // moment the opportunities query has resolved.
+    await screen.findByText('No open deals in your pipeline.');
+    expect(kpi('Won this month')).toEqual({
+      value: formatCurrency(250000),
+      sub: 'closed revenue',
+    });
   });
 
   it('defaults the due-today KPI to zero when the summary is unavailable', async () => {

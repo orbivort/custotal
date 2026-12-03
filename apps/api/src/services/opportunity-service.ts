@@ -67,6 +67,30 @@ async function defaultOpenStageId(): Promise<string | null> {
   return stage?.id ?? null;
 }
 
+interface CloseState {
+  closedAt: Date | null;
+  closedBy: string | null;
+}
+
+/**
+ * Close state produced by a stage transition (FR-RA-02/04). Entering a won/lost
+ * stage records the instant and actor; moving between two closed stages keeps
+ * the original close (a won↔lost correction does not rewrite history); returning
+ * to an open stage clears both.
+ */
+function closeStateFor(
+  classification: string,
+  existing: CloseState | null,
+  actorId: string,
+  now: Date,
+): CloseState {
+  if (classification === 'open') return { closedAt: null, closedBy: null };
+  return {
+    closedAt: existing?.closedAt ?? now,
+    closedBy: existing?.closedBy ?? actorId,
+  };
+}
+
 function roundProbability(value: unknown): number {
   const n = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(n)) return NaN;
@@ -126,6 +150,7 @@ export async function createOpportunity(
     (typeof body.probability === 'number' && Math.round(body.probability) !== stage.winProbability);
 
   const now = new Date();
+  const close = closeStateFor(stage.classification, null, user.id, now);
   const row = await prisma.$transaction(async (tx) => {
     const opp = await tx.opportunity.create({
       data: {
@@ -141,6 +166,8 @@ export async function createOpportunity(
         ownerId: optionalString(body.ownerId) ?? user.id,
         description: optionalString(body.description) ?? null,
         lossReason: optionalString(body.lossReason) ?? null,
+        closedAt: close.closedAt,
+        closedBy: close.closedBy,
         createdBy: user.id,
         updatedBy: user.id,
         createdAt: now,
@@ -245,6 +272,7 @@ export async function moveOpportunityStage(
     stage.classification === 'lost'
       ? (optionalString(body.lossReason) ?? existing.lossReason ?? '')
       : null;
+  const close = closeStateFor(stage.classification, existing, user.id, now);
 
   const row = await prisma.$transaction(async (tx) => {
     const opp = await tx.opportunity.update({
@@ -254,6 +282,8 @@ export async function moveOpportunityStage(
         probability,
         probabilityManual,
         lossReason,
+        closedAt: close.closedAt,
+        closedBy: close.closedBy,
         updatedAt: now,
         updatedBy: user.id,
       },

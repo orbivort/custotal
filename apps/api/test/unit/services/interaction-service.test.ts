@@ -97,7 +97,7 @@ beforeEach(() => {
     async (args: { where: { id: string }; data: Record<string, unknown> }) =>
       interactionRow({ id: args.where.id, ...(args.data as Partial<InteractionRow>) }),
   );
-  db.contact.findFirst.mockResolvedValue({ id: 'con-1' });
+  db.contact.findFirst.mockResolvedValue({ id: 'con-1', accountLinks: [] });
   db.account.findFirst.mockResolvedValue(null);
   db.opportunity.findFirst.mockResolvedValue(null);
   db.task.findFirst.mockResolvedValue(null);
@@ -255,7 +255,13 @@ describe('createInteraction', () => {
     });
     expect(db.contact.findFirst).toHaveBeenCalledWith({
       where: { id: 'con-1', deletedAt: null },
-      select: { id: true },
+      select: {
+        id: true,
+        accountLinks: {
+          select: { accountId: true, primary: true },
+          orderBy: [{ primary: 'desc' }, { accountId: 'asc' }],
+        },
+      },
     });
   });
 
@@ -283,6 +289,63 @@ describe('createInteraction', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("inherits the contact's primary account so the account timeline shows the log (FR-IT-03)", async () => {
+    db.contact.findFirst.mockResolvedValue({
+      id: 'con-1',
+      accountLinks: [
+        { accountId: 'acc-2', primary: false },
+        { accountId: 'acc-1', primary: true },
+      ],
+    });
+    db.account.findFirst.mockResolvedValue({ id: 'acc-1' });
+    db.opportunity.findFirst.mockResolvedValue({ id: 'opp-1' });
+
+    await createInteraction({ ...base, opportunityId: 'opp-1' }, admin);
+
+    expect(db.interaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ accountId: 'acc-1', opportunityId: 'opp-1' }),
+      }),
+    );
+  });
+
+  it('falls back to the first account link when no link is flagged primary', async () => {
+    db.contact.findFirst.mockResolvedValue({
+      id: 'con-1',
+      accountLinks: [{ accountId: 'acc-9', primary: false }],
+    });
+    db.account.findFirst.mockResolvedValue({ id: 'acc-9' });
+
+    await createInteraction(base, admin);
+
+    expect(db.interaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ accountId: 'acc-9' }) }),
+    );
+  });
+
+  it('prefers an explicit accountId over the contact link', async () => {
+    db.contact.findFirst.mockResolvedValue({
+      id: 'con-1',
+      accountLinks: [{ accountId: 'acc-1', primary: true }],
+    });
+    db.account.findFirst.mockResolvedValue({ id: 'acc-3' });
+
+    await createInteraction({ ...base, accountId: 'acc-3' }, admin);
+
+    expect(db.interaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ accountId: 'acc-3' }) }),
+    );
+  });
+
+  it('leaves accountId null when the contact has no account links', async () => {
+    await createInteraction(base, admin);
+
+    expect(db.interaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ accountId: null }) }),
+    );
+    expect(db.account.findFirst).not.toHaveBeenCalled();
   });
 
   it('keeps a valid type and defaults an invalid type to note', async () => {

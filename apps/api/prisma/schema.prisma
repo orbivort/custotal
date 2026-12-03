@@ -215,6 +215,10 @@ model Opportunity {
   ownerId           String           @db.Uuid
   description       String?
   lossReason        String?
+  // Actual close moment (FR-RA-02/04): set when the deal enters a won/lost
+  // stage, cleared when it is reopened. expectedCloseDate stays the forecast.
+  closedAt          DateTime?
+  closedBy          String?          @db.Uuid
   createdAt         DateTime         @default(now())
   createdBy         String           @db.Uuid
   updatedAt         DateTime         @updatedAt
@@ -231,6 +235,7 @@ model Opportunity {
   @@index([accountId])
   @@index([ownerId])
   @@index([expectedCloseDate])
+  @@index([closedAt])
   @@index([deletedAt])
   @@index([updatedAt])
   // Trigram GIN indexes for the global search over deal name / description (FR-CC-03).

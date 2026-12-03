@@ -136,6 +136,7 @@ export default function OpportunityDetailPage() {
 
           <QuickLogForm
             contactId={data.contactId ?? undefined}
+            accountId={data.accountId}
             opportunityId={data.id}
             contacts={accountContacts.length > 0 ? accountContacts : undefined}
             onSaved={() => setInteractionKey((k) => k + 1)}
@@ -208,6 +209,17 @@ export default function OpportunityDetailPage() {
                 <dt className="text-ink-faint">Expected close</dt>
                 <dd className="text-ink">{formatDate(data.expectedCloseDate)}</dd>
               </div>
+              {data.closedAt ? (
+                <div className="flex justify-between">
+                  <dt className="text-ink-faint">Closed</dt>
+                  <dd className="text-ink">
+                    {formatDateTime(data.closedAt)}
+                    {data.closedBy ? (
+                      <span className="text-ink-faint"> · {userName(data.closedBy)}</span>
+                    ) : null}
+                  </dd>
+                </div>
+              ) : null}
               <div className="flex justify-between">
                 <dt className="text-ink-faint">Probability</dt>
                 <dd className="text-ink">

@@ -90,6 +90,8 @@ interface ScalarOpportunity {
   ownerId: string;
   description: string | null;
   lossReason: string | null;
+  closedAt: Date | null;
+  closedBy: string | null;
   createdAt: Date;
   createdBy: string;
   updatedAt: Date;
@@ -234,6 +236,8 @@ export function toOpportunity(o: ScalarOpportunity): Opportunity {
     ownerId: o.ownerId,
     description: o.description ?? undefined,
     lossReason: o.lossReason ?? undefined,
+    closedAt: iso(o.closedAt),
+    closedBy: o.closedBy ?? undefined,
     createdAt: iso(o.createdAt)!,
     createdBy: o.createdBy,
     updatedAt: iso(o.updatedAt)!,
