@@ -25,16 +25,18 @@
 #                    specifiers through pnpm-workspace.yaml, and Dependabot only
 #                    performs that workspace-aware step when the update starts
 #                    at the root. A per-directory npm entry (e.g.
-#                    /packages/frontend) resolves the subpackage in isolation,
+#                    /apps/web) resolves the subpackage in isolation,
 #                    fails before it can write the lockfile, and still opens a
 #                    manifest-only PR — which CI rejects under
 #                    `pnpm install --frozen-lockfile` with
 #                    ERR_PNPM_OUTDATED_LOCKFILE. Do not reintroduce
 #                    /packages/* npm entries.
-#   docker         — backend/frontend Dockerfiles. Only literal image tags are
-#                    machine-trackable; the Node base image is driven by the
-#                    NODE_VERSION build ARG and is bumped by hand.
-#   docker-compose — the root compose stack.
+#   docker         — the per-app Dockerfiles under apps/api and apps/web. Only
+#                    literal image tags are machine-trackable; the Node base
+#                    image is driven by the NODE_VERSION build ARG (shared with
+#                    .nvmrc — `pnpm check:toolchain` guards the drift) and is
+#                    bumped by hand.
+#   docker-compose — the stack under docker/ (compose.yaml and its overrides).
 #   github-actions — CI action versions.
 #
 # `engines` and `packageManager` are pinned manually and are not managed by
@@ -75,7 +77,7 @@ updates:
           - version-update:semver-major
 
   - package-ecosystem: docker
-    directory: '/packages/backend'
+    directory: '/apps/api'
     schedule:
       interval: weekly
       day: monday
@@ -86,7 +88,7 @@ updates:
       prefix: chore
       include: scope
     groups:
-      backend-base-image:
+      api-base-image:
         patterns:
           - '*'
         update-types:
@@ -94,7 +96,7 @@ updates:
           - patch
 
   - package-ecosystem: docker
-    directory: '/packages/frontend'
+    directory: '/apps/web'
     schedule:
       interval: weekly
       day: monday
@@ -105,7 +107,7 @@ updates:
       prefix: chore
       include: scope
     groups:
-      frontend-base-image:
+      web-base-image:
         patterns:
           - '*'
         update-types:
@@ -113,7 +115,7 @@ updates:
           - patch
 
   - package-ecosystem: docker-compose
-    directory: '/'
+    directory: '/docker'
     schedule:
       interval: weekly
       day: monday

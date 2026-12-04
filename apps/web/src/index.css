@@ -1,0 +1,1241 @@
+@import 'tailwindcss';
+
+/* ---------------------------------------------------------------------------
+   Capability variant
+
+   `touch` is the correct gate for anything that must differ on a finger rather
+   than at a width: control type size, hover-only affordances and target
+   padding. It is declared as a variant on purpose, because it has to land in
+   @layer utilities.
+
+   The size floor used to be a plain `@media (pointer: coarse)` rule inside
+   @layer base, and it never applied: every control carries a `text-*` utility,
+   and a utility always outranks a base-layer declaration regardless of the
+   media query. That is the cascade defect this variant replaces — see the
+   control recipe in components/ui/Field.tsx, which now reads `touch:text-16`.
+   ------------------------------------------------------------------------- */
+@custom-variant touch (@media (pointer: coarse));
+
+/* ---------------------------------------------------------------------------
+   Custotal design system — "Institutional Ledger"
+
+   A self-hosted record-keeping tool for a small sales team, not a SaaS
+   product. The visual language therefore borrows from ledgers, filings and
+   official stationery rather than from marketing dashboards:
+
+   - Canvas is a *warm* archival paper, not the cool blueprint gray that B2B
+     tooling reaches for by default. It reads as documents and archives, and
+     it is easier on the eye across a long working day.
+   - Plates (cards, panels, menus, dialogs) are pure white, separated from the
+     canvas by one warm hairline and a low, warm-tinted shadow. No glass, no
+     glow, no gradient — and chrome (the topbar, the rail) is opaque for the
+     same reason: legibility is not allowed to depend on what is scrolled
+     underneath it.
+   - Ink is a cool near-black. Warm paper against cool ink is what makes thin
+     rules and small type feel printed rather than rendered.
+   - Exactly one accent: a deep, desaturated midnight navy. It is deliberately
+     darker and grayer than the bright "tech blue" of SaaS products, and it is
+     never used as a gradient.
+   - A single brass secondary carries attention and warning states, the way a
+     seal or a stamp carries emphasis on a document.
+
+   Configuration is CSS-first (Tailwind v4):
+   - Every token lives in @theme — the single source of truth.
+   - The palette is closed by `--color-*: initial`: Tailwind's default colours
+     (including `white` and `black`) are dropped, so a stray `bg-red-500` or
+     `bg-white` cannot compile. Colours come from the tokens below, by name.
+     The radius and elevation ramps are closed the same way, so `rounded-3xl`
+     or Tailwind's stock black shadows cannot leak in either.
+   - Reusable patterns are declared with @utility, so they compose with
+     variants (hover:plate, md:plate, has-[:focus-visible]:field-ring) and work
+     inside @apply. Tailwind only emits the ones that are used, so unused
+     recipes cost nothing. Note that custom utilities sort *before* core
+     utilities, so `plate shadow-2xl` and `plate hover:border-line-strong` both
+     override the recipe, as intended.
+   - Animations are --animate-* tokens with their keyframes scoped inside
+     @theme, so they tree-shake and support variants
+     (e.g. data-[state=open]:animate-scale-in).
+
+   TOKEN NAMES
+   `paper`, `cream` and `forest` predate this revision. They are kept as the
+   public, source-compatible API because 45+ components (and their class
+   assertions) depend on them. Read them as:
+     paper  -> the application canvas
+     cream  -> a white plate (card, panel, dialog) — NOT a cream colour. It is
+               now an alias of `surface-plate`; new work should use that name.
+     forest -> the primary accent, a deep navy — NOT a green
+   New work should prefer the semantic tokens defined alongside them
+   (surface-*, line-*, fill-*, ring, scrim), which say what they are for.
+
+   TYPE
+   There is one ramp with two spellings. The numeric steps (`text-13`,
+   `text-26`) say exactly what they render and are what data-dense UI uses;
+   Tailwind's familiar names (`text-sm`, `text-2xl`) are aliased onto the same
+   steps in @theme, so a heading written either way lands on the same size and
+   the same line box. There is no second, competing scale.
+
+   FOCUS
+   Two indicators, one pair of tokens, split by element type: everything that
+   is not a form field gets an outline (it survives rounded, overflowing and
+   clipped ancestors); a form field gets a box-shadow halo that follows its own
+   radius. Both are documented in section 13 and mirrored by the base
+   `:focus-visible` rule.
+
+   ENVIRONMENT
+   The system answers three environments it does not control — print, forced
+   colours and a raised contrast preference — at the end of this file, outside
+   @layer, because those overrides must outrank the utilities they correct.
+   --------------------------------------------------------------------------- */
+
+@theme {
+  /* =======================================================================
+     0. PALETTE GATE
+     Drop Tailwind's default colour palette before declaring ours. Without
+     this, `bg-white`, `text-slate-500` and 200 other names still compile and
+     quietly bypass the tokens — the palette stops being a system.
+     ===================================================================== */
+  --color-*: initial;
+
+  /* =======================================================================
+     1. SURFACES
+     Warm archival paper; pure-white plates for anything that carries content;
+     two quiet steps for recessed or banded regions.
+     ===================================================================== */
+  --color-surface-plate: #fff; /* plate: cards, panels, menus, dialogs */
+  --color-paper: #f4f3ef; /* app canvas */
+  --color-surface-tint: #f9f8f5; /* banded rows, quiet section fills */
+  --color-surface-sunken: #ebe9e2; /* wells: inline code, insets, empty slots */
+
+  /* Legacy alias. Prefer `surface-plate` in new work; `cream` is kept because
+     it is the name 45+ components already use. */
+  --color-cream: var(--color-surface-plate);
+
+  /* =======================================================================
+     2. RULES
+     `border` is applied to *everything* by the base layer below, so a bare
+     `border` or `divide-y` is always the correct hairline weight.
+     `line-strong` is for edges that must read as a boundary (wells, inputs
+     that need more definition).
+     ===================================================================== */
+  --color-border: #e1dfd7;
+  --color-line-strong: #cfcbc0;
+
+  /* =======================================================================
+     3. FILLS — neutral interactive states
+     One hover fill and one pressed/selected fill for every neutral control:
+     buttons, menu items, nav rows and dense data rows. This replaces the
+     ad-hoc `ink/5` and `ink/[0.02]` mixes that used to be inlined per
+     component, so hover weight can be tuned once, for the whole app.
+     ===================================================================== */
+  --color-fill: #efede7;
+  --color-fill-strong: #e4e1d9;
+
+  /* =======================================================================
+     4. INK — the text ramp
+     Three steps, each validated against *every* ground it can land on (paper,
+     surface-tint, cream, surface-sunken, fill, fill-strong), not just the
+     canvas: ink 15.9:1, ink-muted 7.1:1, ink-faint 5.4:1 on paper and never
+     below 4.6:1 anywhere — so the faint step clears WCAG AA for the small
+     metadata type it is used on, including inside a well or on a pressed row.
+     ===================================================================== */
+  --color-ink: #17191d;
+  --color-ink-muted: #4b525c;
+  --color-ink-faint: #5d6470;
+
+  /* =======================================================================
+     5. PRIMARY — midnight navy
+     One accent, four values: the base, a lighter step for dark surfaces, a
+     darker step for hover/pressed, and the focus ring. Nothing else in the
+     palette is allowed to compete with it.
+     ===================================================================== */
+  --color-forest: #1f3f66;
+  --color-forest-light: #2c5586;
+  --color-forest-dark: #16304f;
+  --color-ring: #1f3f66;
+
+  /* =======================================================================
+     6. STATUS
+     Muted and comparable in weight to the ink ramp — a status chip states a
+     fact, it does not shout. Brass doubles as the system's warm secondary.
+     ===================================================================== */
+  --color-success: #186b44;
+  --color-danger: #a52a21;
+  --color-warn: #7d6234;
+  --color-info: #215f74;
+
+  /* The brass `warn` step is tuned for warm paper: it measures 5.1:1 there,
+     but only 1.9:1 on the navy plate, where it reads as a smudge rather than
+     a seal. `brass-light` is the same hue lifted for dark grounds. It is the
+     brand mark's seal colour on a navy plate or any future dark surface, and
+     it is never used for text — on paper it falls to 2.2:1. */
+  --color-brass-light: #c8a05a;
+
+  /* =======================================================================
+     7. OVERLAY & CHROME
+     Kept out of component code so the scrim and the scrollbar can be retuned
+     in one place.
+     ===================================================================== */
+  --color-scrim: rgb(23 25 29 / 42%);
+  --color-scrollbar: #c9c5bb;
+
+  /* The 2px defocus under a dialog scrim. Tokenised rather than written as
+     `backdrop-blur-[2px]`, so the blur is tunable with the scrim it belongs to
+     instead of hiding in one component's class list. */
+  --blur-scrim: 2px;
+
+  /* =======================================================================
+     8. TYPE
+     IBM Plex Sans and IBM Plex Mono — a technical-humanist superfamily drawn
+     for exactly this kind of interface. Self-hosted via @fontsource (see
+     src/main.tsx); no external font host is contacted.
+     ===================================================================== */
+  --font-display: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  /* Type scale — data-dense numeric sizes. Names match their px size, so
+    intent is obvious (text-13 renders at 13px). This replaces the arbitrary
+    text-[Npx] values that used to be scattered across components.
+
+    Every step ships its line-height as the paired `--text-*--line-height`
+    variable that Tailwind v4 expects, for two reasons:
+    - the dense steps (9–13) snap to whole pixels on a 2px rhythm instead of
+      inheriting `line-height: 1.5` and landing on half pixels;
+    - mixing a paired step (`text-sm`, which v4 gives a 1.25rem line box) with
+      an unpaired one would otherwise shift the baseline between neighbours.
+    `leading-*` still wins where a component overrides it (leading-none on a
+    display figure), because line-height utilities sort after `text-*`.
+
+    13/14 and 15/16 are not duplicates: the dense steps are labels, badges and
+    table data, the open ones are prose and controls. Both are needed, and
+    both were formerly reachable only through Tailwind's stock names. */
+  --text-9: 0.5625rem;
+  --text-9--line-height: 0.875rem;
+  --text-10: 0.625rem;
+  --text-10--line-height: 0.9375rem;
+  --text-11: 0.6875rem;
+  --text-11--line-height: 1rem;
+  --text-12: 0.75rem;
+  --text-12--line-height: 1.125rem;
+  --text-13: 0.8125rem;
+  --text-13--line-height: 1.25rem;
+  --text-14: 0.875rem;
+  --text-14--line-height: 1.25rem;
+  --text-15: 0.9375rem;
+  --text-15--line-height: 1.375rem;
+  --text-16: 1rem;
+  --text-16--line-height: 1.5rem;
+  --text-17: 1.0625rem;
+  --text-17--line-height: 1.5rem;
+  --text-19: 1.1875rem;
+  --text-19--line-height: 1.5rem;
+  --text-22: 1.375rem;
+  --text-22--line-height: 1.75rem;
+  --text-26: 1.625rem;
+  --text-26--line-height: 2rem;
+  --text-30: 1.875rem;
+  --text-30--line-height: 2.25rem;
+
+  /* The stock names, aliased onto the ramp above rather than left to drift
+    alongside it. Each alias points at the numeric step with the same line box,
+    so `text-sm` and `text-14` are the *same* declaration, and a heading written
+    `text-2xl` and one written `text-26` cannot disagree. Note: the alias list
+    is mirrored in src/lib/cn.ts, which has to know which names are font sizes
+    rather than colours — extend both together. */
+  --text-xs: var(--text-12);
+  --text-xs--line-height: var(--text-12--line-height);
+  --text-sm: var(--text-14);
+  --text-sm--line-height: var(--text-14--line-height);
+  --text-base: var(--text-16);
+  --text-base--line-height: var(--text-16--line-height);
+  --text-lg: var(--text-19);
+  --text-lg--line-height: var(--text-19--line-height);
+  --text-xl: var(--text-22);
+  --text-xl--line-height: var(--text-22--line-height);
+  --text-2xl: var(--text-26);
+  --text-2xl--line-height: var(--text-26--line-height);
+  --text-3xl: var(--text-30);
+  --text-3xl--line-height: var(--text-30--line-height);
+
+  /* Letter spacing — uppercase micro-labels */
+  --tracking-label: 0.08em; /* table heads, dense meta */
+  --tracking-eyebrow: 0.16em; /* section eyebrows */
+
+  /* Display tracking. Headings are set tight enough to read as one object at
+     26px, and the steps below scale the tightening with the size. */
+  --tracking-display: -0.016em;
+  --tracking-display-lg: -0.02em;
+
+  /* =======================================================================
+     9. DENSITY
+     The four rhythms that carry every data-dense surface. Named so the
+     rhythm is reviewable and tunable in one place instead of being
+     re-derived from px values in each screen.
+     ===================================================================== */
+  --spacing-cell-x: 1.25rem; /* 20px — table/list cell padding, inline */
+  --spacing-cell-y: 0.75rem; /* 12px — table/list cell padding, block */
+  --spacing-panel: 1.25rem; /* 20px — panel and dialog interior */
+  --spacing-gutter: 2rem; /* 32px — page gutter */
+
+  /* =======================================================================
+     9b. PAGE MEASURES
+     Two widths, because the app answers two different reading problems.
+
+     `page` is the shell's content cap. It is deliberately wider than the old
+     72rem: at 1920 and above that cap left the rail, the page and a 500px
+     paper margin either side, so a five-column table or a six-stage board
+     stayed boxed in the middle of an empty canvas. 100rem lets a wide screen
+     use its width, and still stops the column before a single line of body
+     copy becomes hard to track (about 150 characters).
+
+     `doc` is the reading measure for a one-column surface — a record form. It
+     is not a narrower version of `page`: a form that stretched to 1600px would
+     put a 1500px-wide input under a 20px label, so the document column is
+     centred inside the page instead of filling it.
+
+     `doc-wide` is the same document on a very wide screen. A 768px strip on a
+     1920px display leaves about 30% of the page column unused on each side and
+     reads as a phone layout that was never re-composed; one step up at `2xl`
+     keeps the form's two-up field grid at ~410px per input — still inside the
+     comfortable 320–480px control range — while letting the document hold its
+     proportion against the 1600px page cap. Nothing between 768 and 896 is
+     gained, so the step is applied at the breakpoint that actually has the
+     room, not stretched continuously.
+
+     Declared in the `--container-*` namespace, so Tailwind emits them as
+     `max-w-page`, `max-w-doc` and `max-w-doc-wide` alongside the stock scale. */
+  --container-page: 100rem; /* 1600px — widest the app column grows */
+  --container-doc: 48rem; /* 768px — the measure of a single-column form */
+  --container-doc-wide: 56rem; /* 896px — the same document at 2xl and up */
+
+  /* =======================================================================
+     10. RADIUS
+     Declared explicitly and kept slightly tight: square-ish corners read as
+     official, pill-ish ones read as consumer. The ramp is closed (see the
+     gate at the top) so `rounded-3xl` cannot reappear; `rounded-full` is a
+     keyword in Tailwind rather than a token, and stays available for avatars
+     and chips, where a circle is the point.
+     ===================================================================== */
+  --radius-*: initial;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.625rem;
+  --radius-2xl: 0.75rem;
+
+  /* =======================================================================
+     11. ELEVATION
+     Low-spread and warm-tinted, so plates sit on the paper instead of
+     floating above it. Opacity stays under 10% except for the two largest
+     steps, which are only used for dialogs and menus. Closed, like the
+     palette: Tailwind's stock shadows are neutral-black and much heavier, and
+     one `shadow-lg` written from memory would visibly break the surface.
+     ===================================================================== */
+  --shadow-*: initial;
+  --shadow-xs: 0 1px 1px 0 rgb(28 26 22 / 4%);
+  --shadow-sm: 0 1px 2px 0 rgb(28 26 22 / 6%);
+  --shadow-md: 0 1px 3px 0 rgb(28 26 22 / 7%), 0 1px 2px -1px rgb(28 26 22 / 5%);
+  --shadow-lg: 0 4px 8px -2px rgb(28 26 22 / 8%), 0 2px 4px -1px rgb(28 26 22 / 4%);
+  --shadow-xl: 0 12px 20px -6px rgb(28 26 22 / 10%), 0 4px 8px -2px rgb(28 26 22 / 5%);
+  --shadow-2xl: 0 20px 40px -12px rgb(28 26 22 / 18%), 0 8px 16px -4px rgb(28 26 22 / 8%);
+
+  /* =======================================================================
+     12. MOTION
+     Quick and functional, and deliberately shared: every transition in the
+     app runs on this curve, so interactions feel like a page turning rather
+     than a bounce.
+     ===================================================================== */
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+
+  --animate-fade-up: fade-up 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-fade-in: fade-in 0.2s ease-out both;
+  --animate-scale-in: scale-in 0.15s cubic-bezier(0.16, 1, 0.3, 1) both;
+
+  /* End at transform: none — fill-mode: both would otherwise leave a
+     persistent transform on page containers, which creates a stacking
+     context and a containing block for position: fixed descendants
+     (dialogs, popovers), letting the fixed Topbar/Sidebar paint over them. */
+  @keyframes fade-up {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes scale-in {
+    from {
+      opacity: 0;
+      transform: scale(0.985);
+    }
+
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  /* =======================================================================
+     13. FOCUS
+     One focus treatment, two spellings, because an outline and a ring solve
+     different problems:
+
+     - `outline` is used for everything that is not a form field (buttons,
+       links, menu rows). It is drawn outside the box, so it survives a
+       rounded or overflowing ancestor, and it is not affected by `overflow:
+       hidden` on a card.
+     - `box-shadow` is used for form fields. An outline on a 2px-radius input
+       reads as a rectangle poking out of the corners; a halo follows the
+       input's radius and sits *inside* the plate it belongs to, so a field in
+       a dialog header is never clipped.
+
+     Both read these tokens, so the weight is retuned once for the whole app,
+     and both are mirrored by the base `:focus-visible` rule below — a
+     component never restates the colour or the offset. */
+  --focus-ring-color: var(--color-ring);
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --focus-ring-halo-width: 3px;
+  --focus-ring-halo: color-mix(in srgb, var(--focus-ring-color) 22%, transparent);
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+
+    /* Honour the platform's text scaling rather than the browser's guess: iOS
+       otherwise inflates body copy when the device is rotated. Both spellings
+       are declared on purpose — WebKit shipped the prefixed one for years and
+       still honours it in landscape clamping. */
+    /* stylelint-disable-next-line property-no-vendor-prefix -- see above. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  /* Smooth anchor jumps (skip link, in-page navigation) — off by default for
+     anyone who asked for less motion, which the reduced-motion block below
+     would otherwise have to undo. */
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  /* Figures must line up in every column of every table, and the browser must
+     never fake a weight or a slant we did not load. */
+  body {
+    margin: 0;
+
+    /* A phone with a home indicator needs the scroll to end above it. The inset
+       resolves to 0 without `viewport-fit=cover` (index.html) and to 0 on every
+       desktop, so this costs nothing where it is not needed. */
+    padding-bottom: env(safe-area-inset-bottom);
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-14);
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    font-synthesis: none;
+  }
+
+  /* Default every border and divider to the hairline. Tailwind v4 defaults
+     border-color to currentColor, which makes `divide-y` lists and bare
+     `border` elements render in the text colour. Utilities such as
+     `border-ink/15` still override this where a stronger rule is intended.
+
+     The selector list mirrors v4's preflight exactly (`*`, `::before`,
+     `::after`, `::backdrop`, `::file-selector-button`): `file:` variants are
+     used on the form controls, and a native dialog/popover paints through
+     `::backdrop`, so both need the hairline too. */
+  *,
+  ::before,
+  ::after,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-border);
+  }
+
+  /* --- Typography ------------------------------------------------------- */
+
+  /* Heading scale — sans throughout; weight and tracking carry the hierarchy
+     rather than size alone. Headings are read as words, not as columns of
+     figures, so they opt out of the tabular numerals set on body. Sizes are
+     the shared ramp, so a heading and a component that sets its own type size
+     can never disagree about what "large" means. */
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    color: var(--color-ink);
+    font-variant-numeric: proportional-nums;
+    text-wrap: balance;
+
+    /* A record name is user data, not prose: one long token (a domain-style
+       account name, a hyphenated surname) must wrap inside its column instead
+       of setting a min-content width that scrolls the whole page sideways on a
+       phone. `anywhere` — rather than `break-word` — is what also shrinks the
+       intrinsic contribution, which is the width that was overflowing. */
+    overflow-wrap: anywhere;
+  }
+
+  /* h1 is the page title and takes the one responsive step in the system: 26px
+     is the size a title has to be to lead a dense screen, 30px is what it
+     becomes once a viewport is wide enough to give it a line of its own. */
+  h1 {
+    font-size: var(--text-26);
+    line-height: var(--text-26--line-height);
+    letter-spacing: var(--tracking-display-lg);
+  }
+
+  @media (width >= 40rem) {
+    h1 {
+      font-size: var(--text-30);
+      line-height: var(--text-30--line-height);
+    }
+  }
+
+  h2 {
+    font-size: var(--text-19);
+    line-height: var(--text-19--line-height);
+    letter-spacing: var(--tracking-display);
+  }
+
+  h3 {
+    font-size: var(--text-16);
+    line-height: var(--text-16--line-height);
+    letter-spacing: -0.006em;
+  }
+
+  h4 {
+    font-size: var(--text-13);
+    line-height: var(--text-13--line-height);
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  abbr[title] {
+    cursor: help;
+    text-decoration: underline dotted;
+  }
+
+  mark {
+    color: inherit;
+    background-color: color-mix(in srgb, var(--color-forest) 16%, transparent);
+  }
+
+  /* Identifiers and reference codes are always monospaced and always
+     unambiguous — a zero is never an O. */
+  code,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums slashed-zero;
+  }
+
+  hr {
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  /* --- Forms ------------------------------------------------------------ */
+
+  /* Form controls inherit the sans family for visual consistency. */
+  button,
+  input,
+  optgroup,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  :disabled,
+  [aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
+  /* A control that is working says so with the cursor as well as the spinner;
+     a long import or save is otherwise indistinguishable from a stuck button. */
+  [aria-busy='true'] {
+    cursor: progress;
+  }
+
+  /* Natively drawn controls — checkboxes, radios, range tracks, progress bars —
+     are painted by the engine, not by us, and default to the OS accent (blue
+     on Windows, graphite on macOS). Both hooks are set once here so the one
+     accent survives into them without touching markup. */
+  input,
+  select,
+  textarea {
+    accent-color: var(--color-forest);
+    caret-color: var(--color-forest);
+  }
+
+  ::placeholder {
+    color: var(--color-ink-faint);
+    opacity: 1; /* Firefox otherwise fades the placeholder a second time. */
+  }
+
+  /* Chrome repaints autofilled fields with its own yellow, ignoring the
+     palette. -webkit-* is the only hook it exposes; restore our surface and
+     ink so the sign-in form stays on-brand. */
+  /* stylelint-disable property-no-vendor-prefix, selector-pseudo-class-no-unknown --
+     no standard equivalent for -webkit-autofill / -webkit-text-fill-color. */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus {
+    caret-color: var(--color-ink);
+    -webkit-text-fill-color: var(--color-ink);
+    -webkit-box-shadow: 0 0 0 100rem var(--color-surface-tint) inset;
+  }
+  /* stylelint-enable property-no-vendor-prefix, selector-pseudo-class-no-unknown */
+
+  /* A bare <input type="file"> is otherwise the one control in the app that
+     ignores the palette entirely: the engine draws a grey system button inside
+     an unstyled box. The picker is the only part that can be themed, so it
+     gets the same plate, radius and type as every other control. */
+  ::file-selector-button {
+    margin-inline-end: 0.75rem;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-md);
+    background-color: var(--color-surface-tint);
+    color: var(--color-ink);
+    font: inherit;
+    cursor: pointer;
+    transition: background-color var(--default-transition-duration)
+      var(--default-transition-timing-function);
+  }
+
+  ::file-selector-button:hover {
+    background-color: var(--color-fill);
+  }
+
+  /* --- Data tables ------------------------------------------------------ */
+
+  /* Five screens share one table anatomy. Encoding the defaults here means a
+     new table is correct without restating the recipe; utilities on the
+     element still win, so existing markup renders exactly as before. */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-13);
+  }
+
+  th,
+  td {
+    padding: var(--spacing-cell-y) var(--spacing-cell-x);
+    text-align: left;
+  }
+
+  th {
+    font-weight: 600;
+  }
+
+  /* Column heads are micro-labels: small, uppercase, tracked, and recessive
+     enough that the data below them stays the loudest thing on the row. */
+  thead th {
+    font-size: var(--text-12);
+    font-weight: 600;
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    color: var(--color-ink-faint);
+  }
+
+  /* A header row must stay attached to its data when a table is long enough to
+     break across printed pages or to scroll inside a capped panel. */
+  thead {
+    display: table-header-group;
+  }
+
+  /* --- Interaction ------------------------------------------------------ */
+
+  ::selection {
+    background-color: color-mix(in srgb, var(--color-forest) 18%, transparent);
+    text-shadow: none;
+  }
+
+  /* Every interactive surface answers a tap the same way: no grey flash from
+     the engine, and no 300ms wait to find out whether a second tap is coming.
+     Applied to the elements that are actually tappable, not to `*`, so text
+     selection and scrolling keep their native behaviour. */
+  a,
+  button,
+  label,
+  summary,
+  [role='button'] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  :focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring-color);
+    outline-offset: var(--focus-ring-offset);
+
+    /* A control that the browser brings into view must not land underneath
+       fixed chrome — the 64px topbar on first paint, the sticky form footer
+       when a failed submit focuses the first invalid field. Scroll margins are
+       honoured by focus-driven scrolling in every engine that supports sticky
+       positioning, so this one declaration covers both. */
+    scroll-margin-block: 5rem;
+  }
+
+  /* An in-page anchor (the skip link, a linked message) has to clear the fixed
+     64px topbar, or it lands underneath it and looks like nothing happened. */
+  :target {
+    scroll-margin-top: 5rem;
+  }
+
+  /* --- Scrollbars ------------------------------------------------------- */
+
+  /* Modern path: Firefox, Chromium 121+ and Safari 18.2+. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-scrollbar) transparent;
+  }
+
+  /* Legacy path for engines without `scrollbar-width`. Styling
+     ::-webkit-scrollbar opts a browser out of `scrollbar-width`, so this is
+     gated behind a feature query rather than applied unconditionally. */
+  @supports not (scrollbar-width: thin) {
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+      border: 3px solid transparent;
+      border-radius: 9999px;
+      background-color: var(--color-scrollbar);
+      background-clip: content-box;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background-color: var(--color-ink-faint);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /* --- Touch ------------------------------------------------------------ */
+
+  /* Height only, and only where a finger is the input device: padding alone
+     leaves a control around 34–38px, which is under the touch minimum for a
+     primary action.
+
+     Type size is deliberately NOT set here. It used to be, and the declaration
+     never applied: a `font-size` inside @layer base loses to any `text-*`
+     utility on the same element, and every control carries one — so iOS Safari
+     still zoomed the viewport on focus and threw the page off-centre mid-form.
+     The floor now travels with the control through the `touch:` variant (see
+     the capability variant at the top of this file), which lands in
+     @layer utilities where it can actually win. */
+  @media (pointer: coarse) {
+    input:not([type='checkbox'], [type='radio']),
+    select,
+    textarea {
+      min-height: 2.75rem;
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Recipes
+   Declared as utilities so they compose with variants (hover:plate, md:plate)
+   and work with @apply. Tailwind only emits the recipes that are used, so
+   defining them costs nothing in the shipped CSS.
+   ------------------------------------------------------------------------- */
+
+/* Hairline — the system's only divider weight. */
+@utility hairline {
+  border-color: var(--color-border);
+}
+
+/* Eyebrow — the uppercase micro-label that sits above a value, a section or a
+   field group. */
+@utility eyebrow {
+  font-size: var(--text-11);
+  font-weight: 600;
+  letter-spacing: var(--tracking-eyebrow);
+  text-transform: uppercase;
+  color: var(--color-ink-faint);
+}
+
+/* Plate — the standard white panel: card, menu, dialog, table frame. */
+@utility plate {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2xl);
+  background-color: var(--color-cream);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Well — a recessed surface for content that belongs *inside* the page:
+   inline code, keycaps, empty slots, read-only values. */
+@utility well {
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--color-surface-sunken);
+}
+
+/* Focus ring — the outline half of the focus model (section 13), as a utility
+   so it can be attached under a variant to something that is not a native
+   control: focus-visible:focus-ring on a row, an option, a drop zone. */
+@utility focus-ring {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* Field ring — the box-shadow half of the focus model, for form fields and for
+   anything that wraps one (has-[:focus-visible]:field-ring on a drop zone that
+   hides its input). Pairs with `outline-hidden`, which keeps a transparent
+   outline in place so Windows High Contrast still draws an indicator. */
+@utility field-ring {
+  box-shadow: 0 0 0 var(--focus-ring-halo-width) var(--focus-ring-halo);
+}
+
+/* Bottom safe-area offset, for a fixed surface that hugs the bottom edge (the
+   toast stack). `max()` keeps the visual gap on devices without an inset. */
+@utility bottom-safe {
+  bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* The same floor as padding, for a sheet whose footer reaches the viewport
+   edge. Custom utilities sort before core ones, so pair it with `pt-*` (never
+   `py-*`) or the core utility would overwrite the bottom value. */
+@utility pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+/* ---------------------------------------------------------------------------
+   Tap target
+
+   Widens the *hit* area of a small icon control to 44px without changing its
+   visual size, so a dense 28px row action still satisfies WCAG 2.5.5 on a
+   touch device. Gated to a coarse pointer: on a mouse the overlay would
+   silently enlarge hover regions and let neighbouring controls in a tight
+   cluster steal each other's clicks.
+
+   Use sparingly — only for controls that stand alone (a dialog close, a row's
+   trailing delete). Controls packed into an action cluster should instead be
+   given real padding, since overlapping hit areas make mis-taps more likely,
+   not less.
+
+   This lives in the components layer rather than in @utility on purpose: a
+   component class is outranked by utilities, so a host that carries its own
+   positioning — the `absolute` on a password-reveal button, say — keeps it.
+   The overlay then anchors to that positioned host, which is the same element
+   either way. @utility would instead put `position: relative` in open conflict
+   with `absolute`, decided by stylesheet order.
+   --------------------------------------------------------------------------- */
+
+@layer components {
+  .tap-target {
+    position: relative;
+  }
+
+  @media (pointer: coarse) {
+    .tap-target::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+      transform: translate(-50%, -50%);
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+     Hover reveal
+
+     Row actions (edit, delete, unlink) stay out of the way until the row is
+     hovered or focused. That only makes sense where hovering exists: gated on
+     width instead, a touch device would keep the actions at `opacity: 0` while
+     they stayed in the hit-test layer — invisible but tappable, right beside
+     the row's own link. Gating on the *capability* means a finger sees the
+     actions at full opacity (and the host pairs this with a real target size),
+     while a mouse or trackpad still gets the quiet row.
+     ------------------------------------------------------------------------- */
+  @media (hover: hover) and (pointer: fine) {
+    .hover-reveal {
+      opacity: 0;
+      transition: opacity var(--default-transition-duration)
+        var(--default-transition-timing-function);
+    }
+
+    .group:hover .hover-reveal,
+    .group:focus-within .hover-reveal {
+      opacity: 1;
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+     Collapsible filter bar
+
+     Below `sm` a filter bar with four to six controls is a wall of stacked
+     selects — the first row of data ends up a full screen down. The controls
+     move behind a labelled toggle there, and flatten back into the page's own
+     filter row from `sm` up, so the desktop layout is exactly what it was.
+
+     A checkbox rather than <details>: a closed <details> hides its content
+     through engine internals (a `display: none` rule in older engines,
+     `content-visibility` on `::details-content` in newer ones), neither of
+     which can be reliably overridden at a breakpoint. The checkbox gives the
+     state to author CSS, where the breakpoint can simply take over.
+
+     `.filters` is `display: contents` in both modes so the toggle, the label
+     and the body stay children of the page's filter row; from `sm` up the body
+     is `contents` too, so each control becomes a direct flex item again.
+     ------------------------------------------------------------------------- */
+  .filters {
+    display: contents;
+  }
+
+  .filters-body {
+    display: none;
+  }
+
+  @media (width < 40rem) {
+    .filters-toggle:checked ~ .filters-body {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    /* The chevron turns to point at the panel it opened. */
+    .filters-toggle:checked ~ .filters-label .filters-chevron {
+      transform: rotate(180deg);
+    }
+  }
+
+  @media (width >= 40rem) {
+    .filters-body {
+      display: contents;
+    }
+  }
+
+  /* -------------------------------------------------------------------------
+     Horizontal scroller
+
+     Five tables keep a legible column floor and scroll sideways on a phone
+     rather than crushing every column. Two things make that usable:
+
+     - the scroll is contained, so a diagonal swipe on a phone cannot turn into
+       a browser back-gesture;
+     - the identity column (`pin`) stays anchored, because scrolling a contact
+       list until the name disappears leaves a grid of anonymous values.
+
+     The seam is a box-shadow rather than a border: the base table recipe
+     collapses borders, and a collapsed border is painted by the table rather
+     than the cell, so it would scroll away from the pinned cell that owns it.
+     ------------------------------------------------------------------------- */
+  .scroll-x {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .scroll-x .pin {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background-color: var(--color-cream);
+    box-shadow: 1px 0 0 var(--color-border);
+  }
+
+  /* Above the body pins, below the topbar (z-20) and the drawer (z-40). */
+  .scroll-x thead .pin {
+    z-index: 2;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Scroll cue
+
+   A table wider than its plate reads as *cut off* rather than scrollable, so
+   the right edge gets a soft inner shadow: the cue that a column is hiding
+   behind it. Only the right edge needs one — the pinned column already marks
+   the left.
+
+   Unlayered on purpose. `.plate` is a @utility, and a utility outranks every
+   layer, so the same `box-shadow` inside @layer components would be silently
+   replaced by the plate's own elevation (this is not hypothetical: that is
+   exactly what happened first). Restating the elevation in the same declaration
+   keeps both shadows instead of trading one for the other.
+   --------------------------------------------------------------------------- */
+.scroll-x {
+  box-shadow:
+    var(--shadow-sm),
+    inset -20px 0 18px -18px color-mix(in oklab, var(--color-ink) 40%, transparent);
+}
+
+/* The cue is only honest while a column is actually hiding behind the edge.
+   A table that fits used to keep the inset shadow anyway, which painted a dirty
+   smear down the right side of a finished list — with no scrollbar to explain
+   it. Containers that can measure themselves (useHorizontalOverflow) mark the
+   state; the rest keep the unconditional cue they had before. */
+.scroll-x[data-overflowing='false'] {
+  box-shadow: var(--shadow-sm);
+}
+
+/* ---------------------------------------------------------------------------
+   Scroller edge fade
+
+   A sideways-scrolling region that runs to the page gutter has no way to say
+   "there is more over here" — a phone can peek the next column, a desktop
+   board simply stops at the margin. These overlays soften whichever edge has
+   content behind it, so the board reads as continuing rather than as clipped.
+
+   Rendered by the component (so they are absent from the accessibility tree)
+   and toggled with `data-active`, which keeps the fade out of the DOM logic:
+   the scroll listener only flips one attribute. Both are `pointer-events: none`
+   so a drag or a scrollbar grab passes straight through.
+   --------------------------------------------------------------------------- */
+.scroll-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2.5rem;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--default-transition-duration) var(--default-transition-timing-function);
+}
+
+.scroll-fade[data-active='true'] {
+  opacity: 1;
+}
+
+/* `paper` rather than a translucent ink: the fade has to disappear into the
+   canvas it sits on, at both the phone bleed and the desktop gutter. */
+.scroll-fade[data-edge='start'] {
+  left: 0;
+  background-image: linear-gradient(to right, var(--color-paper), transparent);
+}
+
+.scroll-fade[data-edge='end'] {
+  right: 0;
+  background-image: linear-gradient(to left, var(--color-paper), transparent);
+}
+
+/* Forced colours replace the gradient with a solid block, and paper does not
+   exist there; print has no scrolling at all. */
+@media print, (forced-colors: active) {
+  .scroll-fade {
+    display: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Environment adaptations
+
+   These live outside @layer on purpose. An unlayered rule outranks every
+   layer, which is what it takes to correct a utility: `.plate` is emitted into
+   @layer utilities, so the same selector inside @layer base would lose to it
+   no matter how specific it is.
+   --------------------------------------------------------------------------- */
+
+/* --- Raised contrast ------------------------------------------------------ */
+
+/* A user who asked the OS for more contrast gets deeper ink and firmer rules
+   rather than a different palette. Only the steps that are already close to
+   their floor move: `ink` and the accent are 15.9:1 and 8.5:1, and pushing
+   them further would flatten the hierarchy they carry. Declared on :root so
+   every utility and recipe that reads a token follows in one step. */
+@media (prefers-contrast: more) {
+  :root {
+    --color-ink-muted: #333a44;
+    --color-ink-faint: #414852;
+    --color-border: #b8b3a5;
+    --color-line-strong: #8e887a;
+    --color-fill: #e7e4dc;
+    --color-fill-strong: #d9d5ca;
+    --color-warn: #6a5024;
+  }
+}
+
+/* --- Forced colours (Windows High Contrast and friends) -------------------- */
+
+/* The engine replaces our colours with system ones and drops every shadow, so
+   the two things the system leans on for structure have to be restated: a
+   plate's edge (its shadow is gone) and the dialog scrim (a translucent ink
+   becomes an opaque block that hides the dialog it frames). */
+@media (forced-colors: active) {
+  .plate,
+  .well {
+    border-color: CanvasText;
+    box-shadow: none;
+  }
+
+  .bg-scrim {
+    background-color: transparent;
+    backdrop-filter: none;
+  }
+
+  /* The autofill hack above paints an inset box-shadow, which is the first
+     thing forced colours removes — the field would go back to Chrome's yellow
+     with unreadable text. */
+  input:-webkit-autofill {
+    -webkit-text-fill-color: CanvasText;
+  }
+
+  /* Elevation and translucency do not exist here, so the tap overlay cannot
+     help and a selection highlight must use the system pair. */
+  .tap-target::after {
+    display: none;
+  }
+
+  /* A pinned table cell is readable only because it carries the plate fill and
+     a shadow seam; both are removed here, so restate them with system colours
+     or the columns scrolling underneath show through the anchored cell. */
+  .scroll-x .pin {
+    background-color: Canvas;
+    box-shadow: none;
+    border-right: 1px solid CanvasText;
+  }
+
+  ::selection {
+    background-color: Highlight;
+    color: HighlightText;
+  }
+}
+
+/* --- Print ---------------------------------------------------------------- */
+
+/* The product is a ledger, so paper is not an afterthought: a contact list, a
+   report or a deal record is expected to leave the screen. Print keeps the
+   content and the rules that structure it, drops the shell (the rail, the
+   topbar, dialogs, toasts) and flattens the surfaces, because elevation and
+   pale tints cost toner without carrying meaning. */
+@media print {
+  html {
+    color-scheme: light;
+  }
+
+  body {
+    background: #fff;
+    color: #000;
+    font-size: 11pt;
+  }
+
+  /* The shell. `#sidebar` and `header` are the fixed chrome; `[role='dialog']`
+     and the skip link are screen-only affordances. */
+  #sidebar,
+  header,
+  [role='dialog'],
+  .tap-target {
+    display: none !important;
+  }
+
+  /* The main column is offset for the fixed rail on screen; on paper it owns
+     the full measure. */
+  main {
+    padding: 0 !important;
+  }
+
+  main > div {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+
+  /* A plate becomes a ruled box: the border stays, the shadow and the white
+     fill do not. */
+  .plate {
+    box-shadow: none;
+    border-color: #767676;
+    background: transparent;
+  }
+
+  /* A table that scrolls sideways on screen must print every column: an
+     overflow container would clip it to the first page-width, and a pinned
+     cell would print on top of the columns it is anchored over. */
+  .scroll-x {
+    overflow: visible !important;
+  }
+
+  .scroll-x .pin {
+    position: static !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  /* Any entrance animation would otherwise finish after the first page is
+     already being painted, printing a blank or half-faded screen. */
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: underline;
+  }
+
+  /* A printed link has to say where it goes; a screen reader can follow it,
+     paper cannot. */
+  a[href^='http']::after {
+    content: ' (' attr(href) ')';
+    font-size: 9pt;
+    color: #555;
+  }
+
+  /* Rows and figures stay whole; headings stay with the block they introduce. */
+  tr,
+  img,
+  svg {
+    break-inside: avoid;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    break-after: avoid;
+  }
+
+  thead th {
+    color: #000;
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // NodeNext mirrors the API, the strictest consumer: this package is resolved
+    // by Node's ESM loader at run time (native type stripping), so relative
+    // imports use real ".ts" extensions just like the API's sources do.
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "allowImportingTsExtensions": true
+  },
+  "include": ["src", "vitest.config.ts"]
+}

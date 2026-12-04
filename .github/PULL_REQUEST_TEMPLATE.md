@@ -23,15 +23,8 @@
 -
 -
 
-## Related Issue
+## Quality gate
 
-<!-- Link the issue this PR addresses, e.g. "Closes #123" -->
+<!-- CI runs the same checks; see CONTRIBUTING.md#quality-gate -->
 
-## Checklist
-
-- [ ] I ran the quality gate locally: `pnpm typecheck && pnpm lint && pnpm format:check && pnpm test`
-- [ ] I ran `pnpm lint:css` if this PR touches CSS/SCSS
-- [ ] I added or updated tests for the behaviour I changed
-- [ ] I updated documentation (README, `docs/`, or inline comments) where needed
-- [ ] If this changes the API contract, I updated every layer (schema + migration, services/routes, `types/domain.ts`, the matching `*Api.ts`, and the MSW handlers)
-- [ ] Every commit is signed off (`git commit -s`) per the [DCO](https://developercertificate.org/)
+- [ ] `pnpm check && pnpm test` passes locally

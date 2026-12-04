@@ -7,7 +7,84 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) an
 under a `## [<version>] - <date>` heading, and the entries within a release are grouped under the
 applicable change types — `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, and `Security`. A
 change type is omitted for releases that have no changes of that kind. Entries describe the effect
-on people who run and use Custotal, not the internal commit history.
+on people who run and use Custotal, not the internal commit history. An entry that breaks an
+interface existing installations or scripts depend on is prefixed with **BREAKING**; read those
+before upgrading.
+
+## [Unreleased]
+
+### Added
+
+- **BREAKING**: **One settings file for development** — the web app, the API, the database commands
+  and the development containers now read the same `.env` at the project root, so their ports and
+  addresses can no longer disagree and there is one file to edit instead of several. Copy the new
+  `.env.example` to `.env`; the per-app env files the old layout used are no longer read.
+- **Built-in development database** — `pnpm docker:db:up` starts the PostgreSQL 18 container the
+  application expects, so no database server has to be installed first and the data survives a
+  stop and start. The supplied template publishes it on port 5433 so it does not collide with a
+  database already running on your machine; `pnpm docker:db:stop` shuts it down, and `DATABASE_URL`
+  still points the app at a database you manage yourself.
+- **Containerized development** — `pnpm docker:dev` runs both apps with live reload inside
+  containers, so an edit is picked up without rebuilding the images, and `pnpm docker:parity` runs
+  the production images with developer defaults (ports published, cookie not marked secure) so a
+  build can be inspected before it ships.
+- **Deal close time** — an opportunity now records the instant it entered a won or lost stage, and
+  the deal page shows that date and who closed it. The win/loss report and the dashboard's
+  won-this-month figure count a deal in the month it closed rather than the month it was forecast
+  for, so a deal closed in March but forecast for June is counted in March. Moving between two
+  closed stages keeps the original instant, and reopening the deal clears it.
+- **Recover a stale edit** — a save refused because someone else changed the record first now
+  returns the stored record, and the contact, account and interaction forms offer to load it or to
+  save your version on top, so a concurrent edit no longer costs you the text you typed. Neither
+  choice runs on its own: nothing is overwritten until you pick one.
+- **Editing follows ownership** — contacts and accounts stay readable team-wide but are writable
+  only by their owner, while managers and administrators may change any record and a sales rep
+  cannot hand one to a colleague. Edit and Delete are no longer offered on records you may not
+  change, so the app stops presenting actions the server would refuse.
+- **Keyboard-navigable search** — the global search box exposes its grouped results as a list that
+  the arrow keys, Enter and Escape drive without leaving the input, and the highlighted result is
+  announced to screen readers, so search works without a mouse.
+- **Layout that fits the screen** — pages hold a centred, readable column on wide monitors, the
+  sidebar becomes an icon rail from tablet width up, list filters fold behind a button that counts
+  the active ones on a phone, tables keep their name column in view while scrolling sideways,
+  dialogs open edge to edge on a phone, and the pipeline's list stacks each deal instead of
+  scrolling, so the app is usable on whatever device is to hand.
+- **Pipeline controls that match the question** — a board wider than the screen scrolls sideways
+  and softens at the edge that still holds stages, **Hide closed stages** narrows the board and the
+  total beside it together, the total is set in whole currency and is the first number on the page,
+  and the list view gains the stage selector, so a deal can be moved and forecast without switching
+  views.
+- **Empty states that say what to do next** — an empty list, report or dashboard panel now shows an
+  icon, a headline and one clear action, with a quieter second path where there is one and an
+  all-clear variant where nothing is wrong, so a blank screen looks intentional instead of broken.
+
+### Changed
+
+- **BREAKING**: **New project layout** — the API lives in `apps/api`, the web app in `apps/web`, and
+  the roles, permissions and field checks the two share in `packages/contracts`. Only paths in
+  commands, CI and documentation move; the running application and its API responses are
+  unchanged.
+- **BREAKING**: **Docker files in one place** — the Compose files, the build definition and the
+  development Dockerfile moved into `docker/`. A `docker compose` command typed by hand now needs
+  `-f docker/compose.yaml` and `--env-file .env.docker`; the `pnpm docker:*` shortcuts already pass
+  both, so no new flags are needed. Live reload is now `pnpm docker:dev`, and the stack that runs
+  production images with development settings is `pnpm docker:parity`.
+- **Database settings are combined** — a database password containing `#`, `/`, `%` or `@` no
+  longer breaks the connection, because it is assembled from the `POSTGRES_*` values and encoded
+  instead of pasted into a URL by hand. A laptop and a container now differ only in the host name,
+  and `DATABASE_URL` still overrides the derived value.
+
+### Security
+
+- **BREAKING**: **Default database passwords are refused** — in production the API now declines to
+  start when the database password is one of the published examples (`custotal`, `postgres`,
+  `password`, `changeme`, `change_me`, `secret`) instead of only warning about it, so a copied
+  template value cannot reach a deployment by accident. An existing volume keeps the password it
+  was created with, so change it in the database or recreate the volume.
+- **Secrets cannot reach the browser** — a setting prefixed `VITE_` is baked into the browser bundle
+  at build time, so `pnpm check:env` now fails when such a key is named like a credential or its
+  value carries one inside a URL. It runs before `docker:build` and `docker:up`, so a secret is
+  caught before it can be shipped.
 
 ## [1.0.4] - 2026-11-24
 
@@ -19,16 +96,6 @@ on people who run and use Custotal, not the internal commit history.
   long non-matching string can stall the event loop
   ([GHSA-7589-6fvf-x4pw](https://github.com/advisories/GHSA-7589-6fvf-x4pw)). The package is reached
   only through the Prisma CLI config loader and is never imported by the API at runtime.
-
-### Maintenance
-
-- chore(deps): override effect to 3.22.5 to fix ReDoS in @prisma/config
-- chore(deps): bump the workspace-non-major group with 10 updates
-- chore(deps): bump nodemailer
-- chore(deps): bump the workspace-non-major group with 20 updates
-- ci: dependabot
-- chore(deps): bump express-rate-limit from 8.7.0 to 8.7.3
-- chore(deps): bump @prisma/client from 7.10.0 to 7.10.1
 
 ## [1.0.3] - 2026-11-03
 
@@ -103,21 +170,6 @@ on people who run and use Custotal, not the internal commit history.
   - `minimatch` 10.2.6 → 11.0.4 — fixes a potential denial of service via globparts amplification
     ([GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249))
 
-### Changed
-
-- Merge branch 'main' of https://github.com/orbivort/custotal
-
-### Fixed
-
-- fix: security vulnerability remediation
-
-### Maintenance
-
-- chore(deps): bump nodemailer from 10.0.13 to 10.1.0
-- chore(deps): bump express from 5.2.1 to 5.3.0
-- chore(deps): bump nodemailer from 10.0.10 to 10.0.13
-- ci: update release prepare workflow
-
 ## [1.0.2] - 2026-09-30
 
 ### Security
@@ -145,20 +197,6 @@ on people who run and use Custotal, not the internal commit history.
 - **Email validation hardening** — an email address is now checked with a linear-time validator that
   caps the field at the RFC 5321 maximum (254 characters) before any matching, instead of a pattern
   that backtracked.
-
-### Documentation
-
-- docs: update changelog
-
-### Maintenance
-
-- chore: update release workflow
-- chore: add github pages
-- chore: fix codeql reported issues
-- chore(deps-dev): bump the root-dev-dependencies group across 1 directory with 4 updates
-- chore: update readme
-- chore(deps): bump the github-actions group across 1 directory with 4 updates
-- chore(deps): bump nodemailer from 10.0.3 to 10.0.8
 
 ## [1.0.0] - 2026-09-13
 
@@ -213,6 +251,7 @@ control.
   attestation, and the dependency-review workflow blocks newly introduced high-severity advisories
   and copyleft licenses.
 
+[Unreleased]: https://github.com/orbivort/custotal/compare/v1.0.4...HEAD
 [1.0.4]: https://github.com/orbivort/custotal/releases/tag/v1.0.4
 [1.0.3]: https://github.com/orbivort/custotal/releases/tag/v1.0.3
 [1.0.2]: https://github.com/orbivort/custotal/releases/tag/v1.0.2

@@ -6,29 +6,103 @@
 # install settings there.
 
 # --- Workspace layout -------------------------------------------------------
+# Two kinds of project, deliberately separated:
+#   apps/*     — deployables (they produce the container images)
+#   packages/* — libraries shared by the apps (they are never deployed alone)
+# A library may depend on another library; an app may depend on both; no package
+# may ever depend on an app. That one direction is what keeps the dependency
+# graph acyclic and the contract package consumable by both sides.
 packages:
+  - 'apps/*'
   - 'packages/*'
 
 # --- Catalogs: single source of truth for shared versions -------------------
 # Dependencies that multiple packages (or the root) share are defined once
 # here and referenced via the "catalog:" protocol in each package.json, so a
 # version bump touches a single place instead of every package.json.
+#
+# Scope of the catalog: the shared toolchain (compiler, test runner, linters,
+# formatter) plus the framework/build versions both apps must agree on. A
+# dependency only one app consumes (express, prisma, react-router, pino, …) stays
+# a plain range in that app's manifest — the catalog is not a dependency dump.
 catalog:
   typescript: ^6.0.3
   '@types/node': ^24.19.2
   # Vitest and its satellite packages MUST share one version across the whole
-  # workspace; the catalog guarantees that for root + every package.
-  # >=4.1.12 is required by GHSA-qxg6-89mg-rqv8 and GHSA-xp26-3454-mjgp
-  # (@vitest/mocker code injection / Windows traversal).
-  vitest: ^4.1.12
-  '@vitest/coverage-v8': ^4.1.12
+  # workspace; the catalog guarantees that for root + every package. Bump both
+  # entries in the SAME commit: @vitest/coverage-v8 declares an EXACT peer on
+  # `vitest` (5.1.2 peers on 5.1.2), so a lone vitest patch would fail the peer
+  # check instead of just drifting.
+  #
+  # Vitest 5 requires Vite >= 6.4 and Node >= 22.12, and `vite` is a PEER
+  # dependency from v5 on (it used to be a direct dependency). Every manifest
+  # that lists `vitest` therefore also lists `vite: catalog:` — pnpm's
+  # autoInstallPeers would otherwise resolve Vite from the registry and install
+  # a second copy that ignores the catalog.
+  vitest: ^5.1.2
+  '@vitest/coverage-v8': ^5.1.2
+
+  # React and its types move together: a @types/react bump that outpaces the
+  # runtime is how JSX prop types silently diverge from the component behaviour.
+  react: ^19.3.1
+  react-dom: ^19.3.1
+  '@types/react': ^19.3.0
+  '@types/react-dom': ^19.3.0
+
+  # Build chain. Vite's major is pinned to the version the Vitest overrides and
+  # the Rolldown config are written against.
+  vite: ^8.4.0
+  '@vitejs/plugin-react': ^6.3.0
+  tailwindcss: ^4.3.5
+  '@tailwindcss/vite': ^4.3.5
+
+  # Test tooling. Playwright's browser builds are downloaded per version, so a
+  # split between @playwright/test and the installed browsers breaks CI.
+  '@playwright/test': ^1.65.1
+  jsdom: ^31.0.1
+  '@testing-library/jest-dom': ^7.0.1
+  '@testing-library/react': ^16.3.0
+  '@testing-library/user-event': ^14.6.13
+  msw: ^2.7.0
+
+  # Lint / format stack: the root owns these today, and any package that grows
+  # its own lint step must use the same instances (ESLint resolves plugins from
+  # the file's location, so two copies produce two rule sets).
+  eslint: ^10.16.0
+  '@eslint/js': ^10.0.1
+  typescript-eslint: ^8.74.0
+  eslint-plugin-react-hooks: ^7.1.1
+  eslint-plugin-react-refresh: ^0.5.8
+  eslint-plugin-security: ^4.2.1
+  prettier: ^3.10.1
+  stylelint: ^18.1.0
+  stylelint-config-standard: ^41.1.0
+
+# Enforce the catalog: a dependency listed above must be referenced as
+# "catalog:" everywhere. Without this, a package that quietly pins its own range
+# reintroduces exactly the drift the catalog exists to prevent.
+catalogMode: strict
 
 # --- Dependency resolution --------------------------------------------------
-# The defaults are the recommended ones for a strict monorepo:
-#   nodeLinker: isolated   (no phantom deps, no hoisting surprises)
-#   autoInstallPeers: true (peers of workspace deps are installed)
-#   sharedWorkspaceLockfile: true (single lockfile for the whole workspace)
-# Only override them here when a package in the workspace needs otherwise.
+# Written out rather than left implicit: these three defaults are load-bearing
+# for a strict monorepo, and a future default change should show up as a diff
+# here instead of silently altering how the workspace is linked.
+nodeLinker: isolated # no phantom deps, no hoisting surprises
+autoInstallPeers: true # peers of workspace dependencies are installed
+strictDepBuilds: true # an unapproved lifecycle script fails the install
+
+# --- Task graph -------------------------------------------------------------
+# `pnpm -r <task>` walks the workspace dependency graph. Declared explicitly so
+# the ordering contract is reviewable in one place: shared packages must be
+# type-clean and built before the apps that consume them.
+# Only `dependsOn` is set here. `outputs`/`inputs` and the remote cache are read
+# by `pnpm pipeline` (pnpm 12+); on pnpm 11 they would be dead configuration, so
+# build caching still comes from the Docker layer cache and the pnpm store.
+tasks:
+  build:
+    dependsOn: ['^build']
+  typecheck:
+    dependsOn: ['^typecheck']
 
 # --- Supply-chain security ---------------------------------------------------
 # Dependency lifecycle scripts are blocked unless explicitly approved
@@ -42,9 +116,11 @@ allowBuilds:
 
 # pnpm v11 delays newly published releases by minimumReleaseAge
 # (default: 1440 min / 1 day) to dodge freshly-published supply-chain attacks.
-# Packages listed below bypass that gate when a release must be used now.
-minimumReleaseAgeExclude:
-  - eslint-plugin-react-refresh@0.5.6
+# No package bypasses that gate today. When a bump genuinely cannot wait for the
+# window to pass, list it here as `name@exact-version` and remove the entry once
+# the release has aged:
+# minimumReleaseAgeExclude:
+#   - package-name@1.2.3
 
 # --- Overrides ---------------------------------------------------------------
 # Force a safe version of transitive dependencies.
@@ -63,18 +139,19 @@ minimumReleaseAgeExclude:
 # case the parent's range already admits the fix but the tree had resolved to
 # the vulnerable version, so the override is scoped to that copy only and
 # leaves unrelated versions of the same package alone (see the audit log
-# evaluation). Only ip-address sits on a production dependency path; the other
-# five are dev or CLI paths.
+# evaluation). Only body-parser, qs and ip-address sit on a production
+# dependency path; the rest are dev or CLI paths.
 overrides:
   deepmerge-ts: 8.0.2
   # Minimum patched is 3.22.1; we track the 3.x head. Scoped to the vulnerable
   # range so a future effect 4.x dependency is not pinned back. Remove once
   # @prisma/config allows effect >= 3.22.1 itself.
   'effect@<3.22.1': 3.22.5
-  # GHSA-qqgx-2p2h-9c37 (ini <1.3.6): the abandoned global-prefix@3.0.0 chain
-  # under stylelint pins ini ^1.3.5, and current stylelint (17.15.0) still
-  # depends on global-modules ^2.0.0. Scoped to 1.3.5 so nothing else moves.
-  'ini@1.3.5': 1.3.7
+  # A `'ini@1.3.5': 1.3.7` override used to cover GHSA-qqgx-2p2h-9c37 (ini
+  # <1.3.6): stylelint 17 pulled the abandoned global-prefix@3.0.0 chain, which
+  # pins ini ^1.3.5. It is retired: stylelint 18 no longer depends on
+  # global-modules/global-prefix, so no copy of the vulnerable range is left in
+  # the tree.
   # GHSA-93q8-gq69-wqmw (ansi-regex <5.0.1): @testing-library/dom@10.4.1 (the
   # latest) pins pretty-format ^27.0.2, the last v27. Scoped to the v5 copy so
   # the ESM-only ansi-regex@6 used elsewhere is NOT downgraded.
@@ -118,9 +195,10 @@ overrides:
   # GHSA-9fm3-97px-rjf6 and GHSA-55wc-3pg8-jfw6 all affect undici <8.12.2;
   # jsdom@30.1.1 (dev-only, via vitest) allows undici ^8.10.2.
   'undici@<8.12.2': 8.12.3
-  # GHSA-rj75-hqrm-r3gf (quadratic flat-selector parsing): stylelint@17.15.0
-  # and the @csstools selector packages allow postcss-selector-parser ^7.1.5.
-  'postcss-selector-parser@<7.1.6': 7.1.7
+  # GHSA-rj75-hqrm-r3gf (quadratic flat-selector parsing): stylelint 17 kept a
+  # postcss-selector-parser <7.1.6 copy in the tree; stylelint 18 requires
+  # ^7.2.1 directly, so only the patched line is resolved now and no override is
+  # needed.
   # GHSA-g3hv-75wg-m249 (DoS via globparts amplification): eslint@10.14.0 and
   # @eslint/config-array@0.23.5 pin minimatch ^10.2.x, which cannot reach the
   # fix (there is no patched 10.x), so the whole vulnerable line moves to 11.
@@ -129,8 +207,10 @@ overrides:
   # eslint-plugin-react-hooks@7.1.1 allows zod ^3.25.0 || ^4.0.0. The selector
   # only rewrites the 4.x copies, leaving any future zod 3.x dependency alone.
   'zod@>=4.0.0 <4.6.6': 4.6.7
-  # GHSA-587h-7wmj-h5pm, GHSA-698v-4r3x-3vcv, GHSA-r825-w8mm-5pxw,
-  # GHSA-rq7h-c2jc-7f22, GHSA-vfpm-58rq-9qcg and GHSA-9jrq-w75r-8gcw affect
-  # vite 8.3.0-8.3.2; every path to it starts at vitest, which accepts
-  # ^6 || ^7 || ^8, so the range admits the fix.
-  'vite@<8.3.3': 8.3.5
+  # A `'vite@<8.3.3': 8.3.5` override used to cover GHSA-587h-7wmj-h5pm,
+  # GHSA-698v-4r3x-3vcv, GHSA-r825-w8mm-5pxw, GHSA-rq7h-c2jc-7f22,
+  # GHSA-vfpm-58rq-9qcg and GHSA-9jrq-w75r-8gcw (vite 8.3.0-8.3.2). It is
+  # retired: `vite` is a catalog dependency (^8.4.0 today) in every manifest
+  # that needs it, and since vitest 5 makes vite a PEER, the override rebound the
+  # peer to 8.3.5 while 8.3.8 was installed ("unmet peer vite"). The vulnerable
+  # range is no longer reachable, so no override is required.

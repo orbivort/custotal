@@ -9,7 +9,7 @@ help.
 - [Self-hosting guide](docs/self-hosting.md) — configuration, deployment, backups, and upgrades.
 - [Architecture](docs/architecture.md) — how the system is put together.
 - [API reference](docs/api.md) — REST endpoints and the error envelope.
-- [Operations notes](packages/backend/docs/operations-notes.md) — known limitations and deferred
+- [Known limitations](apps/api/docs/operations-notes.md) — deliberate constraints and deferred
   work.
 
 ## Asking a question

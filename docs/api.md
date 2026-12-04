@@ -1,10 +1,10 @@
 # API Reference
 
 The Custotal backend exposes a JSON REST API under `/api`. The frontend consumes exactly these
-endpoints through its service modules (`packages/frontend/src/features/*/*Api.ts`); there is no
+endpoints through its service modules (`apps/web/src/features/*/*Api.ts`); there is no
 separate private API.
 
-> The Express routers in `packages/backend/src/routes/` are the authoritative source. This page
+> The Express routers in `apps/api/src/routes/` are the authoritative source. This page
 > summarizes paths, access levels, and cross-cutting conventions.
 
 ## Access levels
@@ -16,6 +16,12 @@ separate private API.
 | Editor | `requireCanEdit` | admin, manager, or rep (viewers are read-only).            |
 | Admin  | `requireAdmin`   | Administrators only.                                       |
 
+**Owner-scoped writes.** Records that carry an owner (accounts, opportunities, tasks,
+interactions) are readable team-wide but writable only by their owner: a `rep` must own the record,
+while `admin` and `manager` may write any record. A write by a non-owning rep returns `403
+forbidden`. Contacts inherit ownership from their creator and from the owner of each account they
+are linked to, which is why the account link endpoints require edit rights on both sides.
+
 ## Conventions
 
 - **Content type:** JSON request and response bodies.
@@ -24,9 +30,13 @@ separate private API.
 - **CSRF:** state-changing requests (`POST`, `PATCH`, `PUT`, `DELETE`) are rejected unless the
   `Origin`/`Referer` matches the request host or a `CORS_ORIGINS` entry. Requests with no such header
   (server-to-server, curl) pass through.
-- **Error envelope:** every error is `{ "error": { "code": string, "message": string, "details"?: unknown } }`.
+- **Error envelope:** every error is
+  `{ "error": { "code": string, "message": string, "details"?: FieldError[], "current"?: record } }`,
+  where `FieldError` is `{ "field": string, "message": string }`.
 - **Concurrency:** updates send the record's `updatedAt`; a stale value returns `409 conflict` with
-  the current server record in `details`.
+  the stored record in `current` — the same shape the matching `GET` returns — so the client can
+  reload it or re-apply the pending change. Only stale-write conflicts carry `current`; `in_use`
+  and duplicate-key conflicts do not.
 - **Pagination:** list endpoints accept `page` and `pageSize` and return `{ items, total, page, … }`.
 - **Rate limits:** login `5/min` per email+IP, password-reset `3/h`, and a general `100/min` per
   route. Exceeding a limit returns `429` with `Retry-After`.
@@ -60,17 +70,21 @@ Common status codes: `200` OK, `201` Created, `400` validation error, `401` unau
 
 All routes require **User**; writes require **Editor**.
 
-| Method | Path                       | Purpose                                             |
-| ------ | -------------------------- | --------------------------------------------------- |
-| GET    | `/api/contacts`            | List with search, owner/letter filters, and paging. |
-| GET    | `/api/contacts/:id`        | Fetch one contact.                                  |
-| POST   | `/api/contacts`            | Create.                                             |
-| PATCH  | `/api/contacts/:id`        | Update (expects `updatedAt`).                       |
-| DELETE | `/api/contacts/:id`        | Soft delete.                                        |
-| GET    | `/api/contacts/:id/export` | Single-contact JSON export (GDPR-lite).             |
+| Method | Path                       | Purpose                                                  |
+| ------ | -------------------------- | -------------------------------------------------------- |
+| GET    | `/api/contacts`            | List with search, owner/letter filters, and paging.      |
+| GET    | `/api/contacts/:id`        | Fetch one contact.                                       |
+| POST   | `/api/contacts`            | Create.                                                  |
+| PATCH  | `/api/contacts/:id`        | Update (expects `updatedAt`).                            |
+| DELETE | `/api/contacts/:id`        | Soft delete.                                             |
+| GET    | `/api/contacts/:id/export` | Single-record JSON export (data-subject request helper). |
 
 List query parameters include `q`, `owner`, `letter`, `sort`, `page`, and `pageSize`; see
 `contact-routes.ts` for the authoritative set.
+
+Writes (`POST`, `PATCH`, `DELETE`) require **Editor** _and_ ownership: a `rep` may modify a contact
+they created or one linked to an account they own; otherwise the call returns `403 forbidden`.
+Reads stay team-wide.
 
 ## Accounts
 
@@ -86,6 +100,11 @@ All routes require **User**; writes require **Editor**.
 | POST   | `/api/accounts/:id/links`            | Link a contact (primary + role).            |
 | DELETE | `/api/accounts/:id/links/:contactId` | Remove a contact link (record preserved).   |
 
+A `rep` may only modify, relink or delete an account whose `ownerId` is their own; otherwise the call
+returns `403 forbidden`. A rep may create an account only for themselves and cannot reassign
+ownership to another user. The link endpoints require edit rights on the account **and** on the
+contact, so a rep cannot attach a colleague's contact to gain access to it.
+
 ## Interactions
 
 All routes require **User**; writes require **Editor**.
@@ -96,6 +115,11 @@ All routes require **User**; writes require **Editor**.
 | POST   | `/api/interactions`     | Create.                                                      |
 | PATCH  | `/api/interactions/:id` | Update (author/manager/admin scoping applies).               |
 | DELETE | `/api/interactions/:id` | Soft delete.                                                 |
+
+A log that only names a `contactId` inherits that contact's primary account, so the same entry
+appears on the contact, account and (when supplied) opportunity timelines. An explicit `accountId`
+always wins; when no link is flagged primary the first link is used, and a contact with no account
+link leaves `accountId` empty.
 
 ## Opportunities (pipeline)
 
@@ -109,6 +133,12 @@ All routes require **User**; writes require **Editor**.
 | PATCH  | `/api/opportunities/:id`       | Update (expects `updatedAt`).                        |
 | DELETE | `/api/opportunities/:id`       | Soft delete.                                         |
 | POST   | `/api/opportunities/:id/stage` | Move stage; records history and updates probability. |
+
+Every opportunity carries `closedAt` (ISO-8601 instant) and `closedBy` (user uuid) once it
+enters a `won` or `lost` stage; both are omitted while the deal is open. They are written by the
+server inside the same transaction as the stage change — the client cannot set them through
+`POST`/`PATCH`. Moving between two closed stages keeps the original instant; reopening the deal
+clears both fields. `expectedCloseDate` remains the forecast and is not affected.
 
 ## Tasks
 
@@ -133,6 +163,12 @@ Require **User**; results are owner-scoped for representatives.
 | ------ | ----------------------- | -------------------------------------------------- |
 | GET    | `/api/reports/pipeline` | Pipeline-by-stage: counts, totals, weighted value. |
 | GET    | `/api/reports/winloss`  | Win/loss totals including loss reasons.            |
+
+Both accept optional `owner`, `from` and `to` (date-only `YYYY-MM-DD`, inclusive). They filter on
+different dates because they answer different questions: the pipeline report forecasts on
+`expectedCloseDate`, while the win/loss report periodises realised outcomes on `closedAt` — a deal
+closed in March but forecast for June is reported in March. Omitting `from`/`to` returns all closed
+deals, including rows that predate `closedAt` and therefore have no recorded close instant.
 
 ## Search
 

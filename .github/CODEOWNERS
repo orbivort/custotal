@@ -5,11 +5,16 @@
 
 *                       @orbivort
 
-# Backend (Express API, Prisma schema/migrations, operational scripts).
-/packages/backend/      @orbivort
+# Deployables. Either of these changing a contract means the other one is likely
+# affected, so the shared package below pairs with both.
+/apps/api/              @orbivort
+/apps/web/              @orbivort
 
-# Frontend (React SPA, MSW mocks).
-/packages/frontend/     @orbivort
+# The single definition of the API contract both apps consume.
+/packages/contracts/    @orbivort
+
+# Container build and run configuration (compose, bake, dev image, env defaults).
+/docker/                @orbivort
 
 # Documentation and community health.
 /docs/                  @orbivort

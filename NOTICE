@@ -3,19 +3,26 @@ Copyright 2026 Orbivort
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
-Third-party components bundled with or derived into this product remain the
-property of their respective owners and are used under their own licenses. The
-authoritative dependency list and license metadata live in `pnpm-lock.yaml` and
-the per-package `package.json` manifests.
+Custotal incorporates third-party software. The authoritative inventory of that
+software is THIRD-PARTY-NOTICES.md, which is distributed alongside this file. It
+lists every third-party component that ships in the Custotal images, with its
+exact version, its license, its copyright holder, and the full text of every
+applicable license.
 
-Custotal depends on third-party software including (non-exhaustive):
+  In this repository:  THIRD-PARTY-NOTICES.md
+  In the images:       /usr/share/licenses/custotal/THIRD-PARTY-NOTICES.md
 
-  - Express (MIT)
-  - Prisma (Apache-2.0)
-  - React, React DOM, React Router (MIT)
-  - Vite (MIT)
-  - Tailwind CSS (MIT)
-  - IBM Plex fonts, via @fontsource (SIL Open Font License 1.1)
-  - PostgreSQL client libraries (PostgreSQL License / MIT)
+Attribution notice for the Apache-2.0 components (Apache-2.0 §4(d)):
 
-Run `pnpm licenses list` to generate the complete, up-to-date inventory.
+  This product includes software developed at Prisma (https://www.prisma.io/).
+  Copyright Prisma Data, Inc.
+
+No third-party source code has been modified or vendored: every third-party
+component is consumed unmodified as published by its upstream project.
+
+No GPL, AGPL, or LGPL software is bundled into Custotal's own code or into its
+npm dependency tree. Third-party components under MPL-2.0, EPL-2.0, and CC-BY-4.0
+appear only in the build toolchain and are not redistributed; see
+THIRD-PARTY-NOTICES.md §4. The Debian and Alpine userland inside the base images
+does contain GPL- and LGPL-licensed operating-system packages; those ship
+unmodified with their own copyright and license files (THIRD-PARTY-NOTICES.md §3).

@@ -6,8 +6,8 @@
 #   integration — backend supertest suites against a real PostgreSQL service
 #   e2e         — boots the real server process against its own PostgreSQL service
 #   e2e-ui      — Playwright browser journeys against the MSW-backed dev server (no services)
-#   build       — verifies the frontend production build and uploads the dist artifact
-#   docker      — builds both container images and smoke-tests them
+#   build       — verifies the workspace build (`pnpm -r build`) and uploads the SPA artifact
+#   docker      — builds both container images through docker/bake.hcl and smoke-tests them
 #
 # Coverage is collected on the integration job because it exercises the most
 # source surface. That job also uploads the resulting lcov report to Codecov
@@ -54,16 +54,28 @@ jobs:
         with:
           node-version-file: '.nvmrc'
           cache: 'pnpm'
+      # Cheap, runs before the install: the Node/pnpm versions are declared in
+      # several files (.nvmrc, engines, docker/bake.hcl, both Dockerfiles) because
+      # none of them can read another. Drift here produces runner-vs-image bugs
+      # that surface only in production, so assert agreement first.
+      - run: pnpm check:toolchain
       - run: pnpm install --frozen-lockfile
       # The generated Prisma Client is gitignored, so it must be produced before
-      # anything that imports it (typecheck resolves the backend's client imports).
+      # anything that imports it (typecheck resolves the API's client imports).
       - run: pnpm db:generate
+      # Root project (scripts/ + configs) first, then every workspace project in
+      # dependency order (contracts before the apps that consume it).
       - run: pnpm typecheck
-      - run: pnpm lint
-      - name: Lint CSS (stylelint)
-        run: pnpm lint:css
-      - name: Check formatting (prettier)
-        run: pnpm format:check
+      # eslint + stylelint + prettier in one command, i.e. the same `lint:all`
+      # that `pnpm check` runs, so this job and the local gate cannot drift.
+      - name: Lint (eslint + stylelint + prettier)
+        run: pnpm lint:all
+      # The naming rule behind the single root `.env`: a VITE_ key may not look
+      # like a credential, carry a credentials URL, or use ${...}. The committed
+      # `.env.example` is checked too — it is the file every developer copies.
+      # This is the only part of `pnpm check` CI did not run.
+      - name: Check environment files
+        run: pnpm check:env
 
   unit:
     name: Unit tests (backend + frontend)
@@ -83,8 +95,11 @@ jobs:
       # package's pre-command hooks.
       - run: pnpm db:generate
       # No database required: the unit project has no global setup.
-      - run: pnpm --filter @custotal/backend test:unit
+      - run: pnpm --filter @custotal/api test:unit
       - run: pnpm test:frontend
+      # The shared contract's own suite: it is the one module both apps depend
+      # on, so it gets its own signal instead of hiding inside the app suites.
+      - run: pnpm test:contracts
 
   integration:
     name: Integration tests (PostgreSQL)
@@ -119,7 +134,17 @@ jobs:
       - run: pnpm db:generate
       # Migrations are applied by test/support/global-setup.ts; the database
       # only needs to exist (created via POSTGRES_DB above).
-      - run: pnpm --filter @custotal/backend test:coverage
+      - run: pnpm --filter @custotal/api test:coverage
+      - name: Verify the coverage report is not empty
+        # Coverage thresholds cannot fail on an empty report (0 of 0 clears every
+        # floor), so a `coverage.include` pattern that stops matching — which is
+        # exactly what happened when Vitest 5 began resolving coverage paths
+        # relative to each project root — would ship an empty lcov to Codecov and
+        # keep the job green. Assert the report exists and holds at least one
+        # source file before uploading it.
+        run: |
+          test -s coverage/lcov.info
+          grep -q '^SF:' coverage/lcov.info
       - name: Upload coverage report
         uses: actions/upload-artifact@v7
         with:
@@ -182,7 +207,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
       # Boots src/index.ts on a free port, waits for /health, tears down after.
-      - run: pnpm --filter @custotal/backend test:e2e
+      - run: pnpm --filter @custotal/api test:e2e
 
   e2e-ui:
     name: E2E (browser journeys)
@@ -200,7 +225,7 @@ jobs:
       # The suite runs against Mock Service Worker, so no database is needed.
       # Playwright's managed web server boots the Vite dev server with mocks on.
       - name: Install Playwright browsers
-        run: pnpm --filter @custotal/frontend exec playwright install --with-deps chromium firefox webkit
+        run: pnpm --filter @custotal/web exec playwright install --with-deps chromium firefox webkit
       - name: Run Playwright tests
         run: pnpm test:e2e
       - name: Upload Playwright report
@@ -208,7 +233,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report
-          path: packages/frontend/playwright-report/
+          path: apps/web/playwright-report/
           retention-days: 7
 
   build:
@@ -228,8 +253,8 @@ jobs:
       - name: Upload build artifact
         uses: actions/upload-artifact@v7
         with:
-          name: frontend-dist
-          path: packages/frontend/dist/
+          name: web-dist
+          path: apps/web/dist/
           if-no-files-found: error
           retention-days: 7
 
@@ -242,54 +267,68 @@ jobs:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
 
-      - name: Build backend image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: packages/backend/Dockerfile
-          target: runtime
-          push: false
-          load: true
-          tags: custotal-backend:ci
-          cache-from: type=gha,scope=backend
-          cache-to: type=gha,mode=max,scope=backend
-
-      - name: Smoke test backend image
-        # No database is available here, so this asserts the important build
-        # invariant: the Prisma Client generated during the build resolves from
-        # the image's runtime layout. It is generated into the package source
-        # tree rather than node_modules, so it is imported by path — the
-        # @prisma/client package is only a runtime shim and no longer exposes a
-        # generated client.
+      # Parse all three compose layers without a daemon. This is what catches a
+      # broken `!reset`/`!override`, a renamed service that an override still
+      # references, or an unquoted `$` — before anyone tries to start a stack.
+      - name: Validate the compose files
         run: |
-          docker run --rm --entrypoint node custotal-backend:ci \
-            --input-type=module -e "const { PrismaClient } = await import('/app/packages/backend/src/generated/prisma/client.ts'); if (typeof PrismaClient !== 'function') { process.exit(1); } console.log('prisma client ok');"
+          docker compose -f docker/compose.yaml --env-file .env.docker.example config -q
+          docker compose -f docker/compose.yaml -f docker/compose.parity.yaml --env-file .env.docker.example config -q
+          docker compose -f docker/compose.yaml -f docker/compose.dev.yaml --env-file .env.example config -q
 
-      - name: Build frontend image
-        uses: docker/build-push-action@v7
+      # Both images from ONE invocation of the shared build contract. Context,
+      # Dockerfile paths, targets and build arguments come from docker/bake.hcl,
+      # so CI cannot drift from a local `pnpm docker:bake` or from the release
+      # pipeline. Only the CI-specific bits are supplied here: the tags the smoke
+      # tests expect, and the layer-cache backend (per target, so the two images
+      # do not thrash a shared scope).
+      - name: Build release images (bake)
+        uses: docker/bake-action@v7
         with:
-          context: .
-          file: packages/frontend/Dockerfile
-          target: runtime
-          push: false
+          files: docker/bake.hcl
+          targets: api,web
           load: true
-          tags: custotal-frontend:ci
-          cache-from: type=gha,scope=frontend
-          cache-to: type=gha,mode=max,scope=frontend
+          set: |
+            api.tags=custotal-backend:ci
+            api.cache-from=type=gha,scope=api
+            api.cache-to=type=gha,mode=max,scope=api
+            web.tags=custotal-frontend:ci
+            web.cache-from=type=gha,scope=web
+            web.cache-to=type=gha,mode=max,scope=web
 
-      - name: Smoke test frontend image
-        # The API hostname is only resolvable in the Compose stack, so point it
+      - name: Smoke test the API image
+        # No database is available here, so this asserts the two build invariants
+        # that would otherwise only fail at run time:
+        #  1. the Prisma Client generated during the build resolves from the
+        #     image's runtime layout (it lives in the package source tree, not in
+        #     node_modules — @prisma/client is only a runtime shim);
+        #  2. the shared contract resolves through the workspace symlink. It is
+        #     TypeScript that Node strips at load time, and Node refuses to strip
+        #     types for files under node_modules — this proves the pnpm realpath
+        #     keeps the package outside that rule in the shipped image.
+        run: |
+          docker run --rm -w /app/apps/api --entrypoint node custotal-backend:ci \
+            --input-type=module -e "
+              const { PrismaClient } = await import('/app/apps/api/src/generated/prisma/client.ts');
+              if (typeof PrismaClient !== 'function') { throw new Error('prisma client missing'); }
+              const contracts = await import('@custotal/contracts/rbac');
+              if (!contracts.canEditRole('admin') || contracts.canEditRole('readonly')) { throw new Error('contract policy wrong'); }
+              console.log('prisma client ok; contracts ok');
+            "
+
+      - name: Smoke test the web image
+        # The `api` hostname is only resolvable in the Compose stack, so point it
         # at loopback for the probe; /healthz never touches the upstream.
         run: |
           trap 'docker rm -f custotal-web-smoke' EXIT
-          docker run -d --name custotal-web-smoke --add-host backend:127.0.0.1 -p 8080:8080 custotal-frontend:ci
+          docker run -d --name custotal-web-smoke --add-host api:127.0.0.1 -p 8080:8080 custotal-frontend:ci
           for attempt in $(seq 1 15); do
             if curl -fsS http://127.0.0.1:8080/healthz >/dev/null; then
-              echo "frontend is serving the SPA shell"
+              echo "web image is serving the SPA shell"
               exit 0
             fi
             sleep 2
           done
-          echo "frontend did not become healthy"
+          echo "web image did not become healthy"
           docker logs custotal-web-smoke
           exit 1

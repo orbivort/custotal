@@ -126,15 +126,21 @@ much you can **see**.
 
 | Role shown in the app | Can create, edit, and delete? | What they can see                                                                    |
 | --------------------- | ----------------------------- | ------------------------------------------------------------------------------------ |
-| **Administrator**     | Yes                           | Everything, plus the Admin area.                                                     |
-| **Manager**           | Yes                           | Everything across the team.                                                          |
-| **Sales Rep**         | Yes                           | The team's contacts and accounts; **only their own** deals, tasks, and interactions. |
+| **Administrator**     | Yes — any record              | Everything, plus the Admin area.                                                     |
+| **Manager**           | Yes — any record              | Everything across the team.                                                          |
+| **Sales Rep**         | Yes — their own records only  | The team's contacts and accounts; **only their own** deals, tasks, and interactions. |
 | **Read-Only**         | No — viewing only             | Everything across the team, but no edit buttons anywhere.                            |
 
-Two rules are worth memorizing:
+Three rules are worth memorizing:
 
-- **Contacts and accounts are shared.** Every signed-in user sees the full list,
-  regardless of role.
+- **Contacts and accounts are shared — for reading.** Every signed-in user sees the
+  full list, regardless of role.
+- **Editing follows ownership.** A Sales Rep can change an account they own, and a
+  contact they created or that belongs to one of their accounts. Managers and
+  administrators can change any record; a Sales Rep cannot hand a record to someone
+  else, and a contact outside their accounts is read-only for them (the server
+  returns "You do not have permission to modify…"). Opening an edit URL for a
+  record you may not change shows a permission message instead of the form.
 - **Deals, tasks, and interactions are "owner-scoped" for Sales Reps.** A Sales
   Rep sees only the deals they own, the tasks assigned to them, and the
   interactions they logged or are responsible for. Managers, administrators, and
@@ -233,6 +239,10 @@ Temporary passwords expire after several days. If yours has expired, use
 Reset links expire and work only once. The link in the email expires within the
 hour, so use it promptly.
 
+If **Forgot password?** is not on the sign-in page, password resets are turned
+off on your instance and the page says so instead: ask your administrator for a
+new password.
+
 ### 5.5 Changing your own password later
 
 1. Click your **name** in the top-right corner.
@@ -247,10 +257,11 @@ sign in again with the new password.
 Custotal has a left **sidebar** for navigation and a top bar for search and your
 account:
 
-- **Sidebar (left):** **Dashboard**, **Contacts**, **Accounts**, **Pipeline**,
-  **Tasks**, then a **Reports** group (**Pipeline by Stage**, **Win / Loss**), and
-  — for administrators — an **Admin** group (**Overview**, **Users & roles**,
-  **Pipeline stages**, **CSV import**, **Recovery**).
+- **Sidebar (left):** a **Workspace** group (**Dashboard**, **Contacts**,
+  **Accounts**, **Pipeline**, **Tasks**), then a **Reports** group (**Pipeline by
+  Stage**, **Win / Loss**), and — for administrators — an **Admin** group
+  (**Overview**, **Users & roles**, **Pipeline stages**, **CSV import**,
+  **Recovery**).
 - **Collapse the sidebar** with the chevron at its foot to gain screen space;
   Custotal remembers your choice.
 - **Top bar:** a global **Search** box (_"Search customers, deals, tasks…"_), a
@@ -258,6 +269,9 @@ account:
   your name menu with **Change password** and **Sign out**.
 - **Small screens:** the sidebar becomes a menu you open from the top bar, and
   search collapses to an icon that opens the full search page.
+- **Tablets:** from a tablet width up the sidebar stays on screen as a narrow
+  icon rail — same destinations, no menu to open. On a phone it is a menu; on a
+  desktop it is the full labelled sidebar.
 
 ---
 
@@ -268,12 +282,12 @@ name and summarizes your pipeline for today.
 
 **Four summary cards**
 
-| Card                   | What it tells you                                                   |
-| ---------------------- | ------------------------------------------------------------------- |
-| **Open pipeline**      | The total value of your open deals, and how many there are.         |
-| **Closing this month** | How many open deals are expected to close this month.               |
-| **Tasks due today**    | Your open follow-ups due today.                                     |
-| **Won this month**     | Revenue closed this month (won deals expected to close this month). |
+| Card                   | What it tells you                                           |
+| ---------------------- | ----------------------------------------------------------- |
+| **Open pipeline**      | The total value of your open deals, and how many there are. |
+| **Closing this month** | How many open deals are expected to close this month.       |
+| **Tasks due today**    | Your open follow-ups due today.                             |
+| **Won this month**     | Revenue from deals closed this month.                       |
 
 **Two working panels**
 
@@ -353,14 +367,17 @@ Buttons in the header:
 - **Edit** a contact from its page, change any fields, and click **Save changes**.
 - **Delete** a contact from its page and confirm. The contact disappears from the
   list and can be restored by an administrator for 30 days.
+- **Who can do this:** you can edit a contact you created, or one linked to an
+  account you own. Managers and administrators can edit any contact. The Edit and
+  Delete buttons are hidden when the record is not yours to change.
 
 ### 7.5 Exporting the list
 
 Click **Export** at the top of the Contacts list to download a CSV of the
 contacts currently in view — your search and filters are respected. The file has
 these columns: First name, Last name, Email, Phone, Job title, Company, Status,
-Last modified. Very large exports (tens of thousands of rows) are capped, so
-narrow the filters first if you need a specific set.
+Last modified. The export covers one page of results and the API returns at most
+100 contacts per request, so narrow the filters when you need a specific subset.
 
 ---
 
@@ -384,7 +401,8 @@ The Accounts list is shown as cards, each displaying the account name, industry
 1. Click **New account**.
 2. Fill in **Account name** (required), then optionally **Industry**, **Website**,
    **Phone**, **Billing address**, and **Notes**.
-3. Choose an **Owner** — it defaults to you.
+3. Choose an **Owner** — it defaults to you. A Sales Rep can only choose
+   themselves; managers and administrators can assign any teammate.
 4. Click **Create account**.
 
 ### 8.3 The account page
@@ -418,6 +436,9 @@ close date, stage, and value. Click one to open it.
 - **Edit** an account from its page and click **Save changes**.
 - **Delete** an account from its page and confirm. Like a contact, it is
   recoverable for 30 days.
+- **Who can do this:** Sales Reps can edit an account they own (and link or unlink
+  its contacts); the buttons are hidden on accounts owned by someone else.
+  Managers and administrators can edit any account.
 
 ### 8.5 Exporting the list
 
@@ -492,7 +513,14 @@ stage.
 
 Switch with the **Board** / **List** toggle. If you can see the whole team's
 deals, you also get an **Owner** filter; everyone gets a **Stage** filter and a
-running summary of deal count and total value.
+running summary of deal count and total value (set as the screen's headline
+figure, so it is the first number you read).
+
+A board wider than your screen becomes a sideways scroller and softens at
+whichever edge still has stages behind it. **Hide closed stages** narrows the
+board to the stages that are still open — and narrows the summary with it, so
+the total always describes what is on screen. Filtering to a closed stage shows
+that stage even while the toggle is on.
 
 **Creating a deal**
 
@@ -510,7 +538,8 @@ marks it as manual.
 **Moving a deal through the pipeline**
 
 Drag a card from one column to another — or use the **stage selector** on the
-card itself. Two behaviors to expect:
+card itself. **List** has the same selector on every row, so a deal can be moved
+without going back to the board. Two behaviors to expect:
 
 - If the target stage is typically closed as **lost**, Custotal asks you to
   confirm and lets you record a **loss reason** (_"Why was this deal lost?"_).
@@ -910,11 +939,20 @@ the dry run again.
 
 **The numbers in the Win / Loss report don't match what I expect.**
 Check the **Close date** range and the **Owner** filter. The report counts won
-and lost deals by their expected close date within the range you have set.
+and lost deals by the date the deal was actually closed, so use the **Close date**
+range to set the period you are reporting on.
 
 **Can I use Custotal on my phone?**
 Yes, in a mobile browser — the layout adapts and the sidebar becomes a menu. There
 is no separate mobile app.
+
+On a narrow screen the list filters fold behind a **Filters** button that counts
+how many are active, tables keep the name column in view while you scroll them
+sideways, and a record's form opens full screen rather than as a floating dialog.
+The pipeline's **List** is the one list that does not scroll sideways on a phone:
+each deal becomes a stacked row with its value, owner, close date, and stage
+selector. The **Board** keeps its columns and swipes; there is no drag gesture on
+a touch screen, so move deals with the stage selector.
 
 **Can our team run more than one pipeline?**
 No. Custotal has a single configurable pipeline per workspace, by design.
@@ -983,5 +1021,4 @@ every account.
 - For access, role, pipeline-configuration, or data-recovery questions, ask your
   workspace **administrator**.
 - For how the server is run, configured, backed up, or upgraded, see
-  [Self-hosting](self-hosting.md) and the
-  [operations notes](../packages/backend/docs/operations-notes.md).
+  [Self-hosting](self-hosting.md).

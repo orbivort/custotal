@@ -9,14 +9,17 @@
 //   BACKUP_RETENTION_DAYS=7 pnpm docker:backup          # override the 30-day window
 //   BACKUP_DIR=./temp/dumps pnpm docker:backup          # override the destination
 //
-// Restore procedure: packages/backend/docs/restore-procedure.md
+// Restore procedure: apps/api/docs/restore-procedure.md
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const COMPOSE = ['compose', '--env-file', '.env.docker'];
+// The stack lives in docker/compose.yaml; `cwd` is the repository root so the
+// relative `-f` and `--env-file` arguments resolve the same way the pnpm
+// `docker:*` scripts do.
+const COMPOSE = ['compose', '-f', 'docker/compose.yaml', '--env-file', '.env.docker'];
 const SERVICE = 'db';
 
 const BACKUP_DIR = resolve(ROOT, process.env.BACKUP_DIR ?? 'backups');
