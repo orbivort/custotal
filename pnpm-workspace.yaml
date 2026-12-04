@@ -27,7 +27,7 @@ packages:
 # a plain range in that app's manifest — the catalog is not a dependency dump.
 catalog:
   typescript: ^6.0.3
-  '@types/node': ^24.19.2
+  '@types/node': ^24.19.4
   # Vitest and its satellite packages MUST share one version across the whole
   # workspace; the catalog guarantees that for root + every package. Bump both
   # entries in the SAME commit: @vitest/coverage-v8 declares an EXACT peer on
@@ -46,7 +46,7 @@ catalog:
   # runtime is how JSX prop types silently diverge from the component behaviour.
   react: ^19.3.1
   react-dom: ^19.3.1
-  '@types/react': ^19.3.0
+  '@types/react': ^19.3.3
   '@types/react-dom': ^19.3.0
 
   # Build chain. Vite's major is pinned to the version the Vitest overrides and
