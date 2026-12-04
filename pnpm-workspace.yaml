@@ -63,7 +63,7 @@ catalog:
   '@testing-library/jest-dom': ^7.0.1
   '@testing-library/react': ^16.3.0
   '@testing-library/user-event': ^14.6.13
-  msw: ^2.7.0
+  msw: ^3.0.7
 
   # Lint / format stack: the root owns these today, and any package that grows
   # its own lint step must use the same instances (ESLint resolves plugins from
