@@ -8,7 +8,8 @@ Custotal is a pnpm monorepo: two deployable apps plus one shared library that ho
 
 Dependencies point one way (apps → packages). The two apps never import each other, so anything they
 must agree on lives in `packages/contracts` — see [The shared contract](#the-shared-contract). The
-workspace layout, build graph and Docker setup are documented in [monorepo.md](monorepo.md).
+workspace layout and contributor workflow are in [CONTRIBUTING.md](../CONTRIBUTING.md); the container
+build graph and deployment files are in [docker/README.md](../docker/README.md).
 
 This document is the public entry point to the design.
 
@@ -46,8 +47,9 @@ serializes them and maps Prisma errors (`P2002` → conflict, `P2003` → in_use
 ### Authentication and authorization
 
 Sessions are database-backed: the client holds an opaque token in the HttpOnly `ct_session` cookie,
-and only its SHA-256 digest is stored (`Session.tokenHash`). `sessionLoader` slides an 8-hour idle
-window. Guards (`requireUser`, `requireCanEdit`, `requireAdmin`, `authedUser`) live in
+and only its SHA-256 digest is stored (`Session.tokenHash`). The digest is a lookup index over a
+high-entropy random token, not a password KDF — there is no guessable input to slow down — and
+passwords are hashed with bcrypt. `sessionLoader` slides an 8-hour idle window. Guards (`requireUser`, `requireCanEdit`, `requireAdmin`, `authedUser`) live in
 `src/middleware/auth.ts`. The rules they apply live in `packages/contracts/src/rbac.ts` and are
 re-exported by `src/lib/rbac.ts`, because the SPA has to apply the same rules to decide which
 controls to render:
@@ -73,8 +75,8 @@ never owner-scoped for contacts and accounts: both lists stay visible team-wide.
 - Updates carry the client's `updatedAt`; services call `assertNoConflict`
   (`src/lib/validation.ts`, server-only — it throws the API's `errors.conflict()`) to return `409`
   on a stale write. The guard takes a lazy `() => toX(row)` serializer, so the stored record is
-  returned in `error.current` (FR-CC-13) only on the conflict path; the SPA turns it into a
-  load-latest / re-apply prompt.
+  returned in `error.current` only on the conflict path; the SPA turns it into a load-latest /
+  re-apply prompt.
 - Soft deletes are used throughout, with a 30-day purge window.
 
 Prisma 7 requires a driver adapter — `src/db.ts` uses `@prisma/adapter-pg`, and datasource URLs live
@@ -90,9 +92,10 @@ sources directly via type stripping, and the backend tsconfig sets `moduleResolu
 
 ### Entry and routing
 
-`src/main.tsx` renders `<App/>`; MSW boots only when `import.meta.env.DEV && env.mocksEnabled`.
-`src/App.tsx` is the single route table (React Router data router). Pages are `lazy()`-loaded per
-chunk, and `RequireAuth` / `RequireRole role="admin"` gate whole trees.
+`src/main.tsx` renders `<App/>`; MSW boots only in a development or `demo` build, and only when
+`env.mocksEnabled` — see [Mock Service Worker](#mock-service-worker). `src/App.tsx` is the single
+route table (React Router data router). Pages are `lazy()`-loaded per chunk, and `RequireAuth` /
+`RequireRole role="admin"` gate whole trees.
 
 ### Data flow
 
@@ -122,9 +125,12 @@ All Vite variables are parsed once in `src/config/env.ts` (`env.apiBaseUrl`, `en
 
 ### Mock Service Worker
 
-MSW is a dev-only opt-in (`VITE_ENABLE_MOCKS=true`). Handlers live in `src/mocks/handlers/*` and
-persist to a localStorage-backed store. Gating on the statically replaced `import.meta.env.DEV` lets
-the bundler drop the entire mock graph from production builds.
+MSW never ships in a production bundle. `src/main.tsx` gates the boot on
+`if (import.meta.env.DEV || import.meta.env.MODE === 'demo')` and then on `env.mocksEnabled`;
+`src/config/env.ts` resolves that flag as `VITE_ENABLE_MOCKS` in development and `true` for a `demo`
+build, which is the one bundle intentionally published without a backend. Both operands are
+statically replaced by Vite, so a normal production build folds the condition to `false` and the
+bundler drops the entire mock graph.
 
 ## The shared contract
 
@@ -194,5 +200,4 @@ Four services make up the stack — `db`, one-shot `migrate`, `api`, `web` (ngin
 proxying `/api`) — defined in `docker/compose.yaml`. Development stacks and the build contract live
 next to it in `docker/`; see [docker/README.md](../docker/README.md). See
 [Self-hosting](self-hosting.md) and
-[operations notes](../apps/api/docs/operations-notes.md) for the constraints and the
-runbook.
+[known limitations](../apps/api/docs/operations-notes.md) for the constraints.

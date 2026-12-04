@@ -6,7 +6,8 @@
 // mirror the admin guards (`purgeTrashOpportunity`, `purgeTrashTask`,
 // `purgeTrashContact`, `purgeTrashAccount`).
 //
-// Design constraints (see ADR-0007 in docs/operations-notes.md):
+// Design constraints (see docs/operations-notes.md, "Why the purge is
+// in-process and the backup is not"):
 // - Runs OUT OF PROCESS as a maintenance job (scripts/purge.ts), never on the
 //   request path, so it cannot contend with request serving for the event loop or
 //   the Prisma connection pool.

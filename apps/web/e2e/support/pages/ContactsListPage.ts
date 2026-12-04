@@ -15,7 +15,9 @@ export class ContactsListPage {
     this.search = page.getByLabel('Search contacts');
     this.statusFilter = page.getByLabel('Filter by status');
     this.newContactLink = page.getByRole('link', { name: 'New contact' });
-    this.emptyState = page.getByText('No contacts found');
+    // A search/filter that matches nothing is its own state ("No contacts yet" is
+    // the unfiltered one), so the locator names the filtered placeholder.
+    this.emptyState = page.getByText('No contacts match these filters');
   }
 
   async goto(): Promise<void> {

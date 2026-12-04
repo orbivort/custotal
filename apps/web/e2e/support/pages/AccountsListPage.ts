@@ -14,7 +14,8 @@ export class AccountsListPage {
     this.search = page.getByLabel('Search accounts');
     // `/accounts/new` is also an `/accounts/` href, so exclude it explicitly.
     this.newAccountLink = page.locator('a[href$="/accounts/new"]');
-    this.emptyState = page.getByText('No accounts found');
+    // See ContactsListPage: the filtered placeholder, not the empty workspace.
+    this.emptyState = page.getByText('No accounts match these filters');
   }
 
   async goto(): Promise<void> {

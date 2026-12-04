@@ -70,14 +70,14 @@ Common status codes: `200` OK, `201` Created, `400` validation error, `401` unau
 
 All routes require **User**; writes require **Editor**.
 
-| Method | Path                       | Purpose                                             |
-| ------ | -------------------------- | --------------------------------------------------- |
-| GET    | `/api/contacts`            | List with search, owner/letter filters, and paging. |
-| GET    | `/api/contacts/:id`        | Fetch one contact.                                  |
-| POST   | `/api/contacts`            | Create.                                             |
-| PATCH  | `/api/contacts/:id`        | Update (expects `updatedAt`).                       |
-| DELETE | `/api/contacts/:id`        | Soft delete.                                        |
-| GET    | `/api/contacts/:id/export` | Single-contact JSON export (GDPR-lite).             |
+| Method | Path                       | Purpose                                                  |
+| ------ | -------------------------- | -------------------------------------------------------- |
+| GET    | `/api/contacts`            | List with search, owner/letter filters, and paging.      |
+| GET    | `/api/contacts/:id`        | Fetch one contact.                                       |
+| POST   | `/api/contacts`            | Create.                                                  |
+| PATCH  | `/api/contacts/:id`        | Update (expects `updatedAt`).                            |
+| DELETE | `/api/contacts/:id`        | Soft delete.                                             |
+| GET    | `/api/contacts/:id/export` | Single-record JSON export (data-subject request helper). |
 
 List query parameters include `q`, `owner`, `letter`, `sort`, `page`, and `pageSize`; see
 `contact-routes.ts` for the authoritative set.

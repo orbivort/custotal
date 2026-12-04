@@ -216,9 +216,12 @@ export default function AccountFormPage() {
               />
             </Field>
             <Field label="Website" htmlFor="website">
+              {/* Not `type="url"`: the field (and the placeholder below) takes a
+                  bare hostname such as `example.com`, which the browser rejects
+                  as an invalid URL and then silently refuses to submit the form.
+                  `inputMode` still asks a phone for the URL keyboard. */}
               <Input
                 id="website"
-                type="url"
                 inputMode="url"
                 autoComplete="url"
                 spellCheck={false}

@@ -57,8 +57,8 @@ Out of scope:
 Custotal is self-hosted and single-tenant. For operators, the relevant hardening guidance is
 maintained in:
 
-- [`apps/api/docs/operations-notes.md`](apps/api/docs/operations-notes.md) — security
-  behavior, defaults, and single-instance limitations.
+- [`apps/api/docs/operations-notes.md`](apps/api/docs/operations-notes.md) — single-instance
+  constraints and known limitations.
 - [`docs/self-hosting.md`](docs/self-hosting.md) — production configuration checklist.
 
 Key properties: opaque database-backed sessions (only the token digest is stored), HttpOnly/Secure
@@ -67,10 +67,9 @@ security headers, and no PII in production logs.
 
 ## Automated scanning
 
-- **CodeQL** (security-extended) on every push and pull request, plus weekly. The
-  evaluated alerts — fixed, and the few reviewed false positives suppressed in
-  `.github/codeql/codeql-config.yml` — are recorded in
-  `apps/api/docs/operations-notes.md` (§9).
+- **CodeQL** (security-extended) on every push and pull request, plus weekly. Findings are
+  triaged and either fixed or documented as reviewed false positives in the CodeQL
+  configuration.
 - **Dependency review** on pull requests — fails on high-severity advisories and GPL/AGPL-family
   licenses.
 - **`pnpm audit`** weekly on the full lockfile.

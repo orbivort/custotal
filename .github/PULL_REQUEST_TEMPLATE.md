@@ -22,3 +22,9 @@
 -
 -
 -
+
+## Quality gate
+
+<!-- CI runs the same checks; see CONTRIBUTING.md#quality-gate -->
+
+- [ ] `pnpm check && pnpm test` passes locally

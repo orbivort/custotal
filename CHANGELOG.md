@@ -15,38 +15,76 @@ before upgrading.
 
 ### Added
 
-- **BREAKING**: **One settings file for development** — a single `.env` at the project root
-  now serves the web app, the API, the database commands and the development containers, so their
-  ports and addresses can no longer disagree. Copy the new `.env.example` to `.env` to get started.
-- **Built-in development database** — `pnpm docker:db:up` starts the PostgreSQL 18 container the app
-  expects, on port 5433 in the supplied template so it does not collide with a database already
-  running on your machine. `pnpm docker:db:stop` shuts it down, and `DATABASE_URL` still points the
-  app at a database you manage yourself.
+- **BREAKING**: **One settings file for development** — the web app, the API, the database commands
+  and the development containers now read the same `.env` at the project root, so their ports and
+  addresses can no longer disagree and there is one file to edit instead of several. Copy the new
+  `.env.example` to `.env`; the per-app env files the old layout used are no longer read.
+- **Built-in development database** — `pnpm docker:db:up` starts the PostgreSQL 18 container the
+  application expects, so no database server has to be installed first and the data survives a
+  stop and start. The supplied template publishes it on port 5433 so it does not collide with a
+  database already running on your machine; `pnpm docker:db:stop` shuts it down, and `DATABASE_URL`
+  still points the app at a database you manage yourself.
 - **Containerized development** — `pnpm docker:dev` runs both apps with live reload inside
-  containers, and `pnpm docker:parity` runs the production images with developer defaults (ports
-  published, cookie not marked secure) so a build can be inspected before it ships.
+  containers, so an edit is picked up without rebuilding the images, and `pnpm docker:parity` runs
+  the production images with developer defaults (ports published, cookie not marked secure) so a
+  build can be inspected before it ships.
+- **Deal close time** — an opportunity now records the instant it entered a won or lost stage, and
+  the deal page shows that date and who closed it. The win/loss report and the dashboard's
+  won-this-month figure count a deal in the month it closed rather than the month it was forecast
+  for, so a deal closed in March but forecast for June is counted in March. Moving between two
+  closed stages keeps the original instant, and reopening the deal clears it.
+- **Recover a stale edit** — a save refused because someone else changed the record first now
+  returns the stored record, and the contact, account and interaction forms offer to load it or to
+  save your version on top, so a concurrent edit no longer costs you the text you typed. Neither
+  choice runs on its own: nothing is overwritten until you pick one.
+- **Editing follows ownership** — contacts and accounts stay readable team-wide but are writable
+  only by their owner, while managers and administrators may change any record and a sales rep
+  cannot hand one to a colleague. Edit and Delete are no longer offered on records you may not
+  change, so the app stops presenting actions the server would refuse.
+- **Keyboard-navigable search** — the global search box exposes its grouped results as a list that
+  the arrow keys, Enter and Escape drive without leaving the input, and the highlighted result is
+  announced to screen readers, so search works without a mouse.
+- **Layout that fits the screen** — pages hold a centred, readable column on wide monitors, the
+  sidebar becomes an icon rail from tablet width up, list filters fold behind a button that counts
+  the active ones on a phone, tables keep their name column in view while scrolling sideways,
+  dialogs open edge to edge on a phone, and the pipeline's list stacks each deal instead of
+  scrolling, so the app is usable on whatever device is to hand.
+- **Pipeline controls that match the question** — a board wider than the screen scrolls sideways
+  and softens at the edge that still holds stages, **Hide closed stages** narrows the board and the
+  total beside it together, the total is set in whole currency and is the first number on the page,
+  and the list view gains the stage selector, so a deal can be moved and forecast without switching
+  views.
+- **Empty states that say what to do next** — an empty list, report or dashboard panel now shows an
+  icon, a headline and one clear action, with a quieter second path where there is one and an
+  all-clear variant where nothing is wrong, so a blank screen looks intentional instead of broken.
 
 ### Changed
 
 - **BREAKING**: **New project layout** — the API lives in `apps/api`, the web app in `apps/web`, and
-  the roles, permissions and field checks the two share in `packages/contracts`. Commands and
-  documentation follow the new paths; nothing changes in the running application.
+  the roles, permissions and field checks the two share in `packages/contracts`. Only paths in
+  commands, CI and documentation move; the running application and its API responses are
+  unchanged.
 - **BREAKING**: **Docker files in one place** — the Compose files, the build definition and the
   development Dockerfile moved into `docker/`. A `docker compose` command typed by hand now needs
   `-f docker/compose.yaml` and `--env-file .env.docker`; the `pnpm docker:*` shortcuts already pass
-  both. Live reload is now `pnpm docker:dev`, and the old stack that ran production images with
-  development settings is `pnpm docker:parity`.
-- **Database settings are combined** — the connection is built from the `POSTGRES_*` values,
-  so a password containing `#`, `/`, `%` or `@` no longer breaks it, and the only difference between
-  a laptop and a container is the host name. Setting `DATABASE_URL` still overrides the result.
+  both, so no new flags are needed. Live reload is now `pnpm docker:dev`, and the stack that runs
+  production images with development settings is `pnpm docker:parity`.
+- **Database settings are combined** — a database password containing `#`, `/`, `%` or `@` no
+  longer breaks the connection, because it is assembled from the `POSTGRES_*` values and encoded
+  instead of pasted into a URL by hand. A laptop and a container now differ only in the host name,
+  and `DATABASE_URL` still overrides the derived value.
 
 ### Security
 
 - **BREAKING**: **Default database passwords are refused** — in production the API now declines to
-  start when the database password is one of the published examples, instead of only warning about
-  it.
-- **Secrets cannot reach the browser** — `pnpm check:env` fails when a browser-exposed (`VITE_`)
-  setting looks like a credential or carries one inside a URL.
+  start when the database password is one of the published examples (`custotal`, `postgres`,
+  `password`, `changeme`, `change_me`, `secret`) instead of only warning about it, so a copied
+  template value cannot reach a deployment by accident. An existing volume keeps the password it
+  was created with, so change it in the database or recreate the volume.
+- **Secrets cannot reach the browser** — a setting prefixed `VITE_` is baked into the browser bundle
+  at build time, so `pnpm check:env` now fails when such a key is named like a credential or its
+  value carries one inside a URL. It runs before `docker:build` and `docker:up`, so a secret is
+  caught before it can be shipped.
 
 ## [1.0.4] - 2026-11-24
 

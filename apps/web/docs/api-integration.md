@@ -6,18 +6,9 @@ the integration without scattering requests across components.
 
 ## Data flow
 
-```
-Pages & shared components          (features/*, components/*)
-        │  import typed functions
-        ▼
-Per-domain service modules         (features/*/*Api.ts)  → own all '/api/...' paths
-        │
-        ▼
-HTTP client                        (src/lib/api.ts)  → base URL + credentials
-        │
-        ├── real mode  → Vite dev proxy '/api' → backend :4000   (or VITE_API_BASE_URL)
-        └── mock mode  → MSW browser worker intercepts '/api/*'  (dev only)
-```
+The request path — page → service module → HTTP client → real or mock transport — is
+diagrammed once, in [Architecture → Data flow](../../../docs/architecture.md#data-flow). This
+document covers only what is specific to the toggle and to mock/real parity.
 
 - **Service modules are the only place that imports the `api` client or writes
   endpoint paths.** No page or shared component should contain a `/api/...`
@@ -26,8 +17,8 @@ HTTP client                        (src/lib/api.ts)  → base URL + credentials
   (`useQuery` for reads, `useMutation` for submissions) and render the shared
   `Feedback` components (`LoadingBlock`, `ErrorBanner`, `EmptyState`) plus
   `useToast` for action results.
-- Domain/DTO types live in `src/types/domain.ts`; every service module returns
-  those shared types.
+- Domain/DTO types come from `@custotal/contracts/domain`; every service module
+  returns those shared types.
 
 ## Data source toggle (`VITE_ENABLE_MOCKS`)
 
@@ -138,19 +129,17 @@ To add an endpoint:
 1. Add the function to the matching `*Api.ts` (typed request/response, uses the
    shared client). Keep path building — including query strings via
    `toQueryString` from `src/lib/api.ts` — inside the module.
-2. Import the shared DTO into `src/types/domain.ts` if it is a new payload
-   shape; otherwise reuse existing types.
+2. Add or reuse the shared DTO in `@custotal/contracts/domain` if it is a new
+   payload shape; the contract file is the only type source.
 3. Call the function from the component through `useQuery`/`useMutation`, never
    `api` directly.
 
 ### Mock/real parity
 
-MSW handlers mirror the real backend contract. One historical drift was fixed
-during this integration: pipeline-stage administration lives on the real
-backend at `/api/admin/stages*`, so the MSW admin handlers now intercept those
-paths too (they previously used `/api/stages`). Keep the two in sync whenever
-the backend contract changes: update the service module **and** the matching
-handler under `src/mocks/handlers/`.
+MSW handlers mirror the real backend contract, path for path — including
+pipeline-stage administration, which lives at `/api/admin/stages*`. Keep the two
+in sync whenever the backend contract changes: update the service module **and**
+the matching handler under `src/mocks/handlers/`.
 
 ## Error handling, loading states, and data fetching
 
@@ -191,14 +180,17 @@ pnpm test
 pnpm --filter @custotal/web build
 ```
 
-Then confirm the mock code was not bundled:
+Then confirm the mock code was not bundled, using the marker in
+`src/mocks/db/store.ts` (`custotal-db-v5-<currency>`):
 
 ```bash
-findstr /S /M /C:"custotal-db-v5-" apps/web/dist
+findstr /S /M /C:"custotal-db-v5-" apps\web\dist        # Windows
+grep -rl "custotal-db-v5-" apps/web/dist                # POSIX
 ```
 
 No matches means the production bundle is MSW-free. The demo build
 (`pnpm build:demo`) is the opposite case and must match, because that bundle has
-no backend to fall back on. To exercise the real API locally: start the backend
-(`pnpm backend:dev`) and the frontend (`pnpm dev`); to exercise mocks, create a
-root `.env` with `VITE_ENABLE_MOCKS=true` and start `pnpm dev`.
+no backend to fall back on. To exercise the real API locally, start both dev
+servers with `pnpm dev` (or the API alone with `pnpm --filter @custotal/api dev`);
+to exercise mocks, create a root `.env` with `VITE_ENABLE_MOCKS=true` and start
+`pnpm dev`.

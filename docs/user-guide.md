@@ -282,12 +282,12 @@ name and summarizes your pipeline for today.
 
 **Four summary cards**
 
-| Card                   | What it tells you                                                   |
-| ---------------------- | ------------------------------------------------------------------- |
-| **Open pipeline**      | The total value of your open deals, and how many there are.         |
-| **Closing this month** | How many open deals are expected to close this month.               |
-| **Tasks due today**    | Your open follow-ups due today.                                     |
-| **Won this month**     | Revenue closed this month (won deals expected to close this month). |
+| Card                   | What it tells you                                           |
+| ---------------------- | ----------------------------------------------------------- |
+| **Open pipeline**      | The total value of your open deals, and how many there are. |
+| **Closing this month** | How many open deals are expected to close this month.       |
+| **Tasks due today**    | Your open follow-ups due today.                             |
+| **Won this month**     | Revenue from deals closed this month.                       |
 
 **Two working panels**
 
@@ -376,8 +376,8 @@ Buttons in the header:
 Click **Export** at the top of the Contacts list to download a CSV of the
 contacts currently in view — your search and filters are respected. The file has
 these columns: First name, Last name, Email, Phone, Job title, Company, Status,
-Last modified. Very large exports (tens of thousands of rows) are capped, so
-narrow the filters first if you need a specific set.
+Last modified. The export covers one page of results and the API returns at most
+100 contacts per request, so narrow the filters when you need a specific subset.
 
 ---
 
@@ -939,7 +939,8 @@ the dry run again.
 
 **The numbers in the Win / Loss report don't match what I expect.**
 Check the **Close date** range and the **Owner** filter. The report counts won
-and lost deals by their expected close date within the range you have set.
+and lost deals by the date the deal was actually closed, so use the **Close date**
+range to set the period you are reporting on.
 
 **Can I use Custotal on my phone?**
 Yes, in a mobile browser — the layout adapts and the sidebar becomes a menu. There
@@ -1020,5 +1021,4 @@ every account.
 - For access, role, pipeline-configuration, or data-recovery questions, ask your
   workspace **administrator**.
 - For how the server is run, configured, backed up, or upgraded, see
-  [Self-hosting](self-hosting.md) and the
-  [operations notes](../apps/api/docs/operations-notes.md).
+  [Self-hosting](self-hosting.md).

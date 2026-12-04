@@ -162,76 +162,36 @@ change per pull request is easier to review and land.
 Dependabot proposals have a fixed shape, configured in
 [`.github/dependabot.yml`](.github/dependabot.yml):
 
-- **One grouped pull request per week** carries every minor and patch update across the workspace:
-  `workspace-non-major`, `backend-base-image`, `frontend-base-image`, `compose-images`, and
-  `github-actions`. The npm entry sits at the repository root and covers the root manifest plus
-  `packages/*`.
+- **One grouped pull request per week** carries every minor and patch update across the workspace.
 - **Major updates arrive as individual pull requests.** They match no group by design, so treat each
   one as a migration: read the upstream breaking-change notes and land it on its own.
 - **Security updates are never grouped** and skip the release cooldown, so they open on their own and
   should not wait for the weekly batch.
 
-That single root npm entry is deliberate, not cosmetic. pnpm keeps one shared `pnpm-lock.yaml` and
-resolves `catalog:` specifiers through `pnpm-workspace.yaml`, and Dependabot only carries out that
-workspace-aware update when the entry starts at the root. A per-package entry such as
-`/apps/web` resolves in isolation, fails before it can write the lockfile, and still opens
-a manifest-only pull request — which then fails CI on `pnpm install --frozen-lockfile` with
-`ERR_PNPM_OUTDATED_LOCKFILE`. If such a pull request ever appears, close it and let the root-grouped
-one carry the bump.
-
 A consolidated pull request must never contain a major bump. If one shows up inside a group, the
-group rules have drifted from the intent above — fix `dependabot.yml` in that pull request instead of
-merging the mix.
-
-Because the batch spans the workspace, a single CI run covers the three manifests, the catalog, and
-the lockfile together. One red check (or a `dependency-review` failure on one bump) blocks every
-non-major update that week. Exclude the offending dependency with `exclude-patterns` and let the rest
-land, rather than closing the whole group.
+group rules have drifted from that intent — fix `dependabot.yml` in that pull request instead of
+merging the mix. If a single bump breaks the batch, exclude that dependency with `exclude-patterns`
+and let the rest land rather than closing the whole group.
 
 ## Release process
 
-Releases are cut by two workflows that hand off to a third, so a release is a reviewable pull request
-rather than a command run on someone's laptop:
+Releases are cut by the workflows under [`.github/workflows/`](.github/workflows) —
+`release-prepare.yml`, `release-finalize.yml` and `release.yml` — so a release is a reviewable pull
+request rather than a command run on a maintainer's laptop:
 
-1. **Prepare** — a maintainer dispatches
-   [`Release: prepare`](.github/workflows/release-prepare.yml) with the next SemVer version (for
-   example `1.1.0`). It refuses a version whose tag already exists, rewrites `version` in
-   `package.json`, `apps/api/package.json` and `apps/web/package.json`, drafts a
-   Keep a Changelog entry from the Conventional Commits merged since the previous release tag, pushes
-   `release/vX.Y.Z`, and opens a `chore(release): vX.Y.Z` pull request. A `## [Unreleased]` section in
-   `CHANGELOG.md` is renamed in place to the new version, so hand-written prose staged under it
-   survives verbatim; when the file has no such section, the new entry is inserted above the previous
-   release.
+1. **Prepare** — a maintainer dispatches `Release: prepare` with the next SemVer version (for example
+   `1.1.0`). It refuses a version whose tag already exists, bumps the root `package.json` version,
+   drafts the `CHANGELOG.md` entry from the `## [Unreleased]` section, pushes `release/vX.Y.Z`, and
+   opens a `chore(release): vX.Y.Z` pull request.
 2. **Review and merge** — edit the changelog on the pull request branch, then merge. **Merging is the
    approval**: nothing is tagged or published before that point.
-3. **Finalize and publish** — the merged pull request triggers
-   [`Release: finalize`](.github/workflows/release-finalize.yml), which verifies that the merged
-   tree really carries the requested version and a matching `## [X.Y.Z]` changelog section, tags the
-   merge commit with an annotated `vX.Y.Z`, and drives the
-   [`Release`](.github/workflows/release.yml) workflow. That publishes the GitHub Release with notes
-   extracted from `CHANGELOG.md` and pushes the `custotal-backend`,
-   `custotal-backend:<tag>-tools` and `custotal-frontend` images to GHCR.
+3. **Finalize and publish** — the merged pull request triggers `Release: finalize`, which verifies
+   that the merged tree carries the requested version and a matching changelog section, tags the merge
+   commit, publishes the GitHub Release with notes extracted from `CHANGELOG.md`, and pushes the
+   `custotal-backend` and `custotal-frontend` images to GHCR.
 
-A release branch is validated by its own CI run, which starts when the pull request opens and re-runs
-on every commit pushed to `release/vX.Y.Z`. Because that pull request is authored by a bot, GitHub
-holds its CI and Security runs until a maintainer approves them, so approve each held run as part of
-the review. Tagging does not wait for the merge commit's own CI run either: a clean merge changes no
-content, so the tagged tree is the one the pull request already validated.
-
-Changes to the release tooling (`.github/workflows/`) go through a pull request like any other change.
-Pushing them straight to `main` skips review and the `dependency-review` job, which only runs on pull
-requests.
-
-Recovering from a partial or failed release:
-
-- **A failed publish**, such as a failed image build: re-run `Release: finalize`. It is idempotent — an
-  existing tag is verified against the merge commit instead of being recreated — and re-drives the
-  publish pipeline.
-- **A bad draft, or a version that was never merged**: dispatch `Release: prepare` again with the same
-  version to rebuild the branch and refresh the pull request. That rebuilds the branch from `base`, so
-  edit only through the pull request.
-- **Republishing an existing tag**: dispatch the `Release` workflow against the tag — select the tag in
-  the "Use workflow from" dropdown, or run `gh workflow run release.yml --ref vX.Y.Z -f tag=vX.Y.Z`.
+Changes to the release tooling go through a pull request like any other change: pushing them straight
+to `main` skips review and the `dependency-review` job, which only runs on pull requests.
 
 ## Reporting security issues
 

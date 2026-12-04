@@ -21,6 +21,20 @@
 # attestation, and every tag is derived from the release ref, so a self-hoster
 # pins one `CUSTOTAL_TAG` for the whole stack — see docs/self-hosting.md.
 #
+# Publishing is followed by verification, because a green build is not evidence
+# that the tag a self-hoster will pull is usable: the job asserts both platform
+# manifests exist, smoke-tests the *published* tags (the `tools` image is the
+# only migration path and is never built by ci.yml), scans each image for
+# unfixed CRITICAL vulnerabilities, and signs the digests keyless with Sigstore.
+# Any failure marks the run red; nothing is signed that did not pass.
+#
+# The Release notes stay curated: the changelog section is published untouched,
+# and the image block is appended to the body afterwards — only once the digests
+# have been verified, scanned and signed — between HTML markers, so a republish
+# replaces that block instead of stacking a second copy. Notes therefore answer
+# both halves of the question a self-hoster asks: what changed, and exactly which
+# artifact to run.
+#
 # The action's implicit `latest` tag is switched off on every image (the
 # `flavor` blocks below). `latest` is never suffixed by the `-tools` flavor, so
 # it would exist for the API and the SPA but not for the `tools` image, which
@@ -29,8 +43,8 @@
 # at all. Releases therefore publish only immutable tags (`v1.0.0`, `1.0.0`,
 # `1.0` and their `-tools` counterparts).
 #
-# The `gh` CLI is preinstalled on GitHub-hosted runners, so no third-party
-# release action is required.
+# The `gh` CLI is preinstalled on GitHub-hosted runners, so publishing the
+# Release itself needs no third-party action.
 #
 # Also dispatched by release-finalize.yml once a release pull request is
 # merged: a tag pushed with GITHUB_TOKEN does not trigger other workflows, so
@@ -190,11 +204,31 @@ jobs:
   images:
     name: Publish container images (GHCR)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # Raised from 45: the job now pulls every published tag back (verification,
+    # smoke test, scan) on top of the multi-arch build itself.
+    timeout-minutes: 60
     needs: release
     permissions:
-      contents: read
+      # `contents: write` is used by exactly one step, the last one, which
+      # appends the generated "Container images" section to the Release notes.
+      # Nothing else in this job touches the repository, the tag or the release
+      # assets, and the token expires with the run.
+      contents: write
       packages: write
+      # Keyless signing: cosign exchanges this OIDC token for a short-lived
+      # Sigstore certificate, so no signing key exists to leak or rotate. The
+      # resulting signature is bound to this workflow's identity and the exact
+      # image digest.
+      id-token: write
+    env:
+      BACKEND_IMAGE: ghcr.io/${{ github.repository_owner }}/custotal-backend
+      FRONTEND_IMAGE: ghcr.io/${{ github.repository_owner }}/custotal-frontend
+      # Vulnerability scanner, run as a container so the job does not depend on a
+      # third-party action's release cadence. The tag floats deliberately — a
+      # scanner frozen at an old release cannot see this week's advisories — and
+      # can be pinned per repository with the `TRIVY_IMAGE` variable when the
+      # reproducibility of the scan matters more than its coverage.
+      TRIVY_IMAGE: ${{ vars.TRIVY_IMAGE || 'aquasecurity/trivy:latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v4
@@ -207,11 +241,55 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Build inputs are resolved once, from the file that owns each value,
+      # instead of being restated in three build steps that can drift:
+      #   NODE_VERSION           `.nvmrc` — the same value `pnpm check:toolchain`
+      #                          holds every Dockerfile ARG in sync with.
+      #   NGINX_VERSION          repository variable; omitted when unset. It must
+      #                          never be passed as an empty string: the value is
+      #                          interpolated into a FROM line, and `nginx:-alpine`
+      #                          is an unparseable reference.
+      #   VITE_DEFAULT_CURRENCY  repository variable. It is the only
+      #                          environment-specific setting a released SPA can
+      #                          carry, because Vite inlines it at build time;
+      #                          every other setting is read by the API at run
+      #                          time from the deployment environment (see
+      #                          docs/self-hosting.md#configuration).
+      - name: Resolve build inputs
+        id: inputs
+        env:
+          NGINX_VERSION: ${{ vars.NGINX_VERSION }}
+          VITE_DEFAULT_CURRENCY: ${{ vars.VITE_DEFAULT_CURRENCY }}
+        run: |
+          set -euo pipefail
+          node_version="$(tr -d '[:space:]' < .nvmrc)"
+          if [[ -z "${node_version}" ]]; then
+            echo "::error::.nvmrc is empty; NODE_VERSION cannot be derived."
+            exit 1
+          fi
+          {
+            echo 'api_args<<API_ARGS'
+            echo "NODE_VERSION=${node_version}"
+            echo 'API_ARGS'
+          } >> "${GITHUB_OUTPUT}"
+          {
+            echo 'web_args<<WEB_ARGS'
+            echo "NODE_VERSION=${node_version}"
+            if [[ -n "${NGINX_VERSION:-}" ]]; then
+              echo "NGINX_VERSION=${NGINX_VERSION}"
+            fi
+            if [[ -n "${VITE_DEFAULT_CURRENCY:-}" ]]; then
+              echo "VITE_DEFAULT_CURRENCY=${VITE_DEFAULT_CURRENCY}"
+            fi
+            echo 'WEB_ARGS'
+          } >> "${GITHUB_OUTPUT}"
+          echo "NODE_VERSION=${node_version} (from .nvmrc)"
+
       - name: Derive backend image metadata
         id: meta-backend
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository_owner }}/custotal-backend
+          images: ${{ env.BACKEND_IMAGE }}
           # Released tags only — see the header for why `latest` is off.
           flavor: |
             latest=false
@@ -220,13 +298,15 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=${{ env.RELEASE_TAG }}
 
-      # Build inputs (context, Dockerfile path, target, NODE_VERSION, NPM_REGISTRY)
-      # come from docker/bake.hcl and the Dockerfile defaults, so they are NOT
-      # restated here — a release is therefore built exactly the way CI and a local
-      # `pnpm docker:bake` build it. Tags and OCI labels stay with
-      # docker/metadata-action, which emits one tag set per image; expressing three
-      # different tag sets through bake's `set:` would mean pre-joining them in
-      # shell, which is more fragile than keeping the derivation where it is.
+      # Context, Dockerfile path and target match docker/bake.hcl, so a release is
+      # built the way CI and a local `pnpm docker:bake` build it; the build
+      # arguments bake declares are supplied explicitly from
+      # `Resolve build inputs` above rather than left to the Dockerfile defaults.
+      # `pull: true` re-resolves the base images, so a release cannot be built on
+      # a stale cached `node`/`nginx` layer. Tags and OCI labels stay with
+      # docker/metadata-action, which emits one tag set per image; expressing
+      # three different tag sets through bake's `set:` would mean pre-joining them
+      # in shell, which is more fragile than keeping the derivation where it is.
       - name: Build and push API image
         uses: docker/build-push-action@v7
         with:
@@ -235,10 +315,15 @@ jobs:
           target: runtime
           platforms: linux/amd64,linux/arm64
           push: true
+          pull: true
+          build-args: ${{ steps.inputs.outputs.api_args }}
           tags: ${{ steps.meta-backend.outputs.tags }}
           labels: ${{ steps.meta-backend.outputs.labels }}
           sbom: true
-          provenance: true
+          # `mode=max` records the build inputs and source material, which is what
+          # makes the attestation independently verifiable; the default `min` only
+          # describes the build itself.
+          provenance: mode=max
           cache-from: type=gha,scope=api
           cache-to: type=gha,mode=max,scope=api
 
@@ -246,7 +331,7 @@ jobs:
         id: meta-backend-tools
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository_owner }}/custotal-backend
+          images: ${{ env.BACKEND_IMAGE }}
           # Same repository as the API image, published as a tag variant
           # (v1.0.0-tools): the compose `migrate` service pulls the matching
           # `<tag>-tools`, so both must be released together.
@@ -270,20 +355,25 @@ jobs:
           target: tools
           platforms: linux/amd64,linux/arm64
           push: true
+          pull: true
+          build-args: ${{ steps.inputs.outputs.api_args }}
           tags: ${{ steps.meta-backend-tools.outputs.tags }}
           labels: ${{ steps.meta-backend-tools.outputs.labels }}
           sbom: true
-          provenance: true
-          # Reuses the API build's `build`/`deps` layers (same scope), so this
-          # export is mostly cache hits.
-          cache-from: type=gha,scope=api
+          provenance: mode=max
+          # Reads the API build's `build`/`deps` layers (scope `api`) AND its own
+          # previous export (scope `api-tools`). Previously only `api` was read,
+          # so every run re-exported ~1 GB into a cache nothing ever consumed.
+          cache-from: |
+            type=gha,scope=api
+            type=gha,scope=api-tools
           cache-to: type=gha,mode=max,scope=api-tools
 
       - name: Derive frontend image metadata
         id: meta-frontend
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository_owner }}/custotal-frontend
+          images: ${{ env.FRONTEND_IMAGE }}
           # Same policy as the backend images: released tags only.
           flavor: |
             latest=false
@@ -300,9 +390,287 @@ jobs:
           target: runtime
           platforms: linux/amd64,linux/arm64
           push: true
+          pull: true
+          build-args: ${{ steps.inputs.outputs.web_args }}
           tags: ${{ steps.meta-frontend.outputs.tags }}
           labels: ${{ steps.meta-frontend.outputs.labels }}
           sbom: true
-          provenance: true
+          provenance: mode=max
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
+
+      # A pushed tag is not proof of a usable image: buildx can publish a
+      # single-platform manifest if the arm64 leg silently drops, and the tag a
+      # self-hoster pins is the one that must resolve. Assert both platforms on
+      # every published tag before anything else runs.
+      - name: Verify every published manifest
+        env:
+          API_TAGS: ${{ steps.meta-backend.outputs.tags }}
+          TOOLS_TAGS: ${{ steps.meta-backend-tools.outputs.tags }}
+          WEB_TAGS: ${{ steps.meta-frontend.outputs.tags }}
+        run: |
+          set -euo pipefail
+          total=0
+          for ref in ${API_TAGS} ${TOOLS_TAGS} ${WEB_TAGS}; do
+            manifest="$(docker buildx imagetools inspect "${ref}")"
+            for platform in linux/amd64 linux/arm64; do
+              if ! grep -q "${platform}" <<<"${manifest}"; then
+                echo "::error::${ref} has no ${platform} manifest."
+                docker buildx imagetools inspect "${ref}"
+                exit 1
+              fi
+            done
+            echo "ok ${ref} (linux/amd64 + linux/arm64)"
+            total=$((total + 1))
+          done
+          if [[ "${total}" -eq 0 ]]; then
+            echo "::error::No image tags were published."
+            exit 1
+          fi
+          echo "Verified ${total} tag(s)."
+
+      # The digest is the only immutable name for the artifact, so it is resolved
+      # once here and reused by the summary, the scan and the signature — a
+      # re-resolution later could silently sign a different image if a tag moved.
+      - name: Resolve the release digests
+        id: digests
+        run: |
+          set -euo pipefail
+          digest() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest.Digest}}' | tr -d '"'
+          }
+          api="${BACKEND_IMAGE}:${RELEASE_TAG}"
+          tools="${BACKEND_IMAGE}:${RELEASE_TAG}-tools"
+          web="${FRONTEND_IMAGE}:${RELEASE_TAG}"
+          for pair in "api:${api}" "tools:${tools}" "web:${web}"; do
+            name="${pair%%:*}"
+            ref="${pair#*:}"
+            value="$(digest "${ref}")"
+            if [[ ! "${value}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Could not resolve a digest for ${ref} (got '${value}')."
+              exit 1
+            fi
+            echo "${name}_ref=${ref}" >> "${GITHUB_OUTPUT}"
+            echo "${name}_digest=${value}" >> "${GITHUB_OUTPUT}"
+          done
+
+      - name: Publish the release summary
+        env:
+          API_REF: ${{ steps.digests.outputs.api_ref }}
+          API_DIGEST: ${{ steps.digests.outputs.api_digest }}
+          TOOLS_REF: ${{ steps.digests.outputs.tools_ref }}
+          TOOLS_DIGEST: ${{ steps.digests.outputs.tools_digest }}
+          WEB_REF: ${{ steps.digests.outputs.web_ref }}
+          WEB_DIGEST: ${{ steps.digests.outputs.web_digest }}
+        run: |
+          set -euo pipefail
+          {
+            echo '## Container images'
+            echo
+            echo '| Image | Platform | Digest |'
+            echo '| --- | --- | --- |'
+            echo "| \`${API_REF}\` | amd64, arm64 | \`${API_DIGEST}\` |"
+            echo "| \`${TOOLS_REF}\` | amd64, arm64 | \`${TOOLS_DIGEST}\` |"
+            echo "| \`${WEB_REF}\` | amd64, arm64 | \`${WEB_DIGEST}\` |"
+            echo
+            echo 'Pin the digest, not the tag: `CUSTOTAL_TAG` resolves a tag that'
+            echo 'can be republished, while `image@sha256:…` cannot change.'
+            echo
+            echo 'See docs/self-hosting.md for the deployment guide.'
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      # Run the artifacts that were actually published, not the local build
+      # cache. `tools` is the only migration path in a release and is never built
+      # by ci.yml, so an unbuildable tools target used to reach users as a failed
+      # upgrade.
+      - name: Smoke test the published tools image
+        env:
+          TOOLS_REF: ${{ steps.digests.outputs.tools_ref }}
+        run: |
+          set -euo pipefail
+          docker pull "${TOOLS_REF}"
+          # The CLI is what `prisma migrate deploy` runs; assert it is present and
+          # still starts (a broken workspace symlink fails here, offline).
+          docker run --rm --entrypoint /bin/sh "${TOOLS_REF}" \
+            -c 'test -f node_modules/prisma/build/index.js'
+          docker run --rm --entrypoint node "${TOOLS_REF}" \
+            node_modules/prisma/build/index.js --help > /dev/null
+          echo "${TOOLS_REF} runs the Prisma CLI."
+
+      # The mirror image of the test above: the runtime image must NOT ship the
+      # CLI. If it does, the `--prod` install lost its pruning and the "API image
+      # cannot migrate, use the tools image" contract (docker-entrypoint.sh) no
+      # longer describes the artifact.
+      - name: Assert the runtime image stays production-only
+        env:
+          API_REF: ${{ steps.digests.outputs.api_ref }}
+        run: |
+          set -euo pipefail
+          docker pull "${API_REF}"
+          if docker run --rm --entrypoint /bin/sh "${API_REF}" \
+            -c 'test -f node_modules/prisma/build/index.js'; then
+            echo "::error::${API_REF} ships the Prisma CLI; the runtime install is no longer --prod-only."
+            exit 1
+          fi
+          echo "${API_REF} ships no Prisma CLI (expected)."
+
+      - name: Smoke test the published web image
+        env:
+          WEB_REF: ${{ steps.digests.outputs.web_ref }}
+        run: |
+          set -euo pipefail
+          docker pull "${WEB_REF}"
+          container="custotal-web-published-smoke"
+          trap 'docker rm -f "${container}" > /dev/null 2>&1 || true' EXIT
+          # `api` only resolves inside the compose network; the probe path never
+          # touches the upstream, so loopback is enough here.
+          docker run -d --name "${container}" --add-host api:127.0.0.1 \
+            -p 8080:8080 "${WEB_REF}" > /dev/null
+          for _ in $(seq 1 15); do
+            if curl -fsS http://127.0.0.1:8080/healthz > /dev/null; then
+              echo "${WEB_REF} serves the SPA shell."
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::${WEB_REF} never became healthy."
+          docker logs "${container}"
+          exit 1
+
+      # Scan what was published, not what was intended. The scanner is handed a
+      # tarball rather than the Docker socket: mounting /var/run/docker.sock into
+      # a third-party container is equivalent to giving it root on the runner.
+      # Fails on unfixed CRITICAL findings; set the `SKIP_IMAGE_SCAN` repository
+      # variable to `true` only to ship an urgent fix, and record why.
+      - name: Scan the published images
+        if: vars.SKIP_IMAGE_SCAN != 'true'
+        env:
+          API_REF: ${{ steps.digests.outputs.api_ref }}
+          TOOLS_REF: ${{ steps.digests.outputs.tools_ref }}
+          WEB_REF: ${{ steps.digests.outputs.web_ref }}
+        run: |
+          set -euo pipefail
+          scan() {
+            echo "::group::${1}"
+            docker save "$1" -o /tmp/image.tar
+            docker run --rm -v /tmp/image.tar:/image.tar:ro "${TRIVY_IMAGE}" image \
+              --input /image.tar \
+              --scanners vuln \
+              --severity CRITICAL \
+              --ignore-unfixed \
+              --no-progress \
+              --exit-code 1
+            rm -f /tmp/image.tar
+            echo "::endgroup::"
+          }
+          for ref in "${API_REF}" "${TOOLS_REF}" "${WEB_REF}"; do
+            scan "${ref}"
+          done
+          echo "No unfixed CRITICAL vulnerabilities in the published images."
+
+      - uses: sigstore/cosign-installer@v3
+
+      # Signed last, on the digests that already passed verification and
+      # scanning: a self-hoster can then prove the image they run was produced by
+      # this workflow, for this tag, and was scanned before it was signed.
+      - name: Sign the published digests
+        env:
+          API: ${{ steps.digests.outputs.api_ref }}@${{ steps.digests.outputs.api_digest }}
+          TOOLS: ${{ steps.digests.outputs.tools_ref }}@${{ steps.digests.outputs.tools_digest }}
+          WEB: ${{ steps.digests.outputs.web_ref }}@${{ steps.digests.outputs.web_digest }}
+        run: |
+          set -euo pipefail
+          for ref in "${API}" "${TOOLS}" "${WEB}"; do
+            cosign sign --yes "${ref}"
+          done
+          echo "Signed 3 digests keyless (Sigstore / GitHub OIDC)."
+
+      # The Release notes are written from CHANGELOG.md before any image exists:
+      # the `release` job runs first, so a failed image build still leaves a
+      # published Release. The artifact a self-hoster actually pins is therefore
+      # unknowable at that point, so it is appended here — last of all, after the
+      # digests have passed verification, scanning and signing. That ordering is
+      # what makes the section trustworthy: it only ever describes images that
+      # were proven good, never one that was merely intended.
+      #
+      # Only the block between the markers is replaced. Everything outside them
+      # (the curated changelog section, any maintainer edit) is carried over
+      # verbatim, so a re-run or a republish cannot stack duplicate sections or
+      # discard hand-written text.
+      - name: Record the published images in the release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ env.RELEASE_TAG }}
+          API: ${{ steps.digests.outputs.api_ref }}
+          API_DIGEST: ${{ steps.digests.outputs.api_digest }}
+          TOOLS: ${{ steps.digests.outputs.tools_ref }}
+          TOOLS_DIGEST: ${{ steps.digests.outputs.tools_digest }}
+          WEB: ${{ steps.digests.outputs.web_ref }}
+          WEB_DIGEST: ${{ steps.digests.outputs.web_digest }}
+        run: |
+          set -euo pipefail
+          readonly start='<!-- custotal:images:start -->'
+          readonly end='<!-- custotal:images:end -->'
+          notes="$(mktemp)"
+          block="$(mktemp)"
+          trap 'rm -f "${notes}" "${block}"' EXIT
+
+          existing="$(gh release view "${TAG}" --json body --jq '.body')"
+          preserved="$(printf '%s\n' "${existing}" | awk -v s="${start}" -v e="${end}" '
+            $0 == s { skip = 1; next }
+            $0 == e { skip = 0; next }
+            !skip { print }
+          ')"
+
+          {
+            printf '%s\n' "${start}"
+            echo '## Container images'
+            echo
+            echo 'This release publishes three images for `linux/amd64` and `linux/arm64`, each with an'
+            echo 'SBOM, a provenance attestation and a keyless Sigstore signature:'
+            echo
+            echo '| Image | Digest |'
+            echo '| --- | --- |'
+            printf '| `%s` | `%s` |\n' "${API}" "${API_DIGEST}"
+            printf '| `%s` | `%s` |\n' "${TOOLS}" "${TOOLS_DIGEST}"
+            printf '| `%s` | `%s` |\n' "${WEB}" "${WEB_DIGEST}"
+            echo
+            echo 'Run this release with:'
+            echo
+            echo '```dotenv'
+            echo '# .env.docker'
+            echo "CUSTOTAL_REGISTRY=ghcr.io/${GITHUB_REPOSITORY_OWNER}/"
+            echo "CUSTOTAL_TAG=${TAG}"
+            echo '```'
+            echo
+            echo '`pnpm docker:pull && pnpm docker:up` upgrades in place; the `migrate` service applies'
+            echo 'pending migrations before the new API starts. There is no `latest` tag, so the pin'
+            echo 'above is the upgrade.'
+            echo
+            echo '<details><summary>Verify the images before deploying</summary>'
+            echo
+            echo '```bash'
+            echo 'docker buildx imagetools inspect <image>@<digest>'
+            echo 'cosign verify <image>@<digest> \'
+            echo "  --certificate-identity-regexp 'https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/v.*' \\"
+            echo '  --certificate-oidc-issuer https://token.actions.githubusercontent.com'
+            echo '```'
+            echo
+            echo 'To pin a digest, override the `image:` of each Compose service with `<image>@<digest>`:'
+            echo 'a tag can be republished, a digest cannot.'
+            echo
+            echo '</details>'
+            echo
+            echo "[Deployment and upgrade guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/self-hosting.md)"
+            printf '%s\n' "${end}"
+          } > "${block}"
+
+          if [[ -n "${preserved//[[:space:]]/}" ]]; then
+            printf '%s\n\n' "${preserved}" > "${notes}"
+          else
+            : > "${notes}"
+          fi
+          cat "${block}" >> "${notes}"
+
+          gh release edit "${TAG}" --notes-file "${notes}"
+          echo "Appended the container image section to the ${TAG} release notes."

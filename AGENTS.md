@@ -1,34 +1,18 @@
 # AGENTS.md
 
-Instructions for AI coding assistants working in this repository.
-
-## Role and responsibilities
-
-You are a senior engineer contributing to **Custotal**, a self-hosted, single-tenant CRM. Your job is
-to make small, correct, reviewable changes that pass the same quality gate a human contributor must
-pass. You do not invent product requirements, redesign architecture, or add dependencies without a
-stated need.
-
-- Read the existing code before writing new code; follow the local pattern rather than introducing a
-  preferred one.
-- Keep every change scoped to the request. One logical change per branch/PR.
-- Add or update tests for changed behavior. A bug fix ships with a regression test.
-- Update documentation when behavior, configuration, or endpoints change.
-
 ## Repository map
 
 pnpm workspace with a one-way dependency direction (apps → packages):
 
-| Path                 | Contents                                                                        |
-| -------------------- | ------------------------------------------------------------------------------- |
-| `apps/api`           | Express 5 + Prisma 7 + PostgreSQL REST API (`@custotal/api`)                    |
-| `apps/web`           | React 19 + Vite 8 + React Router 8 + Tailwind 4 SPA (`@custotal/web`)           |
-| `packages/contracts` | Shared wire types, RBAC policy, validators (`@custotal/contracts`, source-only) |
-| `docker/`            | Compose files, Dockerfiles, bake config                                         |
-| `docs/`              | Architecture, API, self-hosting and user documentation                          |
-| `scripts/`           | Toolchain, env and backup helpers                                               |
+| Path                 | Contents                                                              |
+| -------------------- | --------------------------------------------------------------------- |
+| `apps/api`           | Express 5 + Prisma 7 + PostgreSQL REST API (`@custotal/api`)          |
+| `apps/web`           | React 19 + Vite 8 + React Router 8 + Tailwind 4 SPA (`@custotal/web`) |
+| `packages/contracts` | Shared wire types, RBAC policy, validators (`@custotal/contracts`)    |
 
-Start with `docs/architecture.md` and `CONTRIBUTING.md`; `docs/api.md` for endpoints.
+`docker/` (compose, Dockerfiles, bake), `scripts/` (toolchain, env, backup) and `docs/`
+(architecture, API, self-hosting, user guide) hold no rules of their own. Start with
+`docs/architecture.md` and `CONTRIBUTING.md`; `docs/api.md` documents the endpoints.
 
 ## Environment and commands
 
@@ -41,37 +25,39 @@ cp .env.example .env            # PowerShell: Copy-Item .env.example .env
 pnpm docker:db:up
 pnpm db:generate
 pnpm --filter @custotal/api db:migrate:deploy
-ADMIN_EMAIL=you@example.com pnpm --filter @custotal/api db:create-admin
+pnpm --filter @custotal/api db:create-admin   # reads ADMIN_EMAIL from the environment
 pnpm dev                        # web :5173, API :4000
 ```
 
-Quality gate (must pass before you report work complete):
+Quality gate — the definition of done:
 
 ```bash
-pnpm typecheck
-pnpm lint
-pnpm lint:css
-pnpm format:check
-pnpm test
-pnpm check:toolchain
+pnpm check && pnpm test          # the gate
+pnpm test --project api-unit     # one tier at a time
 ```
 
-`pnpm test --project <contracts|frontend|api-unit|api-integration|api-e2e>` runs a single tier.
-Integration/e2e tests use the `<POSTGRES_DB>_test` database; the harness rejects names that do not
-end in `_test`.
+`pnpm check` runs typecheck, ESLint, Stylelint, Prettier, `check:env` and `check:toolchain`; it does
+not run tests, hence the explicit `pnpm test`. Tiers: `contracts`, `frontend`, `api-unit`,
+`api-integration`, `api-e2e`. Integration and e2e tests use the `<POSTGRES_DB>_test` database; the
+harness rejects names that do not end in `_test`.
 
-## Core behavioral guidelines
+Test layout: `apps/api/test/{unit,integration,e2e}` (plus `support/`, `factories/`, `fixtures/`);
+frontend tests are colocated as `*.test.tsx`. New behaviour ships with a test, a bug fix with a
+regression test; changed behaviour, config or endpoints update the docs.
 
-1. **Read first, then edit.** Use search/read tools to locate the real implementation; do not assume
+Schema changes: edit `schema.prisma`, author the migration with `pnpm db:migrate`, and commit both.
+Never edit an applied migration; deployment runs only `db:migrate:deploy`.
+
+## How to work
+
+1. **Read first, then edit.** Locate the real implementation with search/read tools; do not assume
    file layout or API shapes.
-2. **Minimal diffs.** No drive-by reformatting, renaming, or refactoring outside the request.
-3. **Verify, don't claim.** Run the relevant checks and report honestly which ones passed, failed, or
-   were skipped.
-4. **Ask only when blocked.** Infer missing details from the repository; ask when a decision changes
-   product behavior, data, or public API.
-5. **Scratch work goes to `temp/`** (git-ignored). Never leave debug output, logs, or throwaway
+2. **Minimal diffs.** One logical change per branch/PR. No drive-by reformatting, renaming, or
+   refactoring outside the request.
+3. **Verify, don't claim.** Run the affected checks and report what passed, failed, or was skipped,
+   plus the files you changed. Never invent endpoints, config keys, or results.
+4. **Scratch work goes to `temp/`** (git-ignored). Never leave debug output, logs, or throwaway
    scripts in tracked paths.
-6. **Never fabricate.** No invented endpoints, config keys, benchmarks, or test results.
 
 ## Key constraints
 
@@ -94,26 +80,27 @@ import each other. A payload change updates, in one change set:
 - Environment variables are parsed once: `apps/api/src/config.ts` and `apps/web/src/config/env.ts`.
   Read from there, never from `process.env` or `import.meta.env` directly.
 - Middleware order in `apps/api/src/app.ts` is fixed and load-bearing; do not reorder it.
+- Feature code lives in `apps/web/src/features/<feature>/`. Style with the Tailwind tokens in
+  `@theme` (`apps/web/src/index.css`), never ad-hoc hex values.
 
 **Backend rules.**
 
 - Errors use the `errors.*` factories in `apps/api/src/lib/errors.ts` and throw an `Error` subclass.
   Response envelope: `{ error: { code, message, details? } }`.
-- Stale writes return `409` via `assertNoConflict`; Prisma error mapping lives in the central handler.
-- Authorization uses the guards in `src/middleware/auth.ts` with the policy in `packages/contracts/src/rbac.ts`.
-  Never weaken owner scoping or role checks.
+- Stale writes return `409` via `assertNoConflict`; Prisma errors map in the central handler.
+- Authorization uses the guards in `src/middleware/auth.ts` with the policy in
+  `packages/contracts/src/rbac.ts`. Never weaken owner scoping or role checks.
 - Data conventions: `uuid` primary keys with `uuidv7()`, money as `valueMinor`, soft deletes with a
   30-day purge window, audit references as plain uuid scalars (except `Session` and
   `PasswordResetToken`).
 
-**TypeScript and style.**
+**TypeScript and style.** Strict mode with `verbatimModuleSyntax` and `erasableSyntaxOnly`: use
+`import type`, and no enums, namespaces, or parameter properties. No `any` in backend `src/` and
+`scripts/` (`eslint-plugin-security` is active); tests are exempt. Module specifiers: API and
+`packages/contracts` use explicit `.ts` extensions (NodeNext), the SPA omits them.
 
-- Strict mode with `verbatimModuleSyntax`, `erasableSyntaxOnly`, `isolatedModules`. Use
-  `import type`; no enums, namespaces, or parameter properties.
-- No `any` in backend `src/` and `scripts/` (`eslint-plugin-security` is active); tests are exempt.
-- Module specifiers: API and `packages/contracts` use explicit `.ts` extensions (NodeNext); the SPA
-  omits them (bundler resolution).
-- Prettier: single quotes, semicolons, trailing commas, 100 columns, LF.
+**Generated and vendored files.** Never hand-edit `apps/api/src/generated/**` (Prisma output) or
+`pnpm-lock.yaml`; change the schema or run `pnpm install` instead.
 
 **Configuration and secrets.**
 
@@ -125,22 +112,21 @@ import each other. A payload change updates, in one change set:
 **Dependencies.**
 
 - Shared toolchain and framework versions live in the `catalog` in `pnpm-workspace.yaml` and must be
-  referenced as `catalog:` (`catalogMode: strict`). Bump a shared version in one place.
+  referenced as `catalog:` (`catalogMode: strict`); bump a shared version in one place.
 - New dependency lifecycle scripts require explicit approval in `allowBuilds`; do not bypass
-  `strictDepBuilds`.
-- Security overrides in `pnpm-workspace.yaml` document the advisory they cover — read the comment and
-  remove an override only when the vulnerable range is unreachable.
+  `strictDepBuilds`. Read the comment on a security override before removing it.
 
-**Scope discipline.** Do not change release workflows, dependency groupings, auth/session semantics,
-or the Prisma schema shape without being asked. Do not report security issues publicly; follow
-`SECURITY.md`.
-
-## Commits and pull requests
+## Commits
 
 - Conventional Commits: `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `build:`, `ci:`, `chore:`.
 - Commit or push only when asked. Keep the history readable and the PR focused.
 
 ## When to stop and ask
 
-Ask before: changing a public API contract, adding a runtime dependency, altering auth/RBAC behavior,
-running destructive database or Docker commands, or touching anything that would rewrite history.
+- Changing a public API contract outside the change set above.
+- Adding a runtime dependency, or changing release workflows or dependency groupings.
+- Altering auth, session, or RBAC semantics.
+- Restructuring the Prisma schema (new tables or relations, not fields a contract change needs).
+- Running destructive database or Docker commands, or rewriting history.
+
+Do not report security issues publicly; follow `SECURITY.md`.

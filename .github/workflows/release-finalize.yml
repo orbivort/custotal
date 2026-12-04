@@ -233,6 +233,7 @@ jobs:
             echo "  \`ghcr.io/${GITHUB_REPOSITORY_OWNER}/custotal-backend:${TAG}-tools\`,"
             echo "  \`ghcr.io/${GITHUB_REPOSITORY_OWNER}/custotal-frontend:${TAG}\`"
             echo "  (pin all three with \`CUSTOTAL_TAG=${TAG}\`; no \`latest\` is published)"
+            echo "  Digests are recorded in the GitHub Release notes once the images are signed."
             echo
             echo "To recover from a failure, re-run this job: the tag step is idempotent and"
             echo "re-drives the publish pipeline."

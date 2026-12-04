@@ -6,7 +6,9 @@
 
 **Your customer data, in your custody.**
 
-Custotal is a self-hosted CRM for small B2B sales teams: one API process, one PostgreSQL database, one Compose file, and no third party holding your customer list. It is single-tenant by design — not a platform, not a marketing suite, and not a SaaS you sign up for.
+Custotal is the Custody CRM: a self-hosted sales CRM for teams whose customer list is a liability, built as one API process over one PostgreSQL database — no queue, no cache, no plugin runtime, no telemetry — so one person can run it and audit what it does.
+
+It is single-tenant by design — not a platform, not a marketing suite, and not a SaaS you sign up for. Your customer list stays in your database, no third party sits in the data path, and capability that would add one (campaigns, a plugin runtime, an app marketplace) is deliberately out of scope.
 
 ## Features
 
@@ -25,8 +27,7 @@ Custotal is a self-hosted CRM for small B2B sales teams: one API process, one Po
 ## Requirements
 
 - **Node** `^24.19.0` and **pnpm** `^11.21.0`.
-- **Docker with Compose v2.24+** — PostgreSQL 18 runs as a container, not on the host (the schema needs 18's built-in `uuidv7()`).
-- Developed on Windows and Linux; CI runs on Linux. macOS is expected to work but is not CI-covered.
+- **Docker with Compose v2.24+** — PostgreSQL 18 runs as a container, not on the host (the schema needs 18's built-in `uuidv7()`). CI runs on Linux.
 
 ## Quick start
 
@@ -53,7 +54,7 @@ Notes:
 
 - On PowerShell, set the admin email separately: `$env:ADMIN_EMAIL = 'you@example.com'`, then run the command.
 - `create-admin` also reads `.env`. Set `ADMIN_PASSWORD` to choose the password, or omit it and the script prints a generated temporary credential once and forces a change at first sign-in.
-- **`P1000: Authentication failed`** usually means a host PostgreSQL service still owns `0.0.0.0:5432`. Set `POSTGRES_PORT=5433` in `.env` and re-run `pnpm docker:db:up`, or stop the host service (e.g. `Stop-Service postgresql-x64-18`). Keep `DATABASE_URL` commented out — an active `DATABASE_URL` overrides `POSTGRES_*`.
+- **`P1000: Authentication failed`** usually means another PostgreSQL instance already owns port 5432. If 5432 is occupied, change `POSTGRES_PORT` in `.env` and re-run `pnpm docker:db:up`. Keep `DATABASE_URL` commented out — an active `DATABASE_URL` overrides `POSTGRES_*`.
 - To use a database the project does not manage, set `DATABASE_URL` in `.env` and skip `docker:db:up`.
 - Integration and e2e tests use a throwaway database named `<POSTGRES_DB>_test`; `TEST_DATABASE_URL` overrides the derivation. The harness refuses names not ending in `_test`.
 
@@ -86,17 +87,17 @@ A deployment must set:
 
 ## Commands
 
-| Task                       | Command                                                    |
-| -------------------------- | ---------------------------------------------------------- |
-| Both dev servers           | `pnpm dev`                                                 |
-| Production build           | `pnpm build`                                               |
-| Quality gate               | `pnpm typecheck` · `pnpm lint` · `pnpm format:check`       |
-| All tests                  | `pnpm test`                                                |
-| Apply database migrations  | `pnpm db:migrate`                                          |
-| Create the first admin     | `pnpm db:create-admin`                                     |
-| Back up the database       | `pnpm docker:backup`                                       |
-| Purge soft-deleted records | `pnpm purge`                                               |
-| Docker start / stop / logs | `pnpm docker:up` · `pnpm docker:down` · `pnpm docker:logs` |
+| Task                       | Command                                                            |
+| -------------------------- | ------------------------------------------------------------------ |
+| Both dev servers           | `pnpm dev`                                                         |
+| Production build           | `pnpm build`                                                       |
+| Quality gate               | `pnpm check` (see [CONTRIBUTING.md](CONTRIBUTING.md#quality-gate)) |
+| All tests                  | `pnpm test`                                                        |
+| Apply database migrations  | `pnpm db:migrate`                                                  |
+| Create the first admin     | `pnpm db:create-admin`                                             |
+| Back up the database       | `pnpm docker:backup`                                               |
+| Purge soft-deleted records | `pnpm purge`                                                       |
+| Docker start / stop / logs | `pnpm docker:up` · `pnpm docker:down` · `pnpm docker:logs`         |
 
 See the [restore procedure](apps/api/docs/restore-procedure.md) before relying on backups.
 
@@ -106,7 +107,7 @@ See the [restore procedure](apps/api/docs/restore-procedure.md) before relying o
 - [Architecture](docs/architecture.md) — middleware order, error envelope, data model.
 - [Self-hosting](docs/self-hosting.md) — configuration, deployment, backups, upgrades.
 - [API reference](docs/api.md) — REST endpoints and error envelope.
-- [Operations notes](apps/api/docs/operations-notes.md) — known gaps and deferred work.
+- [Known limitations](apps/api/docs/operations-notes.md) — deliberate constraints and deferred work.
 - [Changelog](CHANGELOG.md)
 
 ## Contributing and security
@@ -117,4 +118,4 @@ Do **not** report security issues publicly; follow [SECURITY.md](SECURITY.md).
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for the Apache-2.0 attribution notice and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the complete inventory of bundled third-party software — every component, its exact version, license, copyright holder, and the full text of each applicable license. Both files ship inside the container images at `/usr/share/licenses/custotal/`.
+The license is part of the position: [Apache License 2.0](LICENSE) carries no copyleft duty, no per-seat meter, and no edition that holds a feature back. See [NOTICE](NOTICE) for the Apache-2.0 attribution notice and [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the complete inventory of bundled third-party software — every component, its exact version, license, copyright holder, and the full text of each applicable license. Both files ship inside the container images at `/usr/share/licenses/custotal/`.

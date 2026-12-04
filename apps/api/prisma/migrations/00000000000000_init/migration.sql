@@ -144,6 +144,8 @@ CREATE TABLE "Opportunity" (
     "ownerId" UUID NOT NULL,
     "description" TEXT,
     "lossReason" TEXT,
+    "closedAt" TIMESTAMP(3),
+    "closedBy" UUID,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "createdBy" UUID NOT NULL,
     "updatedAt" TIMESTAMP(3) NOT NULL,
@@ -318,6 +320,9 @@ CREATE INDEX "Opportunity_ownerId_idx" ON "Opportunity"("ownerId");
 
 -- CreateIndex
 CREATE INDEX "Opportunity_expectedCloseDate_idx" ON "Opportunity"("expectedCloseDate");
+
+-- CreateIndex
+CREATE INDEX "Opportunity_closedAt_idx" ON "Opportunity"("closedAt");
 
 -- CreateIndex
 CREATE INDEX "Opportunity_deletedAt_idx" ON "Opportunity"("deletedAt");

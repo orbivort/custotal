@@ -1,4 +1,4 @@
-# Backup & Restore Runbook (FR-CC-04)
+# Backup & Restore Runbook
 
 Custotal runs on PostgreSQL 18, delivered as the `db` service of
 `docker/compose.yaml`. Backups are full database dumps in PostgreSQL custom
@@ -22,7 +22,7 @@ registration and the proof that the task actually runs are in
 
 ```bash
 # cron — every day at 02:00
-0 2 * * * cd /srv/custotal && pnpm docker:backup
+0 2 * * * cd <install-dir> && pnpm docker:backup
 ```
 
 Without Node and pnpm, run the two steps directly. `--env-file` and `-f` are both
@@ -110,9 +110,9 @@ documented at least once before launch. Restore into a **scratch database** —
 never over the live one — and compare every table plus one record's content;
 matching counts alone do not prove a faithful restore.
 
-Save this query as `restore-check.sql` on the host (any directory, e.g. `temp/`,
-which is git-ignored). It counts every base table in the `public` schema, so a
-table added later is covered without editing the query:
+Save the query below as `restore-check.sql` next to your `backups/` directory. It
+counts every base table in the `public` schema, so a table added later is covered
+without editing the query:
 
 ```sql
 SELECT relname AS table_name,
@@ -172,7 +172,7 @@ If the target database is empty, the drill proves nothing: create a few syntheti
 records — an account, a contact, an interaction — through the UI before the dump.
 Never rehearse against customer data you are not allowed to copy.
 
-## Purge (FR-CC-05)
+## Purge
 
 Soft-deleted records are purged after 30 days. The backend schedules this
 **in-process**: once it is listening it arms a daily timer that runs the purge at
@@ -182,11 +182,17 @@ retried on the next run.
 Set `MAINTENANCE_PURGE_ENABLED=false` to disable the timer when an external
 scheduler runs `scripts/purge.ts` / `pnpm purge` instead.
 
-The job drains expired candidates in bounded batches (`PURGE_BATCH_SIZE`, default 500) so a large first-run backlog cannot spike memory or hold long locks. It is
-safe to re-run: deleting already-removed rows is a no-op.
+The job drains expired candidates in bounded batches (the
+`DEFAULT_PURGE_BATCH_SIZE` constant, 500 rows) so a large first-run backlog cannot
+spike memory or hold long locks. It is safe to re-run: deleting already-removed
+rows is a no-op.
 
 `pnpm purge` connects through the API's own Prisma client and the derived
 `DATABASE_URL`, so it needs no PostgreSQL client tools.
+
+`docker/compose.dev.yaml` sets `MAINTENANCE_PURGE_ENABLED=false`, so the timer
+cannot be observed on the development stack; watch one scheduled run on the
+deployment stack instead.
 
 ## Scheduling the backup (launch-blocking)
 
@@ -199,8 +205,8 @@ blocked by the default execution policy, so call `node` with an absolute path
 the engine is only reachable from that session.
 
 ```powershell
-$repo = 'C:\custotal'                                  # repository root, not apps\api
-$action = New-ScheduledTaskAction -Execute 'C:\Program Files\nodejs\node.exe' `
+$repo = '<repo-root>'                                  # repository root, not apps\api
+$action = New-ScheduledTaskAction -Execute (Get-Command node).Source `
   -Argument 'scripts\docker-backup.ts' -WorkingDirectory $repo
 $trigger = New-ScheduledTaskTrigger -Daily -At 02:00
 Register-ScheduledTask -TaskName 'Custotal daily backup' -Action $action -Trigger $trigger
@@ -208,7 +214,7 @@ Register-ScheduledTask -TaskName 'Custotal daily backup' -Action $action -Trigge
 
 ```bash
 # cron — every day at 02:00
-0 2 * * * cd /srv/custotal && pnpm docker:backup
+0 2 * * * cd <install-dir> && pnpm docker:backup
 ```
 
 If you prefer one external scheduler for both, `pnpm maintenance` still chains
@@ -262,56 +268,22 @@ always kept, and only `custotal-*.dump` files are ever deleted — anything else
 30); `apps/api/scripts/backup.ts` honours the same variable for a database outside
 this Compose stack.
 
-## Restore test record (2026-12-03)
-
-Rehearsal of the procedure above on the local development stack (`custotal-dev`,
-PostgreSQL 18 container, synthetic end-to-end test data). The live database was
-never replaced: the dump was restored into a scratch database that was dropped
-afterwards. This is **not** the staging sign-off — see the open rows below.
-
-| Step               | Evidence                                                                                                                                                                                                                                         |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Backup             | `backups/custotal-2026-12-03T14-06-46-127Z.dump`, 45 613 bytes, produced by `COMPOSE_PROJECT_NAME=custotal-dev pnpm docker:backup`                                                                                                               |
-| Restore            | `custotal_restore_check` created, dump restored with `pg_restore --no-owner`, no errors                                                                                                                                                          |
-| Row counts         | all 13 tables identical: `Account` 1, `Contact` 1, `ContactAccountLink` 1, `ImportMappingTemplate` 0, `Interaction` 3, `Opportunity` 2, `PasswordResetToken` 0, `Session` 2, `Stage` 6, `StageHistory` 6, `Task` 1, `TaskCompletion` 1, `User` 1 |
-| Content spot-check | one `Contact` (id, names, email, status, `updatedAt`) and three `Interaction` rows (id, type, `dateTime`, summary) identical in both databases                                                                                                   |
-| Retention          | 31-day-old decoy `custotal-*.dump` pruned; 15-day-old decoy kept; 60-day-old non-dump file kept; new dump created in the same run                                                                                                                |
-| Cleanup            | `custotal_restore_check` dropped; `/tmp/restore.dump` and the staged query removed                                                                                                                                                               |
-| Re-run as written  | the procedure above, with the published query file and the second dump `custotal-2026-12-03T14-07-39-017Z.dump`, produced the same 13/13 match                                                                                                   |
-
-Deviations found, fixed in this revision:
-
-- `pnpm docker:backup` only knows the deployment project, so the dev rehearsal
-  needed `COMPOSE_PROJECT_NAME=custotal-dev` (now documented under
-  [Which stack does it target?](#which-stack-does-it-target)).
-- The test procedure compared a single table and was bash-only; it now compares
-  every table and has PowerShell equivalents.
-- Retention was an instruction to "confirm"; it now has a check that completes in
-  one backup run.
-
-Deviation not fixed:
-
-- The in-process purge cannot be verified on this stack —
-  `docker/compose.dev.yaml` sets `MAINTENANCE_PURGE_ENABLED=false`. Observe one
-  scheduled run on the deployment stack instead.
-
 ## Sign-off (launch gate)
 
-The FR-CC-04 acceptance criterion requires the restore test above to be executed
-and recorded before launch. Rows 1–5 record what has actually been proven on the
-development stack; rows 6–8 block launch until the operator completes them against
-the deployment stack.
+The restore test above must be executed and recorded before the deployment is
+considered ready. Complete every row against the environment you intend to run, and
+record the date, the operator and the evidence.
 
-| #   | Check                                                          | Done | Date       | Operator            | Result                                                                                                                |
-| --- | -------------------------------------------------------------- | ---- | ---------- | ------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| 1   | Backup produces a dump on demand                               | [x]  | 2026-12-03 | AI agent, rehearsal | 45 613-byte dump written to `backups/`                                                                                |
-| 2   | Restore executed against a scratch database                    | [x]  | 2026-12-03 | AI agent, rehearsal | `custotal_restore_check`, no `pg_restore` errors, live database untouched                                             |
-| 3   | Row counts and spot-checked record match the source            | [x]  | 2026-12-03 | AI agent, rehearsal | 13/13 tables identical; one contact and three interactions identical                                                  |
-| 4   | Dumps accumulate and prune at `BACKUP_RETENTION_DAYS`          | [x]  | 2026-12-03 | AI agent, rehearsal | 31-day decoy pruned, 15-day decoy kept, non-dump file kept, new dump created                                          |
-| 5   | Runbook updated with the deviations found during the test      | [x]  | 2026-12-03 | AI agent, rehearsal | see _Deviations_ above                                                                                                |
-| 6   | Daily backup registered and observed producing dumps           | [ ]  |            |                     | open — register the task and record two consecutive dated dumps per [Verifying the schedule](#verifying-the-schedule) |
-| 7   | In-process purge exercised (`MAINTENANCE_PURGE_HOUR`:`MINUTE`) | [ ]  |            |                     | open — disabled in the dev stack; observe one scheduled run on the deployment stack                                   |
-| 8   | Restore repeated on staging by the operator                    | [ ]  |            |                     | open — launch-blocking: repeat the test procedure and record the date, operator and result                            |
+| #   | Check                                                          | Done | Date | Operator | Result |
+| --- | -------------------------------------------------------------- | ---- | ---- | -------- | ------ |
+| 1   | Backup produces a dump on demand                               | [ ]  |      |          |        |
+| 2   | Restore executed against a scratch database                    | [ ]  |      |          |        |
+| 3   | Row counts and spot-checked record match the source            | [ ]  |      |          |        |
+| 4   | Dumps accumulate and prune at `BACKUP_RETENTION_DAYS`          | [ ]  |      |          |        |
+| 5   | Runbook updated with any deviation found during the test       | [ ]  |      |          |        |
+| 6   | Daily backup registered and observed producing dumps           | [ ]  |      |          |        |
+| 7   | In-process purge exercised (`MAINTENANCE_PURGE_HOUR`:`MINUTE`) | [ ]  |      |          |        |
+| 8   | Restore repeated on staging by the operator                    | [ ]  |      |          |        |
 
-Rows 1–5 are a rehearsal of the procedure; only row 8 satisfies the staging
-requirement.
+Do not close the gate on a rehearsal alone: only a restore executed against the
+target environment (row 8) satisfies the requirement.

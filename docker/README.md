@@ -4,6 +4,10 @@ Every container asset lives here except the per-app Dockerfiles, which stay with
 the app they build (`apps/api/Dockerfile`, `apps/web/Dockerfile`) because their
 base images are genuinely different (Node versus nginx).
 
+Building, verifying and deploying the _published_ images — build arguments,
+multi-arch output, signature/SBOM checks, and every runtime variable — is covered
+in [docs/self-hosting.md](../docs/self-hosting.md#container-images).
+
 ## Which file do I use?
 
 | I want to…                                     | Use                                                   |
@@ -45,8 +49,8 @@ repository root.
   `service_completed_successfully`.
 - **`compose.parity.yaml`** — an override that runs the _production images_ with
   developer conveniences (published ports, no secure cookie, purge timer off).
-  This is the old `docker-compose.dev.yml`; `docker:dev` now means the watch
-  stack, so the name follows what it actually does.
+  `docker:dev` means the watch stack, so the name follows what this file
+  actually does.
 - **`compose.dev.yaml`** — the containerized development stack. Both apps run
   their dev servers with Compose Watch; see the header of that file for why the
   sources are synced into the container instead of bind-mounted.
@@ -85,7 +89,12 @@ The nginx tag is the one real reproducibility gap. It is kept as a build
 argument rather than a hard-coded tag because the correct minor is only knowable
 from the registry; pin it per release, either with
 `--build-arg NGINX_VERSION=<x.y.z>-alpine` (bake: `--set 'web.args.NGINX_VERSION=…'`)
-or by replacing the default with an `@sha256:` digest. Dependabot watches both
+or by replacing the default with an `@sha256:` digest. The release pipeline needs
+no edit for either pin: it forwards the `NGINX_VERSION` repository variable as
+that build argument when it is set (an unset variable is omitted rather than
+passed empty, which would produce the unparseable reference `nginx:-alpine`).
+The same mechanism exposes `VITE_DEFAULT_CURRENCY`, the one
+environment-specific value a released SPA carries. Dependabot watches both
 Dockerfiles (`apps/api`, `apps/web` in `.github/dependabot.yml`) and the compose
 images (`/docker`), so a pinned version does not go stale unnoticed.
 
@@ -111,12 +120,12 @@ measured cost of each one.
 
 Where to set them:
 
-| Building via               | Set them in                                                          |
-| -------------------------- | -------------------------------------------------------------------- |
-| `pnpm docker:build` / `up` | `.env.docker`, group 11 (compose forwards them; `migrate` included)  |
-| `pnpm docker:dev`          | the workspace-root `.env` (this stack's `--env-file`)                |
-| `pnpm docker:bake` / CI    | bake variables: `APT_MIRROR=… docker buildx bake -f docker/bake.hcl` |
-| raw `docker build`         | `--build-arg NAME=value`                                             |
+| Building via               | Set them in                                                                                                                      |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm docker:build` / `up` | `.env.docker` → _Container images & registry → Package sources for the image builds_ (compose forwards them; `migrate` included) |
+| `pnpm docker:dev`          | the workspace-root `.env` (this stack's `--env-file`)                                                                            |
+| `pnpm docker:bake` / CI    | bake variables: `APT_MIRROR=… docker buildx bake -f docker/bake.hcl`                                                             |
+| raw `docker build`         | `--build-arg NAME=value`                                                                                                         |
 
 `compose.yaml` and `compose.dev.yaml` each declare one `x-build-args` anchor and
 all build services reference it, so adding a sixth argument is a one-line change
@@ -132,7 +141,7 @@ segment and every engine fetch 404s with
 Two things a mirror cannot fix, for the record: the base-image pull is resolved by
 the daemon (`FROM` never reads the environment — that is what `NODE_IMAGE` /
 `NGINX_IMAGE` are for, since they change the reference itself), and image
-export/unpack is local disk I/O (~25 s of the measured build). `apt` additionally
-carries `--mount=type=cache` for `/var/cache/apt` and `/var/lib/apt`, so in CI the
-layer cache (`--set '*.cache-to=type=gha,mode=max'`, see `bake.hcl`) is what keeps
-that step cheap between runs.
+export/unpack is local disk I/O. `apt` additionally carries `--mount=type=cache`
+for `/var/cache/apt` and `/var/lib/apt`, so in CI the layer cache
+(`--set '*.cache-to=type=gha,mode=max'`, see `bake.hcl`) is what keeps that step
+cheap between runs.

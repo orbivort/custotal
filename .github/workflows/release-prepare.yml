@@ -7,8 +7,11 @@
 #   1. validates that it is SemVer and refuses to reuse an existing tag,
 #   2. rewrites `version` in the root `package.json` -- the only manifest that
 #      carries a release version (apps stay pinned at 0.0.0),
-#   3. drafts a Keep a Changelog entry from the Conventional Commits merged
-#      since the previous release tag,
+#   3. drafts a Keep a Changelog entry. A `## [Unreleased]` section is the only
+#      source: its heading is renamed to the version and its body is copied
+#      verbatim, with nothing generated or appended. Only when that section is
+#      absent is the entry generated from the Conventional Commits merged since
+#      the previous release tag,
 #   4. opens (or, on a re-run, refreshes) a `release/vX.Y.Z` pull request
 #      carrying both, so maintainers review and edit the changelog through the
 #      normal GitHub review flow.
@@ -337,17 +340,12 @@ jobs:
               .some((line) => oneLine(line).replace(/^[-*]\s+/, '').toLowerCase() === normalised);
           }
 
-          const source = readFileSync(CHANGELOG, 'utf8');
+          /** Escapes a string for use inside a RegExp. */
+          const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-          // An `## [Unreleased]` section is optional. When the file carries one
-          // its heading is renamed in place to the new release — everything
-          // staged under it is preserved verbatim and no separate section is
-          // appended, so the file never ends up with both an `[Unreleased]` and
-          // a released heading for the same notes. When the file has no staging
-          // section the new entry is inserted directly above the newest release
-          // instead. Both states are supported, so the file never has to carry a
-          // section it does not want.
-          const unreleased = /^## \[Unreleased\][^\n]*$/m.exec(source);
+          // Normalise line endings so the heading regex behaves identically on a
+          // CRLF checkout.
+          const source = readFileSync(CHANGELOG, 'utf8').replace(/\r\n/g, '\n');
 
           /** Index at which the released history begins: the first `## ` at or after `from`. */
           const historyStart = (text, from) => {
@@ -355,90 +353,144 @@ jobs:
             return offset === undefined ? text.length : from + offset;
           };
 
-          // Three pieces get rewritten below: everything above the release list
-          // (`header`, which ends where the staging heading starts), the
-          // hand-written body staged for this release (`curatedBody`), and the
-          // released sections plus link definitions (`rest`).
-          let header;
-          let curatedBody;
-          let rest;
+          const date = new Date().toISOString().slice(0, 10);
 
-          if (unreleased === null) {
-            const history = historyStart(source, 0);
-            header = source.slice(0, history);
-            curatedBody = '';
-            rest = source.slice(history);
-          } else {
+          // `## [Unreleased]` is optional and is the ONLY source of a changelog
+          // entry: when it is present its body is copied verbatim and nothing is
+          // appended to it. Only when that section is absent is the entry
+          // generated from the Conventional Commits merged since the previous
+          // release tag.
+          const unreleased = /^## \[Unreleased\][^\n]*$/m.exec(source);
+
+          /**
+           * Renames the staged `## [Unreleased]` heading to the new version and
+           * copies its body through byte for byte. Nothing is generated, merged,
+           * re-ordered, re-categorised or de-duplicated here, so the release pull
+           * request carries exactly the notes that were staged.
+           */
+          function stagedEntry() {
             const bodyStart = unreleased.index + unreleased[0].length;
             const history = historyStart(source, bodyStart);
             // `header` stops at the `## [Unreleased]` heading, so writing the new
-            // `## [VERSION] - <date>` section in its place renames that heading
+            // `## [VERSION] - <date>` heading in its place renames that heading
             // rather than adding a second one beneath it.
-            header = source.slice(0, unreleased.index);
-            curatedBody = source.slice(bodyStart, history);
-            rest = source.slice(history);
+            const header = source.slice(0, unreleased.index);
+            let body = source.slice(bodyStart, history);
+            let rest = source.slice(history);
+
+            // With no released section beneath it, the link-definition footer
+            // would sit inside the body; keep it with the history instead of
+            // copying it into the entry.
+            if (history === source.length) {
+              const footer = /\n{2,}((?:\[[^\]]+\]:[^\n]*\n?)+)\s*$/.exec(body);
+              if (footer !== null) {
+                body = body.slice(0, footer.index);
+                rest = `\n\n${footer[1]}`;
+              }
+            }
+
+            // A merged-but-untagged release leaves a `## [<version>]` section
+            // behind. Folding it in would add notes that were never staged, and
+            // keeping both headings would make the file ambiguous, so stop and
+            // let the maintainer decide.
+            if (new RegExp(`^##\\s+\\[${escapeRe(VERSION)}\\]`, 'm').test(rest)) {
+              console.error(
+                `::error file=${CHANGELOG}::a '## [${VERSION}]' section already exists below the staged entry; remove it (or republish that version) before drafting.`,
+              );
+              process.exit(1);
+            }
+
+            // Name the version and change nothing else: `body` keeps its own
+            // leading blank line and every line of staged content.
+            const section = `## [${VERSION}] - ${date}${body}`;
+            const lines = body.trim() === '' ? 0 : body.trim().split('\n').length;
+            console.log(`Copied [Unreleased] to [${VERSION}] verbatim (${lines} line(s)).`);
+            return { header, section, rest };
           }
 
-          // A release that was merged but never tagged leaves a `## [<version>]`
-          // section for the very version being drafted in the history. Fold what
-          // it carries into the new entry and drop the stale heading, so the
-          // changelog never ends up with two sections for one version.
-          const versionHeading = new RegExp(
-            `^##\\s+\\[${VERSION.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\][^\\n]*$`,
-            'm',
-          );
-          for (let stale = versionHeading.exec(rest); stale !== null; stale = versionHeading.exec(rest)) {
-            const staleStart = stale.index + stale[0].length;
-            const nextOffset = /^##\s/m.exec(rest.slice(staleStart))?.index;
-            const staleEnd = nextOffset === undefined ? rest.length : staleStart + nextOffset;
-            curatedBody = `${curatedBody}\n${rest.slice(staleStart, staleEnd)}`;
-            rest = `${rest.slice(0, stale.index)}${rest.slice(staleEnd)}`;
-            console.log(`Folded a pre-existing [${VERSION}] section into the new entry.`);
+          /**
+           * Fallback used only when CHANGELOG.md carries no `## [Unreleased]`
+           * section: the entry is generated from the Conventional Commits merged
+           * since the previous release tag.
+           */
+          function generatedEntry() {
+            const history = historyStart(source, 0);
+            const header = source.slice(0, history);
+            let curatedBody = '';
+            let rest = source.slice(history);
+
+            // A release that was merged but never tagged leaves a
+            // `## [<version>]` section for the very version being drafted in the
+            // history. Fold what it carries into the new entry and drop the stale
+            // heading, so the changelog never ends up with two sections for one
+            // version.
+            const versionHeading = new RegExp(
+              `^##\\s+\\[${escapeRe(VERSION)}\\][^\\n]*$`,
+              'm',
+            );
+            for (let stale = versionHeading.exec(rest); stale !== null; stale = versionHeading.exec(rest)) {
+              const staleStart = stale.index + stale[0].length;
+              const nextOffset = /^##\s/m.exec(rest.slice(staleStart))?.index;
+              const staleEnd = nextOffset === undefined ? rest.length : staleStart + nextOffset;
+              curatedBody = `${curatedBody}\n${rest.slice(staleStart, staleEnd)}`;
+              rest = `${rest.slice(0, stale.index)}${rest.slice(staleEnd)}`;
+              console.log(`Folded a pre-existing [${VERSION}] section into the new entry.`);
+            }
+
+            const { preamble, sections: curated } = splitUnreleased(curatedBody);
+            const curatedText = curated.map((part) => part.raw).join('\n');
+
+            // Maintainer-written content wins; generated entries are appended
+            // only when they add something new, matched by pull request number or
+            // identical text.
+            const additions = new Map();
+            for (const [title, entries] of generatedSections()) {
+              const fresh = entries.filter((entry) => !isDuplicate(curatedText, entry));
+              if (fresh.length > 0) additions.set(title, fresh);
+            }
+
+            for (const [title, entries] of additions) {
+              const existing = curated.find((part) => part.title === title);
+              if (existing) existing.raw = `${existing.raw}\n${entries.join('\n')}`;
+            }
+
+            const rank = (title) => {
+              const index = SECTION_ORDER.indexOf(title);
+              return index === -1 ? SECTION_ORDER.length : index;
+            };
+
+            const parts = [
+              ...curated,
+              ...[...additions.keys()]
+                .filter((title) => !curated.some((part) => part.title === title))
+                .sort((a, b) => rank(a) - rank(b))
+                .map((title) => ({ title, raw: additions.get(title).join('\n') })),
+            ];
+
+            const sectionBody =
+              parts.length > 0
+                ? parts.map(({ title, raw }) => `### ${title}\n\n${raw}\n`).join('\n')
+                : '<!-- TODO(release): describe this release; no conventional commits were found. -->\n';
+
+            const section = [
+              `## [${VERSION}] - ${date}`,
+              '',
+              ...(preamble === '' ? [] : [preamble, '']),
+              sectionBody,
+              '',
+            ].join('\n');
+
+            console.log(
+              `Drafted ${VERSION}: ${parts.length} section(s), ${new Set([...additions.values()].flat()).size} generated entr(ies).`,
+            );
+            return { header, section, rest };
           }
 
-          const { preamble, sections: curated } = splitUnreleased(curatedBody);
-          const curatedText = curated.map((section) => section.raw).join('\n');
-
-          // Maintainer-written content wins; generated entries are appended
-          // only when they add something new, matched by pull request number or
-          // identical text.
-          const additions = new Map();
-          for (const [title, entries] of generatedSections()) {
-            const fresh = entries.filter((entry) => !isDuplicate(curatedText, entry));
-            if (fresh.length > 0) additions.set(title, fresh);
-          }
-
-          for (const [title, entries] of additions) {
-            const existing = curated.find((section) => section.title === title);
-            if (existing) existing.raw = `${existing.raw}\n${entries.join('\n')}`;
-          }
-
-          const rank = (title) => {
-            const index = SECTION_ORDER.indexOf(title);
-            return index === -1 ? SECTION_ORDER.length : index;
-          };
-
-          const parts = [
-            ...curated,
-            ...[...additions.keys()]
-              .filter((title) => !curated.some((section) => section.title === title))
-              .sort((a, b) => rank(a) - rank(b))
-              .map((title) => ({ title, raw: additions.get(title).join('\n') })),
-          ];
-
-          const sectionBody =
-            parts.length > 0
-              ? parts.map(({ title, raw }) => `### ${title}\n\n${raw}\n`).join('\n')
-              : '<!-- TODO(release): describe this release; no conventional commits were found. -->\n';
-
-          const date = new Date().toISOString().slice(0, 10);
-          const section = [
-            `## [${VERSION}] - ${date}`,
-            '',
-            ...(preamble === '' ? [] : [preamble, '']),
-            sectionBody,
-            '',
-          ].join('\n');
+          // Exactly one source is used: a staged `## [Unreleased]` body always
+          // wins and is never supplemented by generated text.
+          const mode = unreleased !== null ? 'unreleased' : 'generated';
+          const { header, section, rest } =
+            mode === 'unreleased' ? stagedEntry() : generatedEntry();
 
           // Keep the link definitions in step with the new tag. The base URL is
           // taken from an existing definition — the `[Unreleased]` compare link
@@ -477,13 +529,19 @@ jobs:
           // `section` — which opens with `## [VERSION]` — takes its place.
           writeFileSync(CHANGELOG, `${header}${section}${linkBlock}`);
 
-          console.log(
-            `Drafted ${VERSION}: ${parts.length} section(s), ${new Set([...additions.values()].flat()).size} generated entr(ies).`,
-          );
+          // Where the entry came from, so the pull request body describes what
+          // actually happened rather than assuming the commit-derived path.
+          const provenance =
+            mode === 'unreleased'
+              ? 'copied verbatim from the `## [Unreleased]` section of `CHANGELOG.md`'
+              : `generated from the commits merged since ${PREVIOUS_TAG}`;
+          const changelogNote =
+            mode === 'unreleased'
+              ? 'The body is the staged `## [Unreleased]` content, copied as written -- nothing was generated or appended, so edit this branch if a note is missing or wrong.'
+              : `\`CHANGELOG.md\` carried no \`## [Unreleased]\` section, so the entry was generated from the commits merged since \`${PREVIOUS_TAG}\` and inserted above the previous release. Nothing was copied from an existing entry -- edit this branch where the draft is incomplete or wrong.`;
 
           writeFileSync(process.env.PR_BODY_FILE, `## Release ${TAG}
-          Automated release pull request for \`${TAG}\`, drafted from the commits merged since
-          ${PREVIOUS_TAG}. **Nothing is tagged or published until this pull request is merged.**
+          Automated release pull request for \`${TAG}\`, ${provenance}. **Nothing is tagged or published until this pull request is merged.**
 
           ### What this changes
 
@@ -491,10 +549,7 @@ jobs:
             -- the only manifest that carries a release version. The apps keep their
             pinned \`0.0.0\` and read the root value, so the SPA bundle and
             \`GET /api/health\` both report the new version without a second edit.
-          - A \`## [${VERSION}] - ${date}\` section in \`CHANGELOG.md\`. When notes are already
-            staged under \`## [Unreleased]\`, that heading is renamed to the version in place so
-            every staged entry survives; otherwise the section is inserted above the previous
-            release.
+          - A \`## [${VERSION}] - ${date}\` section in \`CHANGELOG.md\`. ${changelogNote}
 
           ### Review checklist
 
@@ -518,7 +573,7 @@ jobs:
           overwrites edits made here, so prefer to fix the branch in place.
 
           <details>
-          <summary>Generated changelog draft</summary>
+          <summary>${mode === 'unreleased' ? 'Staged changelog entry' : 'Generated changelog draft'}</summary>
 
           ${section}
           </details>
