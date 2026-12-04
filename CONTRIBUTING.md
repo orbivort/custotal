@@ -180,9 +180,10 @@ Releases are cut by the workflows under [`.github/workflows/`](.github/workflows
 request rather than a command run on a maintainer's laptop:
 
 1. **Prepare** — a maintainer dispatches `Release: prepare` with the next SemVer version (for example
-   `1.1.0`). It refuses a version whose tag already exists, bumps the root `package.json` version,
-   drafts the `CHANGELOG.md` entry from the `## [Unreleased]` section, pushes `release/vX.Y.Z`, and
-   opens a `chore(release): vX.Y.Z` pull request.
+   `1.1.0`). It refuses a version whose tag already exists, bumps `version` in every workspace
+   manifest (the root `package.json` and each project under `apps/` and `packages/`, discovered from
+   the pnpm workspace), drafts the `CHANGELOG.md` entry from the `## [Unreleased]` section, pushes
+   `release/vX.Y.Z`, and opens a `chore(release): vX.Y.Z` pull request.
 2. **Review and merge** — edit the changelog on the pull request branch, then merge. **Merging is the
    approval**: nothing is tagged or published before that point.
 3. **Finalize and publish** — the merged pull request triggers `Release: finalize`, which verifies

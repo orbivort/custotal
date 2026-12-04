@@ -1,7 +1,7 @@
 {
   "name": "@custotal/contracts",
   "private": true,
-  "version": "0.0.0",
+  "version": "2.0.0",
   "description": "Custotal shared contract — API wire types, role policy and pure validators for the API and the SPA.",
   "license": "Apache-2.0",
   "repository": {
