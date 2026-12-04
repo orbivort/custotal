@@ -60,7 +60,7 @@ catalog:
   # split between @playwright/test and the installed browsers breaks CI.
   '@playwright/test': ^1.65.1
   jsdom: ^31.0.1
-  '@testing-library/jest-dom': ^7.0.1
+  '@testing-library/jest-dom': ^8.0.0
   '@testing-library/react': ^16.3.0
   '@testing-library/user-event': ^14.6.13
   msw: ^2.7.0
