@@ -118,10 +118,10 @@ export COMPOSE_ENV_FILES=.env.docker    # PowerShell: $env:COMPOSE_ENV_FILES = '
 
 `COOKIE_SECURE` must be `true` once TLS terminates in front of `web`, and `APP_PUBLIC_URL` /
 `CORS_ORIGINS` must be the exact public origin — invite/reset links and the CSRF origin check depend
-on them. Set `CUSTOTAL_TAG` to a released version to pull prebuilt images from the GitHub Container
-Registry instead of building locally. Keep the `v` (`CUSTOTAL_TAG=v1.0.0`): the pipeline tags images
-with the release ref as-is. Only released tags are published — there is no `latest` — so an upgrade
-is always an explicit version bump in `.env.docker` followed by `pnpm docker:pull`.
+on them. Set `CUSTOTAL_TAG` to a released version to pull prebuilt images from Docker Hub instead of
+building locally. Keep the `v` (`CUSTOTAL_TAG=v1.0.0`): the pipeline tags images with the release ref
+as-is. Only released tags are published — there is no `latest` — so an upgrade is always an explicit
+version bump in `.env.docker` followed by `pnpm docker:pull`.
 
 ### Package registry mirror
 

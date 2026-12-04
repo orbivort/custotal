@@ -20,6 +20,13 @@ services:
       - '${POSTGRES_PORT:-5432}:5432'
 
   api:
+    # NODE_ENV=development is what makes this a *parity* stack rather than a
+    # deployment: it switches the API to development logging and error detail.
+    # It also disables the template-password guard (src/config.ts), so this stack
+    # will start with `POSTGRES_PASSWORD=CHANGE_ME` where `docker/compose.yaml`
+    # would crash-loop. That is acceptable for a throwaway local database and
+    # never for anything reachable — which is why this file is not part of a
+    # deployment, and why `pnpm check:env` still validates the credential.
     environment:
       NODE_ENV: development
       INSTANCE_ENVIRONMENT: development

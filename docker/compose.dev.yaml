@@ -65,7 +65,7 @@ services:
   # Same one-shot migration gate as production, built from the dev image (which
   # carries the Prisma CLI) so a fresh clone has a migrated database.
   migrate:
-    image: custotal/api-dev:local
+    image: custotal-api-dev:local
     build:
       context: ..
       dockerfile: docker/dev.Dockerfile
@@ -75,7 +75,7 @@ services:
       NODE_ENV: development
 
   api:
-    image: custotal/api-dev:local
+    image: custotal-api-dev:local
     build:
       context: ..
       dockerfile: docker/dev.Dockerfile
@@ -125,7 +125,7 @@ services:
           path: ../pnpm-lock.yaml
 
   web:
-    image: custotal/web-dev:local
+    image: custotal-web-dev:local
     build:
       context: ..
       dockerfile: docker/dev.Dockerfile

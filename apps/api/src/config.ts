@@ -114,13 +114,17 @@ if (IS_PRODUCTION) {
 
 const DATABASE_URL = resolveDatabaseUrl();
 
-// The shipped `.env.example` carries a working development password, and a
-// deployment that forgets to change it is an incident, not a warning. Refusing to
-// start is the enforcement the old `CHANGE_ME` placeholder only documented.
+// The shipped templates carry a working development password, and a deployment
+// that forgets to change it is an incident, not a warning. Refusing to start is
+// the enforcement the old `CHANGE_ME` placeholder only documented. `pnpm
+// check:env` runs the same rule before a build, so this only fires when the image
+// is started outside the compose stack (or with the environment overridden).
 if (NODE_ENV === 'production' && isWeakDatabasePassword(DATABASE_URL)) {
   throw new Error(
-    'The database password is the development default from .env.example. ' +
-      'Set POSTGRES_PASSWORD (or DATABASE_URL) to a real secret before deploying.',
+    'The database password is a template value (CHANGE_ME, custotal, postgres, …). ' +
+      'Set POSTGRES_PASSWORD in .env.docker — or DATABASE_URL — to a real secret before deploying. ' +
+      'An existing database volume keeps the password it was initialised with, so it needs ' +
+      'ALTER USER … PASSWORD … or a fresh volume; editing .env.docker alone does not update it.',
   );
 }
 

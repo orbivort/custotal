@@ -86,10 +86,23 @@ x-build-args: &build-args
   NODE_IMAGE: ${NODE_IMAGE:-node}
   NGINX_IMAGE: ${NGINX_IMAGE:-nginx}
 
+# Container log policy, applied to every service. The default json-file driver has
+# no size limit, and the failure mode this stack produces on a bad configuration
+# is a restarting container that repeats its stack trace every second: on a
+# self-hosted box that is an unbounded file in /var/lib/docker and, eventually, a
+# full disk — which takes the database down with it. 10 MB × 3 files per service
+# keeps a postmortem's worth of history and nothing more.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
 services:
   db:
     image: postgres:18-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-custotal}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.docker}
@@ -112,7 +125,7 @@ services:
   # production-only. The tag is a variant of the API image, so a released tag
   # (`CUSTOTAL_TAG=v1.0.0`) pulls the matching `:v1.0.0-tools` build.
   migrate:
-    image: ${CUSTOTAL_REGISTRY:-}custotal-api:${CUSTOTAL_TAG:-local}-tools
+    image: ${CUSTOTAL_REGISTRY:-}custotal-backend:${CUSTOTAL_TAG:-local}-tools
     build:
       context: ..
       dockerfile: apps/api/Dockerfile
@@ -122,19 +135,26 @@ services:
     # `.env.docker` is intentionally not loaded into this one-shot job.
     environment: *api-env
     command: ['node', 'node_modules/prisma/build/index.js', 'migrate', 'deploy']
+    logging: *logging
     depends_on:
       db:
         condition: service_healthy
     restart: 'no'
 
   api:
-    image: ${CUSTOTAL_REGISTRY:-}custotal-api:${CUSTOTAL_TAG:-local}
+    image: ${CUSTOTAL_REGISTRY:-}custotal-backend:${CUSTOTAL_TAG:-local}
     build:
       context: ..
       dockerfile: apps/api/Dockerfile
       target: runtime
       args: *build-args
     restart: unless-stopped
+    logging: *logging
+    # The API runs as the unprivileged `node` user and never needs to gain
+    # privileges; refusing the escalation removes a whole class of setuid-based
+    # escape from a compromised process.
+    security_opt:
+      - no-new-privileges:true
     # The single Docker environment file — the same one Compose substitutes from
     # (`--env-file .env.docker`): SMTP, tenant locale, backup retention, purge
     # schedule, … Keys it omits keep their built-in default (src/config.ts), and
@@ -162,13 +182,18 @@ services:
     stop_grace_period: 30s
 
   web:
-    image: ${CUSTOTAL_REGISTRY:-}custotal-web:${CUSTOTAL_TAG:-local}
+    image: ${CUSTOTAL_REGISTRY:-}custotal-frontend:${CUSTOTAL_TAG:-local}
     build:
       context: ..
       dockerfile: apps/web/Dockerfile
       target: runtime
       args: *build-args
     restart: unless-stopped
+    logging: *logging
+    # nginx runs as the unprivileged `nginx` user and binds 8080, so it needs no
+    # privilege escalation either.
+    security_opt:
+      - no-new-privileges:true
     ports:
       - '${CUSTOTAL_HTTP_PORT:-8080}:8080'
     depends_on:

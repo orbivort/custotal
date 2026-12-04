@@ -9,11 +9,18 @@ base images are genuinely different (Node versus nginx).
 | I want to…                                     | Use                                                   |
 | ---------------------------------------------- | ----------------------------------------------------- |
 | Run the production stack locally               | `pnpm docker:up` → `docker/compose.yaml`              |
+| Rebuild the images and start the stack         | `pnpm docker:up:build`                                |
 | Run the production images with dev defaults    | `pnpm docker:parity` → `+ docker/compose.parity.yaml` |
 | Develop with hot reload inside containers      | `pnpm docker:dev` → `+ docker/compose.dev.yaml`       |
 | Develop with hot reload on the host            | `pnpm dev` (no Docker)                                |
 | Build every release image the same way CI does | `pnpm docker:bake` → `docker/bake.hcl`                |
 | Check the compose files parse                  | `pnpm docker:config`                                  |
+
+`docker:up` starts what is already built and waits for the stack to be healthy, so
+its exit status means "serving" rather than "containers created"; `docker:build`
+and `docker:up` both run `pnpm check:env` first, which fails in a second on a
+deployment file the API would reject after a full build (a template
+`POSTGRES_PASSWORD`, most often).
 
 All `docker:*` scripts run from the repository root and pass `-f docker/…`, so
 paths inside the compose files are relative to `docker/` — `context: ..` is the
@@ -59,6 +66,10 @@ repository names are a published contract (`CUSTOTAL_REGISTRY` +
 `CUSTOTAL_TAG` in every existing deployment resolve them), so renaming them to
 match the directory layout would break upgrades for no functional gain. The
 compose _service_ is `api`, matching the app.
+
+`bake.hcl` and `compose.yaml` must therefore agree on those names: bake publishes
+what compose pulls, and a divergence shows up as a `pull access denied` on
+`pnpm docker:pull` for a tag that was published successfully.
 
 ## Base-image pinning
 

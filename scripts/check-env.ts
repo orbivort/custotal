@@ -18,12 +18,22 @@
 //      Compose pass it through literally, so the same file would mean two things;
 //   4. a key may not appear twice in one file (the last one silently wins).
 //
+// It also guards the deployment file against a failure that only shows up after a
+// full image build: `.env.docker` still carrying a template database password.
+// `docker compose` accepts any non-empty POSTGRES_PASSWORD, so the stack builds,
+// starts the database, runs the migrations, and only then does the API refuse to
+// boot (src/config.ts) — which surfaces as a crash-looping `api` container and a
+// "dependency failed to start" error. Checking it here fails in a second instead.
+//
 // Deployment-only file: a plain DATABASE_URL in `.env.docker` is ignored, because
 // the compose `environment` block (which derives it from POSTGRES_*) wins over
 // `env_file`. Writing it there looks like it works — the container just keeps
 // dialling the derived URL — so it is reported as an error pointing at
 // DATABASE_URL_OVERRIDE instead.
 import { existsSync, readFileSync } from 'node:fs';
+// The weak-password rule lives with the code that enforces it at start-up
+// (src/db-url.ts), so this guard cannot drift from the server's own list.
+import { isWeakDatabasePassword } from '../apps/api/src/db-url.ts';
 
 const ROOT = new URL('..', import.meta.url);
 
@@ -124,8 +134,79 @@ function checkFile(fileName: string): Problem[] {
   return problems;
 }
 
+/** Every `KEY=VALUE` assignment in a file, with the line it came from. */
+function assignments(fileName: string): Map<string, { line: number; value: string }> {
+  const values = new Map<string, { line: number; value: string }>();
+  const lines = readFileSync(new URL(fileName, ROOT), 'utf8').split(/\r?\n/);
+
+  lines.forEach((raw, index) => {
+    const line = raw.trim();
+    if (line === '' || line.startsWith('#')) return;
+
+    const separator = line.indexOf('=');
+    if (separator === -1) return;
+
+    values.set(line.slice(0, separator).trim(), {
+      line: index + 1,
+      value: unquote(line.slice(separator + 1)),
+    });
+  });
+
+  return values;
+}
+
+/** Compose lets the shell environment win over `--env-file`, so it wins here too. */
+function fromShell(key: string): string | undefined {
+  const value = process.env[key];
+  return value === undefined || value.trim() === '' ? undefined : value.trim();
+}
+
+/**
+ * The deployment file's database credential, validated the way the API validates
+ * it at start-up — same URL, same rule, one build earlier.
+ */
+function checkDeployment(fileName: string): Problem[] {
+  if (!existsSync(new URL(fileName, ROOT))) return [];
+
+  const values = assignments(fileName);
+  const passwordLine = values.get('POSTGRES_PASSWORD')?.line ?? 1;
+  const password = fromShell('POSTGRES_PASSWORD') ?? values.get('POSTGRES_PASSWORD')?.value;
+  const overrideLine = values.get('DATABASE_URL_OVERRIDE')?.line ?? 1;
+  const override = fromShell('DATABASE_URL_OVERRIDE') ?? values.get('DATABASE_URL_OVERRIDE')?.value;
+
+  if (password === undefined || password === '') {
+    return [
+      {
+        file: fileName,
+        line: passwordLine,
+        message:
+          'POSTGRES_PASSWORD is required — docker/compose.yaml refuses to start `db` without it',
+      },
+    ];
+  }
+
+  // Derived exactly as docker/compose.yaml derives it, so this sees the URL the
+  // API will actually dial: the override when set, the POSTGRES_* trio otherwise.
+  const user = fromShell('POSTGRES_USER') ?? values.get('POSTGRES_USER')?.value ?? 'custotal';
+  const database = fromShell('POSTGRES_DB') ?? values.get('POSTGRES_DB')?.value ?? 'custotal';
+  const url = override ?? `postgresql://${user}:${password}@db:5432/${database}`;
+
+  if (!isWeakDatabasePassword(url)) return [];
+
+  return [
+    {
+      file: fileName,
+      line: override === undefined ? passwordLine : overrideLine,
+      message:
+        'this is a template database password, so `api` would crash-loop after the whole stack has been built. ' +
+        'Set a real secret. The database keeps the password it was created with, so if the volume already exists, ' +
+        'change it in PostgreSQL (ALTER USER) or remove the volume — editing this line alone does not update it.',
+    },
+  ];
+}
+
 const scanned = ENV_FILES.filter((fileName) => existsSync(new URL(fileName, ROOT)));
-const problems = scanned.flatMap(checkFile);
+const problems = [...scanned.flatMap(checkFile), ...checkDeployment('.env.docker')];
 
 if (problems.length > 0) {
   console.error(`\n[check-env] ${problems.length} problem(s) in the environment files:\n`);

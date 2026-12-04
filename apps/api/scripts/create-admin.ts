@@ -60,6 +60,88 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+// A connection failure is the likeliest way this script dies on a fresh machine,
+// and the report Prisma gives for it is an empty-message stack trace: the pg
+// driver surfaces only the OS errno (ECONNREFUSED), never the address it tried.
+// Translating that into the one instruction the operator needs is the difference
+// between a five-second fix and a debugging session.
+const UNREACHABLE_CODES: readonly string[] = [
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EPIPE',
+  'P1001', // Prisma: can't reach the database server
+  'P1002', // Prisma: the database server timed out
+  'P1008', // Prisma: operation timed out
+  'P1017', // Prisma: server closed the connection
+];
+
+const REJECTED_CODES: readonly string[] = [
+  'P1000', // Prisma: authentication failed
+  '28000', // PostgreSQL: invalid authorization specification
+  '28P01', // PostgreSQL: invalid password
+  '3D000', // PostgreSQL: database does not exist
+];
+
+/**
+ * Error codes on `err` and anywhere down its `cause` chain, as strings — the
+ * driver reports the OS errno on `code`, Prisma reports `P1xxx` on `code` or
+ * `errorCode`. Bounded so a self-referential cause cannot loop.
+ */
+function codesOf(err: unknown, depth = 0): string[] {
+  if (depth > 3 || typeof err !== 'object' || err === null) return [];
+  const record = err as Record<string, unknown>;
+  const codes: string[] = [];
+  for (const key of ['code', 'errorCode'] as const) {
+    const value = record[key];
+    if (typeof value === 'string' && value !== '') codes.push(value);
+    else if (typeof value === 'number') codes.push(String(value));
+  }
+  return codes.concat(codesOf(record.cause, depth + 1));
+}
+
+/** `host:port/database` of the resolved connection — never the credentials. */
+function describeTarget(): string {
+  try {
+    const url = new URL(connectionString);
+    const database = url.pathname.replace(/^\//, '') || '(none)';
+    return `${url.hostname}:${url.port || '5432'}/${database}`;
+  } catch {
+    return '(DATABASE_URL is not a parseable connection URI)';
+  }
+}
+
+/** Operator-facing explanation for a connection failure, or null if unrelated. */
+function connectionHint(err: unknown): string | null {
+  const codes = codesOf(err);
+
+  if (codes.some((code) => UNREACHABLE_CODES.includes(code))) {
+    return [
+      `no PostgreSQL server answered at ${describeTarget()}.`,
+      '  Start the development database:',
+      '    pnpm docker:db:up',
+      '  If it is already running inside the Compose stack, note that the production',
+      '  stack does not publish a host port (the API reaches it as `db:5432`), so',
+      '  either publish POSTGRES_PORT — docker/compose.parity.yaml does — or point',
+      '  DATABASE_URL at a server this host can dial.',
+    ].join('\n');
+  }
+
+  if (codes.some((code) => REJECTED_CODES.includes(code))) {
+    return [
+      `${describeTarget()} refused the connection (credentials or database name).`,
+      '  Check POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB in the root .env,',
+      '  then re-run `pnpm docker:db:up` so the container is created from the same',
+      '  values — it only reads them when the volume is first initialised.',
+    ].join('\n');
+  }
+
+  return null;
+}
+
 function generateTempPassword(): string {
   return randomBytes(9).toString('base64url'); // 12 chars, high entropy
 }
@@ -128,8 +210,18 @@ async function main(): Promise<void> {
 
 main()
   .then(() => prisma.$disconnect())
-  .catch(async (err) => {
-    console.error(err);
+  .catch(async (err: unknown) => {
+    const hint = connectionHint(err);
+    if (hint === null) {
+      console.error(err);
+    } else {
+      console.error(`[create-admin] cannot use the database — ${hint}`);
+      // Name the failure without dumping a stack, and without echoing the
+      // connection string: it carries the database password.
+      const name = err instanceof Error ? err.name : 'unknown error';
+      const code = codesOf(err)[0] ?? 'no code';
+      console.error(`[create-admin] underlying error: ${name} (${code})`);
+    }
     await prisma.$disconnect();
     process.exit(1);
   });

@@ -115,14 +115,14 @@ target "api-dev" {
   inherits   = ["common"]
   dockerfile = "docker/dev.Dockerfile"
   target     = "api-dev"
-  tags       = ["custotal/api-dev:${TAG}"]
+  tags       = ["custotal-api-dev:${TAG}"]
 }
 
 target "web-dev" {
   inherits   = ["common"]
   dockerfile = "docker/dev.Dockerfile"
   target     = "web-dev"
-  tags       = ["custotal/web-dev:${TAG}"]
+  tags       = ["custotal-web-dev:${TAG}"]
 }
 
 group "default" {

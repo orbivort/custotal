@@ -272,7 +272,10 @@ USER node
 WORKDIR /app/apps/api
 EXPOSE 4000
 # /health is a real database probe (src/app.ts), not just process liveness.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+# The 10 s interval is what `web` waits on (`depends_on: service_healthy`), so it
+# bounds how long a restarting API keeps the whole stack offline; five retries
+# still tolerate a slow database without flapping.
+HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=5 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||4000)+'/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["node", "src/index.ts"]
@@ -291,8 +294,27 @@ CMD ["node", "src/index.ts"]
 FROM os-deps AS tools
 ENV NODE_ENV=production \
     HOME=/home/node
-COPY --from=build --chown=node:node /app /app
-# Apache-2.0 §4 requires the license and NOTICE to accompany distributed builds.
-COPY --chown=node:node LICENSE NOTICE /usr/share/licenses/custotal/
+# The dev dependency tree (the Prisma CLI and the engine it links against) plus
+# the inputs the CLI actually reads. Copying the whole build stage (`/app`) also
+# dragged in every unrelated file that stage happened to hold, so the paths are
+# listed instead: `prisma.config.ts` and `src/db-url.ts` are what
+# `migrate deploy` resolves the datasource from, `prisma/` holds the schema and
+# the migrations, `scripts/` the operator commands, and the two manifests keep
+# the workspace (and `"type": "module"`) resolvable for `node scripts/*.ts`.
+COPY --from=build --chown=node:node /app/node_modules /app/node_modules
+COPY --from=build --chown=node:node /app/apps/api/node_modules /app/apps/api/node_modules
+COPY --from=build --chown=node:node /app/apps/api/src /app/apps/api/src
+COPY --from=build --chown=node:node /app/apps/api/scripts /app/apps/api/scripts
+COPY --from=build --chown=node:node /app/apps/api/prisma /app/apps/api/prisma
+COPY --from=build --chown=node:node /app/apps/api/prisma.config.ts /app/apps/api/prisma.config.ts
+COPY --from=build --chown=node:node /app/apps/api/package.json /app/apps/api/package.json
+COPY --from=build --chown=node:node /app/package.json /app/package.json
+COPY --from=build --chown=node:node /app/pnpm-workspace.yaml /app/pnpm-workspace.yaml
+COPY --from=build --chown=node:node /app/packages/contracts /app/packages/contracts
+# Apache-2.0 §4 requires the license and NOTICE to accompany distributed builds,
+# and this target is published and pulled like the other two, so it carries the
+# same three files they do (the third-party notices are what the bundled MIT/BSD
+# dependencies require).
+COPY --chown=node:node LICENSE NOTICE THIRD-PARTY-NOTICES.md /usr/share/licenses/custotal/
 USER node
 WORKDIR /app/apps/api
