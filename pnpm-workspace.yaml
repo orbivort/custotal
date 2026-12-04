@@ -26,7 +26,7 @@ packages:
 # dependency only one app consumes (express, prisma, react-router, pino, …) stays
 # a plain range in that app's manifest — the catalog is not a dependency dump.
 catalog:
-  typescript: ^6.0.3
+  typescript: ^7.0.2
   '@types/node': ^24.19.2
   # Vitest and its satellite packages MUST share one version across the whole
   # workspace; the catalog guarantees that for root + every package. Bump both
