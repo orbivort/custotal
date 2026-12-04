@@ -33,7 +33,7 @@
     "clsx": "^2.1.1",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "react-router": "^8.5.2",
+    "react-router": "^8.5.3",
     "tailwind-merge": "^3.7.1"
   },
   "devDependencies": {
