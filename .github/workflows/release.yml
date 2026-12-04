@@ -228,7 +228,12 @@ jobs:
       # scanner frozen at an old release cannot see this week's advisories — and
       # can be pinned per repository with the `TRIVY_IMAGE` variable when the
       # reproducibility of the scan matters more than its coverage.
-      TRIVY_IMAGE: ${{ vars.TRIVY_IMAGE || 'aquasecurity/trivy:latest' }}
+      # Namespace is `aquasec`, not `aquasecurity`: the latter is the GitHub org
+      # and has no Docker Hub repository, so `aquasecurity/trivy` fails to pull
+      # with "repository does not exist or may require 'docker login'". The GHCR
+      # mirror `ghcr.io/aquasecurity/trivy:latest` is the alternative if Docker
+      # Hub anonymous pull limits ever bite.
+      TRIVY_IMAGE: ${{ vars.TRIVY_IMAGE || 'aquasec/trivy:latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v4

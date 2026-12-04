@@ -177,7 +177,7 @@ cosign verify ghcr.io/<owner>/custotal-backend@sha256:<digest> \
 docker pull ghcr.io/<owner>/custotal-backend@sha256:<digest>
 # The socket path is the Linux default; adjust it on Docker Desktop or a rootless daemon.
 docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-  aquasecurity/trivy:latest image --severity CRITICAL --ignore-unfixed \
+  aquasec/trivy:latest image --severity CRITICAL --ignore-unfixed \
   ghcr.io/<owner>/custotal-backend@sha256:<digest>
 ```
 
