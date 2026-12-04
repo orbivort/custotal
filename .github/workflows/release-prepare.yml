@@ -5,8 +5,9 @@
 #
 # Given a version, this workflow:
 #   1. validates that it is SemVer and refuses to reuse an existing tag,
-#   2. rewrites `version` in the root `package.json` -- the only manifest that
-#      carries a release version (apps stay pinned at 0.0.0),
+#   2. rewrites `version` in every workspace manifest -- the root
+#      `package.json` plus each project under `apps/` and `packages/`, discovered
+#      from the pnpm workspace so a nested project is not missed --
 #   3. drafts a Keep a Changelog entry. A `## [Unreleased]` section is the only
 #      source: its heading is renamed to the version and its body is copied
 #      verbatim, with nothing generated or appended. Only when that section is
@@ -157,51 +158,79 @@ jobs:
         id: bump
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          MANIFESTS_FILE: ${{ runner.temp }}/manifests.txt
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/bump-version.mjs" <<'NODE'
+          import { execFileSync } from 'node:child_process';
           import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+          import { relative, resolve } from 'node:path';
 
-          // The workspace root manifest is the ONLY place the release version is
-          // written. Both apps read it: `apps/web/vite.config.ts` stamps it into
-          // the bundle and `apps/api/src/config.ts` serves it from `/api/health`.
-          // Their own manifests stay at 0.0.0, so a release cannot be applied to
-          // some packages and not others — the failure this list used to guard
-          // against is now structurally impossible.
-          const MANIFESTS = ['package.json'];
+          // Every manifest in the workspace carries the release version: the root
+          // one is what `apps/web/vite.config.ts` stamps into the bundle and what
+          // `apps/api/src/config.ts` serves from `/api/health`, and the app and
+          // library manifests stay in step so an inspection of any package never
+          // reports a stale version.
+          //
+          // `pnpm ls` is the authority on which projects the workspace contains,
+          // so a nested or newly added project (`apps/*`, `packages/*`, anything
+          // deeper the workspace globs pick up) is bumped without maintaining a
+          // second, hand-written list here.
+          const ROOT_MANIFEST = 'package.json';
 
           // Anchor to each file's first top-level `"version"` so the dependency
           // blocks below it are never touched, and rewrite nothing else — that
-          // keeps the package.json diff to a single line each.
+          // keeps every package.json diff to a single line.
           const PATTERN = /^(\s*"version"\s*:\s*")([^"]+)(")/m;
 
-          const version = process.env.VERSION;
-          const sources = new Map();
-          const current = new Set();
-          let failed = false;
+          /** Every workspace manifest, root first, each path relative to the repo root. */
+          function workspaceManifests() {
+            const projects = JSON.parse(
+              execFileSync('pnpm', ['ls', '-r', '--depth', '-1', '--json'], { encoding: 'utf8' }),
+            );
+            if (!Array.isArray(projects)) throw new Error('`pnpm ls -r --json` did not return a list');
 
-          for (const manifest of MANIFESTS) {
+            const manifests = projects.map((project) => {
+              const directory = relative(process.cwd(), resolve(project.path)).replace(/\\/g, '/');
+              return directory === '' ? ROOT_MANIFEST : `${directory}/package.json`;
+            });
+
+            // Root first (its version is the one reported as `previous`), the rest
+            // sorted so the log and the resulting commit are reproducible.
+            return [ROOT_MANIFEST, ...manifests.filter((manifest) => manifest !== ROOT_MANIFEST).sort()];
+          }
+
+          const version = process.env.VERSION;
+          const bumped = [];
+          let previousVersion;
+
+          for (const manifest of workspaceManifests()) {
             const source = readFileSync(manifest, 'utf8');
             const match = PATTERN.exec(source);
             if (!match) {
-              console.error(`::error file=${manifest}::no top-level "version" field`);
-              failed = true;
+              // The root manifest is what the SPA bundle and `/api/health` report,
+              // so its version is mandatory. A workspace project may legitimately
+              // omit one, and is then left untouched.
+              if (manifest === ROOT_MANIFEST) {
+                console.error(`::error file=${manifest}::no top-level "version" field`);
+                process.exit(1);
+              }
+              console.log(`${manifest}: no "version" field; skipped`);
               continue;
             }
-            sources.set(manifest, { source, from: match[2] });
-            current.add(match[2]);
-          }
 
-          if (failed) throw new Error('a manifest has no version to bump');
-
-          const [from] = current;
-          for (const [manifest, { source, from: before }] of sources) {
+            if (manifest === ROOT_MANIFEST) previousVersion = match[2];
             writeFileSync(manifest, source.replace(PATTERN, `$1${version}$3`));
-            console.log(`${manifest}: ${before} -> ${version}`);
+            bumped.push(manifest);
+            console.log(`${manifest}: ${match[2]} -> ${version}`);
           }
+
+          // Consumed by the formatting and staging steps below, so a nested
+          // manifest is formatted and committed like the root one.
+          writeFileSync(process.env.MANIFESTS_FILE, `${bumped.join('\n')}\n`);
 
           // Consumed by the changelog draft and the pull request body.
-          appendFileSync(process.env.GITHUB_OUTPUT, `previous=${from}\n`);
+          appendFileSync(process.env.GITHUB_OUTPUT, `previous=${previousVersion}\n`);
           NODE
           node "$RUNNER_TEMP/bump-version.mjs"
 
@@ -545,10 +574,11 @@ jobs:
 
           ### What this changes
 
-          - \`version\` \`${PREVIOUS_VERSION}\` -> \`${VERSION}\` in the root \`package.json\`
-            -- the only manifest that carries a release version. The apps keep their
-            pinned \`0.0.0\` and read the root value, so the SPA bundle and
-            \`GET /api/health\` both report the new version without a second edit.
+          - \`version\` \`${PREVIOUS_VERSION}\` -> \`${VERSION}\` in every workspace manifest:
+            the root \`package.json\`, \`apps/api\`, \`apps/web\` and \`packages/contracts\`
+            (the list is read from the pnpm workspace, so a nested project is bumped
+            too). The SPA bundle and \`GET /api/health\` keep reading the root value, so
+            every surface reports the new version.
           - A \`## [${VERSION}] - ${date}\` section in \`CHANGELOG.md\`. ${changelogNote}
 
           ### Review checklist
@@ -582,24 +612,30 @@ jobs:
           node "$RUNNER_TEMP/draft-changelog.mjs"
 
       - name: Format the generated files
+        env:
+          MANIFESTS_FILE: ${{ runner.temp }}/manifests.txt
         run: |
           set -euo pipefail
           # Guarantees the release PR satisfies the quality gate's
           # `format:check` instead of relying on the generator being
-          # prettier-perfect.
-          pnpm exec prettier --write CHANGELOG.md package.json
+          # prettier-perfect. The manifest list comes from the bump step, so a
+          # nested manifest is formatted too.
+          mapfile -t manifests < "$MANIFESTS_FILE"
+          pnpm exec prettier --write CHANGELOG.md "${manifests[@]}"
 
       - name: Push the release branch
         id: branch
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
+          MANIFESTS_FILE: ${{ runner.temp }}/manifests.txt
         run: |
           set -euo pipefail
           branch="release/${TAG}"
           echo "name=${branch}" >> "$GITHUB_OUTPUT"
 
-          git add -- CHANGELOG.md package.json
+          mapfile -t manifests < "$MANIFESTS_FILE"
+          git add -- CHANGELOG.md "${manifests[@]}"
 
           if git diff --cached --quiet; then
             # Nothing to change. That is benign only when the release branch
