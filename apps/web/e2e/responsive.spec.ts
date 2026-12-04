@@ -21,6 +21,9 @@ const ROUTES = [
   { path: '/reports/pipeline', name: 'pipeline report' },
   { path: '/reports/winloss', name: 'win/loss report' },
   { path: '/search?q=acme', name: 'search results' },
+  // A centred card inside the shell: the one screen whose height is computed
+  // from the chrome around it rather than from its own content.
+  { path: '/change-password', name: 'change password' },
 ] as const;
 
 /** Pixels of horizontal overflow on the document, if any. */

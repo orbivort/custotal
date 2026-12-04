@@ -5,7 +5,14 @@ import { Button } from '../../components/ui/Button';
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
 import { Select } from '../../components/ui/Field';
 import { FiltersDisclosure } from '../../components/ui/FiltersDisclosure';
-import { CheckIcon, ClockIcon, EditIcon, PlusIcon, TrashIcon } from '../../components/icons';
+import {
+  CheckIcon,
+  ClockIcon,
+  EditIcon,
+  FilterIcon,
+  PlusIcon,
+  TrashIcon,
+} from '../../components/icons';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/toast';
 import { completeTask, deleteTask, listTasks, reopenTask } from './tasksApi';
@@ -80,6 +87,18 @@ export default function TasksPage() {
       }),
     [tasks, sortKey],
   );
+
+  // Sort order is a view preference, not a filter: switching "Due date" to
+  // "Priority" must not turn an empty list into a "no matches" message.
+  const hasFilters = Boolean(status || priority || related || (scope === 'all' && owner));
+
+  function clearFilters() {
+    setScope('mine');
+    setStatus('');
+    setPriority('');
+    setOwner('');
+    setRelated('');
+  }
 
   function toggleComplete(task: Task) {
     const opening = task.status === 'open';
@@ -218,23 +237,46 @@ export default function TasksPage() {
       ) : loading ? (
         <LoadingBlock />
       ) : sorted.length === 0 ? (
-        <EmptyState
-          title="No tasks here"
-          description="Create a follow-up to keep the next step moving."
-          action={
-            write ? (
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setEditTask(null);
-                  setFormOpen(true);
-                }}
-              >
-                New task
+        hasFilters ? (
+          <EmptyState
+            variant="panel"
+            icon={<FilterIcon className="size-5" />}
+            title="No tasks match these filters"
+            description={
+              scope === 'mine'
+                ? 'Nothing assigned to you fits the current filters.'
+                : 'Nothing across the team fits the current filters.'
+            }
+            action={
+              <Button variant="secondary" onClick={clearFilters}>
+                Clear filters
               </Button>
-            ) : undefined
-          }
-        />
+            }
+          />
+        ) : (
+          <EmptyState
+            variant="panel"
+            icon={<ClockIcon className="size-5" />}
+            title={scope === 'mine' ? 'No open follow-ups' : 'No tasks yet'}
+            description={
+              scope === 'mine'
+                ? 'Tasks assigned to you appear here. Create one to keep the next step moving.'
+                : 'A task records the next step on a contact, an account or a deal.'
+            }
+            action={
+              write ? (
+                <Button
+                  onClick={() => {
+                    setEditTask(null);
+                    setFormOpen(true);
+                  }}
+                >
+                  <PlusIcon className="size-4" /> New task
+                </Button>
+              ) : undefined
+            }
+          />
+        )
       ) : (
         <ul className="space-y-2">
           {sorted.map((task) => {

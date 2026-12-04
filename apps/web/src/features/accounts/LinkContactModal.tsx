@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../../components/ui/Button';
 import { EmptyState, LoadingBlock } from '../../components/ui/Feedback';
+import { UsersIcon } from '../../components/icons';
 import { Field, Input, Select } from '../../components/ui/Field';
 import { Modal } from '../../components/ui/Modal';
 import { useToast } from '../../components/toast';
@@ -110,6 +111,8 @@ function LinkContactModalInner({
         <LoadingBlock label="Loading contacts…" />
       ) : !available ? (
         <EmptyState
+          variant="inline"
+          icon={<UsersIcon className="size-5" />}
           title="No contacts to link"
           description="Every existing contact is already linked to this account."
         />

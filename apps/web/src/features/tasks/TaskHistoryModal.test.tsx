@@ -107,7 +107,7 @@ describe('TaskHistoryModal', () => {
     renderModal();
 
     expect(await screen.findByText('No completions yet')).toBeInTheDocument();
-    expect(screen.getByText('This task has not been completed so far.')).toBeInTheDocument();
+    expect(screen.getByText(/Every completion and reopen is recorded here/)).toBeInTheDocument();
     expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
   });
 

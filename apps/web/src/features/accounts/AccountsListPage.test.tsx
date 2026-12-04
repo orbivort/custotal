@@ -25,6 +25,16 @@ vi.mock('./accountsApi', () => ({ listAccounts: h.listAccounts }));
 vi.mock('../meta/MetaContext', () => ({ useMeta: h.useMeta }));
 vi.mock('../../components/toast', () => ({ useToast: () => ({ show: h.show }) }));
 vi.mock('../../lib/csv', () => ({ toCsv: h.toCsv, downloadCsv: h.downloadCsv }));
+// The page reads the session only to decide whether the CSV import shortcut is
+// offered (it lives behind the admin role), so a static session is enough.
+vi.mock('../auth/SessionContext', () => ({
+  useSession: () => ({
+    user: { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' },
+    loading: false,
+    login: vi.fn(),
+    logout: vi.fn(),
+  }),
+}));
 
 const USERS: User[] = [
   { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' },
@@ -95,7 +105,7 @@ describe('AccountsListPage', () => {
     });
 
     resolveList(pageResult([]));
-    await screen.findByText('No accounts found');
+    await screen.findByText('No accounts yet');
   });
 
   it('renders account cards with owner names and fallbacks after load', async () => {
@@ -136,10 +146,14 @@ describe('AccountsListPage', () => {
 
     renderPage();
 
-    expect(await screen.findByText('No accounts found')).toBeInTheDocument();
+    expect(await screen.findByText('No accounts yet')).toBeInTheDocument();
     expect(screen.getByText('0 organizations in your book of business')).toBeInTheDocument();
     // One "New account" link in the header, one inside the empty state.
     expect(screen.getAllByRole('link', { name: /New account/ })).toHaveLength(2);
+    expect(screen.getByRole('link', { name: /Import CSV/ })).toHaveAttribute(
+      'href',
+      '/admin/import',
+    );
   });
 
   it('renders the error banner when the query fails', async () => {

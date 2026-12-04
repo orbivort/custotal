@@ -168,7 +168,7 @@ describe('TasksPage', () => {
       });
 
       resolveList(listResult([]));
-      expect(await screen.findByText('No tasks here')).toBeInTheDocument();
+      expect(await screen.findByText('No open follow-ups')).toBeInTheDocument();
     });
 
     it('subtitles the page for the personal scope', async () => {
@@ -200,7 +200,7 @@ describe('TasksPage', () => {
       const user = userEvent.setup();
 
       renderPage();
-      const empty = (await screen.findByText('No tasks here')).closest('div');
+      const empty = (await screen.findByText('No open follow-ups')).closest('div');
       if (!empty) throw new Error('Empty state container not found');
 
       // The page header also renders a "New task" button, so scope the query.
@@ -466,7 +466,7 @@ describe('TasksPage', () => {
 
       renderPage();
 
-      expect(await screen.findByText('No tasks here')).toBeInTheDocument();
+      expect(await screen.findByText('No open follow-ups')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'New task' })).not.toBeInTheDocument();
     });
   });

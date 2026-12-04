@@ -6,7 +6,7 @@ import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/ui/Feedb
 import { Field, Input, Select } from '../../components/ui/Field';
 import { Modal } from '../../components/ui/Modal';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { EditIcon, PlusIcon, TrashIcon } from '../../components/icons';
+import { EditIcon, PlusIcon, TrashIcon, UsersIcon } from '../../components/icons';
 import { useToast } from '../../components/toast';
 import { ApiError } from '../../lib/api';
 import { useQuery } from '../../lib/hooks';
@@ -90,6 +90,8 @@ export default function AdminUsersPage() {
         <LoadingBlock label="Loading users…" />
       ) : users.length === 0 ? (
         <EmptyState
+          variant="panel"
+          icon={<UsersIcon className="size-5" />}
           title="No users yet"
           description="Create the first teammate's account to get started — they'll receive an email invitation to set their password."
         />

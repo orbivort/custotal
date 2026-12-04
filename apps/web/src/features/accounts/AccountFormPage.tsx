@@ -128,6 +128,11 @@ export default function AccountFormPage() {
     const e: Record<string, string> = {};
     if (!form.name.trim()) e.name = 'Account name is required.';
     setErrors(e);
+    // Focus the first problem rather than leaving the user to find the message;
+    // the key is also the control's DOM id, and focus announces the error
+    // through `aria-describedby`.
+    const firstInvalid = Object.keys(e)[0];
+    if (firstInvalid) document.getElementById(firstInvalid)?.focus();
     if (Object.keys(e).length) return;
     void save();
   }
@@ -162,7 +167,11 @@ export default function AccountFormPage() {
   }
 
   return (
-    <div className="space-y-6 animate-fade-up">
+    // Centred document column — see the note in ContactFormPage. The page keeps
+    // the shell's gutters; only the form's measure is fixed, and it takes the
+    // one wide-screen step (`2xl`) alongside the contact form so the two
+    // records cannot disagree about how wide a document is.
+    <div className="mx-auto max-w-doc space-y-6 animate-fade-up 2xl:max-w-doc-wide">
       <Link
         to={isEdit ? `/accounts/${id}` : '/accounts'}
         className="inline-flex items-center gap-1.5 text-sm text-ink-muted hover:text-ink"
@@ -174,7 +183,7 @@ export default function AccountFormPage() {
         subtitle="Organizations are the anchor for contacts and deals."
       />
 
-      <form onSubmit={submit} className="max-w-2xl space-y-6">
+      <form onSubmit={submit} className="space-y-6">
         {conflict ? (
           <ConflictPrompt
             message={conflict.message}
@@ -185,10 +194,18 @@ export default function AccountFormPage() {
         ) : null}
         {submitError ? <ErrorBanner message={submitError} /> : null}
         <section className="plate p-6">
+          {/* The contact form labels its group ("Profile"); an unlabelled box of
+              fields here made the two record forms look like different screens. */}
+          <h2 className="mb-4 font-display text-lg text-ink">Account details</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <Field label="Account name" htmlFor="name" required error={errors.name}>
-                <Input id="name" value={form.name} onChange={(e) => set('name', e.target.value)} />
+                <Input
+                  id="name"
+                  autoComplete="organization"
+                  value={form.name}
+                  onChange={(e) => set('name', e.target.value)}
+                />
               </Field>
             </div>
             <Field label="Industry" htmlFor="industry">
@@ -201,12 +218,24 @@ export default function AccountFormPage() {
             <Field label="Website" htmlFor="website">
               <Input
                 id="website"
+                type="url"
+                inputMode="url"
+                autoComplete="url"
+                spellCheck={false}
+                placeholder="example.com"
                 value={form.website}
                 onChange={(e) => set('website', e.target.value)}
               />
             </Field>
             <Field label="Phone" htmlFor="phone">
-              <Input id="phone" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
+              <Input
+                id="phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                value={form.phone}
+                onChange={(e) => set('phone', e.target.value)}
+              />
             </Field>
             <Field label="Owner" htmlFor="ownerId">
               <Select
@@ -225,6 +254,7 @@ export default function AccountFormPage() {
               <Field label="Billing address" htmlFor="billingAddress">
                 <Input
                   id="billingAddress"
+                  autoComplete="billing street-address"
                   value={form.billingAddress}
                   onChange={(e) => set('billingAddress', e.target.value)}
                 />
@@ -242,7 +272,9 @@ export default function AccountFormPage() {
           </div>
         </section>
 
-        <div className="flex items-center justify-end gap-2">
+        {/* See the note on the contact form's action bar: sticky only below
+            `md`, in flow (and therefore unchanged) everywhere else. */}
+        <div className="flex items-center justify-end gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-paper max-md:px-4 max-md:pt-3 max-md:pb-safe">
           <Button type="button" variant="ghost" onClick={() => navigate(-1)}>
             Cancel
           </Button>

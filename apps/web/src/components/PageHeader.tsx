@@ -55,7 +55,12 @@ export function PageHeader({
         {subtitle ? <p className="mt-1 text-15 text-ink-muted">{subtitle}</p> : null}
       </div>
       {/* Wraps rather than overflows when a page passes three actions. */}
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      {/* `ml-auto` matters only once the actions wrap onto their own line at
+          `sm`: the row's own `justify-between` then has a single item and
+          would leave the primary action stranded at the left edge. */}
+      {actions ? (
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">{actions}</div>
+      ) : null}
     </div>
   );
 }

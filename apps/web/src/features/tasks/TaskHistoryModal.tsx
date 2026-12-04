@@ -2,6 +2,7 @@
 // server-side in TaskCompletion, so reopen + complete again keeps the record.
 import { Modal } from '../../components/ui/Modal';
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
+import { CheckCircleIcon } from '../../components/icons';
 import { useQuery } from '../../lib/hooks';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../meta/MetaContext';
@@ -33,8 +34,10 @@ export function TaskHistoryModal({
         <ErrorBanner message={error} />
       ) : items.length === 0 ? (
         <EmptyState
+          variant="inline"
+          icon={<CheckCircleIcon className="size-5" />}
           title="No completions yet"
-          description="This task has not been completed so far."
+          description="Every completion and reopen is recorded here once the task has been closed."
         />
       ) : (
         <ol className="relative space-y-4">

@@ -171,6 +171,21 @@ describe('ContactFormPage', () => {
       expect(h.createContact).not.toHaveBeenCalled();
     });
 
+    // The failed-submit path must surface the message where the user is
+    // looking: the error text alone can land off-screen (the footer submits
+    // from the bottom of a long form), and focus also announces it through the
+    // field's `aria-describedby`.
+    it('moves focus to the first invalid field', async () => {
+      const user = setupUser();
+      renderCreate();
+
+      await user.type(screen.getByLabelText('Email'), 'grace@example.com');
+      await user.click(screen.getByRole('button', { name: 'Create contact' }));
+
+      expect(await screen.findByText('First name is required.')).toBeInTheDocument();
+      expect(screen.getByLabelText(FIRST_NAME)).toHaveFocus();
+    });
+
     it('treats whitespace-only names as empty', async () => {
       const user = setupUser();
       renderCreate();

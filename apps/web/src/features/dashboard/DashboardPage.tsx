@@ -1,8 +1,8 @@
 import { Link } from 'react-router';
 import { PageHeader } from '../../components/PageHeader';
 import { Badge } from '../../components/ui/Badge';
-import { LoadingBlock } from '../../components/ui/Feedback';
-import { ChevronRightIcon, ClockIcon, ColumnsIcon } from '../../components/icons';
+import { EmptyState, LoadingBlock } from '../../components/ui/Feedback';
+import { CheckCircleIcon, ChevronRightIcon, ClockIcon, ColumnsIcon } from '../../components/icons';
 import {
   formatCurrency,
   formatDate,
@@ -119,7 +119,14 @@ export default function DashboardPage() {
           {oppLoading ? (
             <LoadingBlock />
           ) : topDeals.length === 0 ? (
-            <p className="px-5 py-8 text-sm text-ink-faint">No open deals in your pipeline.</p>
+            // No action here on purpose: the panel header already offers
+            // "View board", and a second button would compete with it.
+            <EmptyState
+              variant="inline"
+              icon={<ColumnsIcon className="size-5" />}
+              title="No open deals"
+              description="A deal appears here as soon as it enters a stage that is still open."
+            />
           ) : (
             <ul className="divide-y hairline">
               {topDeals.map((o) => (
@@ -166,7 +173,15 @@ export default function DashboardPage() {
             </Link>
           </div>
           {followUps.length === 0 ? (
-            <p className="px-5 py-8 text-sm text-ink-faint">You're all caught up.</p>
+            // A clear inbox is a good outcome, so it gets the all-clear tone
+            // rather than the same "nothing here" treatment as missing data.
+            <EmptyState
+              variant="inline"
+              tone="clear"
+              icon={<CheckCircleIcon className="size-5" />}
+              title="You're all caught up"
+              description="No open follow-ups are assigned to you."
+            />
           ) : (
             <ul className="divide-y hairline">
               {followUps.map((t) => {

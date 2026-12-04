@@ -6,7 +6,7 @@ import { useMeta } from '../meta/MetaContext';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
 import { LoadingBlock, EmptyState, Spinner } from '../../components/ui/Feedback';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { ArrowLeftIcon, EditIcon, TrashIcon } from '../../components/icons';
+import { ArrowLeftIcon, ClockIcon, EditIcon, TrashIcon } from '../../components/icons';
 import { canWrite } from '../../lib/rbac';
 import { useSession } from '../auth/SessionContext';
 import { deleteInteraction, listInteractions } from './interactionsApi';
@@ -109,7 +109,11 @@ export function Timeline({
   if (loading) return <LoadingBlock label="Loading timeline…" />;
   if (items.length === 0) {
     return (
+      // `inline`: this sits inside the record's own plate, so a second frame
+      // around it would read as a card inside a card.
       <EmptyState
+        variant="inline"
+        icon={<ClockIcon className="size-5" />}
         title="No interactions yet"
         description="Log your first touchpoint to build the history."
       />

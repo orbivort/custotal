@@ -138,9 +138,14 @@ export default function AppLayout() {
               the page behind it for 150ms. */}
           <main
             id="main-content"
-            className={cn('pt-16', 'md:pl-16', collapsed ? 'lg:pl-16' : 'lg:pl-60')}
+            className={cn('pt-16', 'md:pl-16', collapsed ? 'xl:pl-16' : 'xl:pl-60')}
           >
-            <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-gutter">
+            {/* The column is centred in whatever is left after the rail and caps
+                at `max-w-page` (see "9b. PAGE MEASURES" in src/index.css).
+                The gutter steps up with the viewport as well: 16px is the floor
+                a phone needs, not the gap a 1600px column wants between itself
+                and the rail. */}
+            <div className="mx-auto max-w-page px-4 py-6 sm:px-6 sm:py-8 lg:px-gutter 2xl:px-12">
               {/* Lazily-loaded route pages (see App.tsx) suspend here while
                   their chunk is fetched; the layout shell stays visible. */}
               <Suspense fallback={<LoadingBlock />}>

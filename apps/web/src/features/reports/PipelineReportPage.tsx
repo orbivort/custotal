@@ -126,39 +126,48 @@ export default function PipelineReportPage() {
         <LoadingBlock />
       ) : (
         <>
-          <div className="plate p-5">
-            <BarChart
-              data={rows.map((r) => ({ label: r.stageName, value: r.totalValue }))}
-              formatValue={(n) => formatCurrency(n)}
-              label="Pipeline value by stage"
-            />
-          </div>
+          {/* On a large screen the chart and the figures it illustrates sit side
+              by side: stacked in a 1600px column the chart was a wide, mostly
+              empty plate above a table whose four columns were spread across
+              the same width. Two columns give each one the measure it was drawn
+              for. Below `2xl` there is not enough width for both, so the page
+              keeps its original stacked order. */}
+          <div className="grid gap-6 2xl:grid-cols-2">
+            <div className="plate p-5">
+              <BarChart
+                data={rows.map((r) => ({ label: r.stageName, value: r.totalValue }))}
+                formatValue={(n) => formatCurrency(n)}
+                label="Pipeline value by stage"
+                emptyMessage="No pipeline value yet"
+              />
+            </div>
 
-          <div className="scroll-x plate">
-            <table className="w-full min-w-136 text-left text-sm">
-              <thead>
-                <tr className="border-b hairline text-12 uppercase tracking-label text-ink-faint">
-                  <th className="pin px-5 py-3 font-semibold">Stage</th>
-                  <th className="px-5 py-3 text-right font-semibold">Deals</th>
-                  <th className="px-5 py-3 text-right font-semibold">Total value</th>
-                  <th className="px-5 py-3 text-right font-semibold">Weighted value</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y hairline">
-                {rows.map((r) => (
-                  <tr key={r.stageId} className="hover:bg-fill">
-                    <td className="pin px-5 py-3 font-medium text-ink">{r.stageName}</td>
-                    <td className="px-5 py-3 text-right text-ink-muted">{r.count}</td>
-                    <td className="px-5 py-3 text-right font-medium text-ink">
-                      {formatCurrency(r.totalValue)}
-                    </td>
-                    <td className="px-5 py-3 text-right text-ink-muted">
-                      {formatCurrency(r.weightedValue)}
-                    </td>
+            <div className="scroll-x plate">
+              <table className="w-full min-w-136 text-left text-sm">
+                <thead>
+                  <tr className="border-b hairline text-12 uppercase tracking-label text-ink-faint">
+                    <th className="pin px-5 py-3 font-semibold">Stage</th>
+                    <th className="px-5 py-3 text-right font-semibold">Deals</th>
+                    <th className="px-5 py-3 text-right font-semibold">Total value</th>
+                    <th className="px-5 py-3 text-right font-semibold">Weighted value</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y hairline">
+                  {rows.map((r) => (
+                    <tr key={r.stageId} className="hover:bg-fill">
+                      <td className="pin px-5 py-3 font-medium text-ink">{r.stageName}</td>
+                      <td className="px-5 py-3 text-right text-ink-muted">{r.count}</td>
+                      <td className="px-5 py-3 text-right font-medium text-ink">
+                        {formatCurrency(r.totalValue)}
+                      </td>
+                      <td className="px-5 py-3 text-right text-ink-muted">
+                        {formatCurrency(r.weightedValue)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </>
       )}

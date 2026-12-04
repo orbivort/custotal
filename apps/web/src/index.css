@@ -278,6 +278,37 @@
   --spacing-gutter: 2rem; /* 32px — page gutter */
 
   /* =======================================================================
+     9b. PAGE MEASURES
+     Two widths, because the app answers two different reading problems.
+
+     `page` is the shell's content cap. It is deliberately wider than the old
+     72rem: at 1920 and above that cap left the rail, the page and a 500px
+     paper margin either side, so a five-column table or a six-stage board
+     stayed boxed in the middle of an empty canvas. 100rem lets a wide screen
+     use its width, and still stops the column before a single line of body
+     copy becomes hard to track (about 150 characters).
+
+     `doc` is the reading measure for a one-column surface — a record form. It
+     is not a narrower version of `page`: a form that stretched to 1600px would
+     put a 1500px-wide input under a 20px label, so the document column is
+     centred inside the page instead of filling it.
+
+     `doc-wide` is the same document on a very wide screen. A 768px strip on a
+     1920px display leaves about 30% of the page column unused on each side and
+     reads as a phone layout that was never re-composed; one step up at `2xl`
+     keeps the form's two-up field grid at ~410px per input — still inside the
+     comfortable 320–480px control range — while letting the document hold its
+     proportion against the 1600px page cap. Nothing between 768 and 896 is
+     gained, so the step is applied at the breakpoint that actually has the
+     room, not stretched continuously.
+
+     Declared in the `--container-*` namespace, so Tailwind emits them as
+     `max-w-page`, `max-w-doc` and `max-w-doc-wide` alongside the stock scale. */
+  --container-page: 100rem; /* 1600px — widest the app column grows */
+  --container-doc: 48rem; /* 768px — the measure of a single-column form */
+  --container-doc-wide: 56rem; /* 896px — the same document at 2xl and up */
+
+  /* =======================================================================
      10. RADIUS
      Declared explicitly and kept slightly tight: square-ish corners read as
      official, pill-ish ones read as consumer. The ramp is closed (see the
@@ -668,6 +699,13 @@
   :focus-visible {
     outline: var(--focus-ring-width) solid var(--focus-ring-color);
     outline-offset: var(--focus-ring-offset);
+
+    /* A control that the browser brings into view must not land underneath
+       fixed chrome — the 64px topbar on first paint, the sticky form footer
+       when a failed submit focuses the first invalid field. Scroll margins are
+       honoured by focus-driven scrolling in every engine that supports sticky
+       positioning, so this one declaration covers both. */
+    scroll-margin-block: 5rem;
   }
 
   /* An in-page anchor (the skip link, a linked message) has to clear the fixed
@@ -970,6 +1008,62 @@
   box-shadow:
     var(--shadow-sm),
     inset -20px 0 18px -18px color-mix(in oklab, var(--color-ink) 40%, transparent);
+}
+
+/* The cue is only honest while a column is actually hiding behind the edge.
+   A table that fits used to keep the inset shadow anyway, which painted a dirty
+   smear down the right side of a finished list — with no scrollbar to explain
+   it. Containers that can measure themselves (useHorizontalOverflow) mark the
+   state; the rest keep the unconditional cue they had before. */
+.scroll-x[data-overflowing='false'] {
+  box-shadow: var(--shadow-sm);
+}
+
+/* ---------------------------------------------------------------------------
+   Scroller edge fade
+
+   A sideways-scrolling region that runs to the page gutter has no way to say
+   "there is more over here" — a phone can peek the next column, a desktop
+   board simply stops at the margin. These overlays soften whichever edge has
+   content behind it, so the board reads as continuing rather than as clipped.
+
+   Rendered by the component (so they are absent from the accessibility tree)
+   and toggled with `data-active`, which keeps the fade out of the DOM logic:
+   the scroll listener only flips one attribute. Both are `pointer-events: none`
+   so a drag or a scrollbar grab passes straight through.
+   --------------------------------------------------------------------------- */
+.scroll-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2.5rem;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--default-transition-duration) var(--default-transition-timing-function);
+}
+
+.scroll-fade[data-active='true'] {
+  opacity: 1;
+}
+
+/* `paper` rather than a translucent ink: the fade has to disappear into the
+   canvas it sits on, at both the phone bleed and the desktop gutter. */
+.scroll-fade[data-edge='start'] {
+  left: 0;
+  background-image: linear-gradient(to right, var(--color-paper), transparent);
+}
+
+.scroll-fade[data-edge='end'] {
+  right: 0;
+  background-image: linear-gradient(to left, var(--color-paper), transparent);
+}
+
+/* Forced colours replace the gradient with a solid block, and paper does not
+   exist there; print has no scrolling at all. */
+@media print, (forced-colors: active) {
+  .scroll-fade {
+    display: none;
+  }
 }
 
 /* ---------------------------------------------------------------------------

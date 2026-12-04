@@ -324,7 +324,7 @@ describe('DashboardPage', () => {
 
     renderPage();
 
-    expect(await screen.findByText('No open deals in your pipeline.')).toBeInTheDocument();
+    expect(await screen.findByText('No open deals')).toBeInTheDocument();
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
   });
 
@@ -333,7 +333,7 @@ describe('DashboardPage', () => {
 
     renderPage();
 
-    expect(await screen.findByText('No open deals in your pipeline.')).toBeInTheDocument();
+    expect(await screen.findByText('No open deals')).toBeInTheDocument();
     expect(kpi('Open pipeline')).toEqual({ value: formatCurrency(0), sub: '0 open deals' });
   });
 
@@ -445,7 +445,7 @@ describe('DashboardPage', () => {
 
     // Every fixture deal is closed, so the empty open-pipeline list marks the
     // moment the opportunities query has resolved.
-    await screen.findByText('No open deals in your pipeline.');
+    await screen.findByText('No open deals');
     expect(kpi('Won this month')).toEqual({
       value: formatCurrency(250000),
       sub: 'closed revenue',
@@ -457,7 +457,7 @@ describe('DashboardPage', () => {
 
     renderPage();
 
-    expect(await screen.findByText('No open deals in your pipeline.')).toBeInTheDocument();
+    expect(await screen.findByText('No open deals')).toBeInTheDocument();
     expect(kpi('Tasks due today')).toEqual({ value: '0', sub: 'open follow-ups' });
   });
 
@@ -474,7 +474,7 @@ describe('DashboardPage', () => {
   it('requests only the current user’s tasks and the task summary once', async () => {
     renderPage();
 
-    await screen.findByText('No open deals in your pipeline.');
+    await screen.findByText('No open deals');
     expect(h.listTasks).toHaveBeenCalledWith({ scope: 'mine' });
     expect(h.getTaskSummary).toHaveBeenCalledTimes(1);
   });
@@ -546,7 +546,7 @@ describe('DashboardPage', () => {
 
     renderPage();
 
-    expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
+    expect(await screen.findByText("You're all caught up")).toBeInTheDocument();
     expect(screen.queryByText('Call Ada')).not.toBeInTheDocument();
   });
 
@@ -555,6 +555,6 @@ describe('DashboardPage', () => {
 
     renderPage();
 
-    expect(await screen.findByText("You're all caught up.")).toBeInTheDocument();
+    expect(await screen.findByText("You're all caught up")).toBeInTheDocument();
   });
 });

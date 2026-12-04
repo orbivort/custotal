@@ -108,13 +108,16 @@ describe('BarChart', () => {
   });
 
   it('clamps a zero-value bar to a minimum height so it stays visible', () => {
-    const { container } = renderChart([{ label: 'Empty', value: 0 }]);
+    const { container } = renderChart([
+      { label: 'Full', value: 100 },
+      { label: 'Empty', value: 0 },
+    ]);
 
     const rendered = bars(container);
-    expect(rendered).toHaveLength(1);
-    expect(rendered[0].height).toBe(2);
-    expect(rendered[0].y).toBe(BASELINE_Y);
-    expect(rendered[0].valueLabel).toBe('$ 0');
+    expect(rendered).toHaveLength(2);
+    expect(rendered[1].height).toBe(2);
+    expect(rendered[1].y).toBe(BASELINE_Y);
+    expect(rendered[1].valueLabel).toBe('$ 0');
   });
 
   it('centers each bar in its slot and spaces slots evenly', () => {
@@ -157,12 +160,34 @@ describe('BarChart', () => {
     expect(rendered[0].width).toBeLessThan(64);
   });
 
-  it('renders an empty chart (no bars) when there is no data', () => {
+  it('explains itself instead of plotting when there is no data', () => {
     const { container } = renderChart([]);
 
     expect(container.querySelectorAll('g')).toHaveLength(0);
     expect(container.querySelectorAll('rect')).toHaveLength(0);
-    expect(screen.getByRole('img', { name: 'Bar chart' })).toBeInTheDocument();
+    // An empty plot with a row of "$0.00" labels reads as a broken chart, so
+    // there is no chart at all — there is a sentence instead.
+    expect(screen.queryByRole('img', { name: 'Bar chart' })).not.toBeInTheDocument();
+    expect(screen.getByText('Nothing to chart yet')).toBeInTheDocument();
+  });
+
+  it('explains itself instead of plotting when every value is zero', () => {
+    const { container } = renderChart([
+      { label: 'Won', value: 0 },
+      { label: 'Lost', value: 0 },
+    ]);
+
+    expect(container.querySelectorAll('rect')).toHaveLength(0);
+    expect(screen.getByText('Nothing to chart yet')).toBeInTheDocument();
+    expect(screen.getByText(/Every value in this range is zero/)).toBeInTheDocument();
+  });
+
+  it('lets the caller name the empty plot', () => {
+    render(
+      <BarChart data={[]} formatValue={(n) => String(n)} emptyMessage="No pipeline value yet" />,
+    );
+
+    expect(screen.getByText('No pipeline value yet')).toBeInTheDocument();
   });
 
   it('hands every value to formatValue, including negatives', () => {

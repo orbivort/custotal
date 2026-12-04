@@ -174,6 +174,8 @@ export default function SearchPage() {
 
       {!active ? (
         <EmptyState
+          variant="panel"
+          icon={<SearchIcon className="size-5" />}
           title="Type to search"
           description="Search by name, account, email, or a phrase from an interaction note."
         />
@@ -183,11 +185,16 @@ export default function SearchPage() {
         <LoadingBlock label="Searching…" />
       ) : resultCount === 0 ? (
         <EmptyState
+          variant="panel"
+          icon={<SearchIcon className="size-5" />}
           title="No results found"
           description={`Nothing matched “${term}”. Try a name, account, email, or a phrase from an interaction note.`}
         />
       ) : (
-        <div className="space-y-8">
+        // Two columns once the page has width for them: five result groups
+        // stacked in a 1600px column made a single very long page of rows that
+        // each carried one short line and a chevron 1400px away from it.
+        <div className="grid gap-8 2xl:grid-cols-2 2xl:items-start">
           {sections
             .filter((section) => section.count > 0)
             .map((section) => {

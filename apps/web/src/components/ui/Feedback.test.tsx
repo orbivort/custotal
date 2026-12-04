@@ -87,6 +87,52 @@ describe('EmptyState', () => {
     expect(screen.getByText('Create your first opportunity')).toBeInTheDocument();
     expect(screen.getByText('Export')).toBeInTheDocument();
   });
+
+  it('renders a secondary action beside the primary one', () => {
+    render(
+      <EmptyState
+        title="No contacts yet"
+        action={<button type="button">New contact</button>}
+        secondaryAction={<button type="button">Import CSV</button>}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'New contact' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Import CSV' })).toBeInTheDocument();
+  });
+
+  it('renders the medallion icon as decoration', () => {
+    const { container } = render(
+      <EmptyState title="No contacts yet" icon={<svg data-testid="glyph" />} />,
+    );
+
+    expect(container.querySelector('[data-testid="glyph"]')).not.toBeNull();
+    // Decorative only: the title carries the meaning.
+    expect(container.querySelector('svg')).toHaveAttribute('data-testid', 'glyph');
+  });
+
+  it('frames itself by default and drops the frame in the inline variant', () => {
+    const { container, unmount } = render(<EmptyState title="No contacts yet" />);
+    expect(container.firstElementChild).toHaveAttribute(
+      'class',
+      expect.stringContaining('border-dashed'),
+    );
+    unmount();
+
+    const inline = render(<EmptyState variant="inline" title="No contacts yet" />);
+    expect(inline.container.firstElementChild).not.toHaveAttribute(
+      'class',
+      expect.stringContaining('border-dashed'),
+    );
+  });
+
+  it('tints the medallion for an all-clear state', () => {
+    const { container } = render(
+      <EmptyState tone="clear" title="Nothing to recover" icon={<svg />} />,
+    );
+
+    expect(container.querySelector('span')).toHaveClass('text-success');
+  });
 });
 
 describe('ErrorBanner', () => {

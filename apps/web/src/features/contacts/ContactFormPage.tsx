@@ -132,6 +132,12 @@ export default function ContactFormPage() {
       e.phone = 'At least one of email or phone is required.';
     }
     setErrors(e);
+    // Put the caret on the first problem rather than leaving the user to hunt
+    // for red text that may be scrolled out of view (the footer submits from
+    // the bottom of a long form). Each key is also the control's DOM id, and
+    // focus is what announces the message through `aria-describedby`.
+    const firstInvalid = Object.keys(e)[0];
+    if (firstInvalid) document.getElementById(firstInvalid)?.focus();
     return Object.keys(e).length === 0;
   }
 
@@ -218,7 +224,15 @@ export default function ContactFormPage() {
   }
 
   return (
-    <div className="space-y-6 animate-fade-up">
+    // A form is a document, not a list: it is centred in a `max-w-doc` column
+    // instead of filling the page. Stretched to the shell's 1600px cap, the
+    // field grid would put a 760px-wide input under a 20px label — and leaving
+    // it left-aligned in that column would pin the whole document to one corner
+    // of an otherwise empty screen. From `2xl` the measure steps up with the
+    // viewport (see "9b. PAGE MEASURES" in src/index.css), because at 1920 the
+    // 768px document is only 40% of the page and reads as an un-composed phone
+    // layout rather than a document.
+    <div className="mx-auto max-w-doc space-y-6 animate-fade-up 2xl:max-w-doc-wide">
       <Link
         to={isEdit ? `/contacts/${id}` : '/contacts'}
         className="inline-flex items-center gap-1.5 text-sm text-ink-muted hover:text-ink"
@@ -230,7 +244,7 @@ export default function ContactFormPage() {
         subtitle="Store the essentials for every person you work with."
       />
 
-      <form onSubmit={submit} noValidate className="max-w-2xl space-y-6">
+      <form onSubmit={submit} noValidate className="space-y-6">
         {conflict ? (
           <ConflictPrompt
             message={conflict.message}
@@ -247,6 +261,7 @@ export default function ContactFormPage() {
             <Field label="First name" htmlFor="firstName" required error={errors.firstName}>
               <Input
                 id="firstName"
+                autoComplete="given-name"
                 value={form.firstName}
                 onChange={(e) => set('firstName', e.target.value)}
               />
@@ -254,6 +269,7 @@ export default function ContactFormPage() {
             <Field label="Last name" htmlFor="lastName" required error={errors.lastName}>
               <Input
                 id="lastName"
+                autoComplete="family-name"
                 value={form.lastName}
                 onChange={(e) => set('lastName', e.target.value)}
               />
@@ -262,16 +278,36 @@ export default function ContactFormPage() {
               <Input
                 id="email"
                 type="email"
+                autoComplete="email"
+                spellCheck={false}
                 value={form.email}
                 onChange={(e) => set('email', e.target.value)}
               />
             </Field>
-            <Field label="Phone" htmlFor="phone" error={errors.phone}>
-              <Input id="phone" value={form.phone} onChange={(e) => set('phone', e.target.value)} />
+            {/* The email-or-phone rule is only discoverable from the error
+                otherwise: a required rule stated after the fact reads as a
+                failure, the same rule stated beforehand reads as guidance. The
+                wording differs from the error so the hint can never be mistaken
+                for a validation message. */}
+            <Field
+              label="Phone"
+              htmlFor="phone"
+              error={errors.phone}
+              hint="An email or a phone number is enough."
+            >
+              <Input
+                id="phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                value={form.phone}
+                onChange={(e) => set('phone', e.target.value)}
+              />
             </Field>
             <Field label="Job title" htmlFor="jobTitle">
               <Input
                 id="jobTitle"
+                autoComplete="organization-title"
                 value={form.jobTitle}
                 onChange={(e) => set('jobTitle', e.target.value)}
               />
@@ -279,6 +315,7 @@ export default function ContactFormPage() {
             <Field label="Company" htmlFor="company">
               <Input
                 id="company"
+                autoComplete="organization"
                 value={form.company}
                 onChange={(e) => set('company', e.target.value)}
               />
@@ -287,21 +324,30 @@ export default function ContactFormPage() {
               <Field label="Address" htmlFor="address">
                 <Input
                   id="address"
+                  autoComplete="street-address"
                   value={form.address}
                   onChange={(e) => set('address', e.target.value)}
                 />
               </Field>
             </div>
-            <Field label="Status" htmlFor="status">
-              <Select
-                id="status"
-                value={form.status}
-                onChange={(e) => set('status', e.target.value as 'active' | 'inactive')}
-              >
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-              </Select>
-            </Field>
+            {/* Status is the ninth field of an otherwise perfectly paired grid,
+                so leaving it in one cell punched a hole in the row at every
+                width above `sm`. It spans the row instead, with the control
+                held at its natural width — a 700px select reads as a mistake,
+                not as emphasis. */}
+            <div className="sm:col-span-2">
+              <Field label="Status" htmlFor="status">
+                <Select
+                  id="status"
+                  className="sm:max-w-xs"
+                  value={form.status}
+                  onChange={(e) => set('status', e.target.value as 'active' | 'inactive')}
+                >
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </Select>
+              </Field>
+            </div>
           </div>
           <div className="mt-4">
             <Field label="Notes" htmlFor="notes">
@@ -315,64 +361,92 @@ export default function ContactFormPage() {
         </section>
 
         <section className="plate p-6">
-          <div className="mb-4 flex items-center justify-between">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-lg text-ink">Linked accounts</h2>
-            <Button type="button" variant="secondary" size="sm" onClick={addLink}>
+            {/* `shrink-0` + `whitespace-nowrap`: on a narrow phone the heading
+                yields its line instead of squeezing the button into two. */}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="shrink-0 whitespace-nowrap"
+              onClick={addLink}
+            >
               <PlusIcon className="size-4" /> Add account
             </Button>
           </div>
           {form.links.length === 0 ? (
-            <p className="text-sm text-ink-faint">
+            // A dashed slot rather than a sentence: the section states that it
+            // is empty on purpose, and the add action above is the next step.
+            <p className="rounded-lg border border-dashed px-4 py-6 text-center text-13 text-ink-faint">
               No accounts linked yet. A contact can belong to one or more accounts.
             </p>
           ) : (
             <div className="space-y-2">
               {form.links.map((l, i) => (
-                <div key={i} className="flex flex-wrap items-center gap-2">
-                  <Select
-                    value={l.accountId}
-                    onChange={(e) => setLink(i, { accountId: e.target.value })}
-                    className="min-w-44 flex-1"
-                    aria-label="Account"
-                  >
-                    <option value="">Select account…</option>
-                    {accounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </Select>
-                  <Input
-                    value={l.role}
-                    onChange={(e) => setLink(i, { role: e.target.value })}
-                    placeholder="Role"
-                    className="w-40"
-                    aria-label="Role at account"
-                  />
-                  <label className="flex items-center gap-1.5 text-sm text-ink-muted">
-                    <input
-                      type="checkbox"
-                      checked={l.primary}
-                      onChange={(e) => setLink(i, { primary: e.target.checked })}
-                      className="size-4"
+                // One bordered row per link. It is not a `well` — that reads as
+                // read-only — and it is not bare fields either: at three or four
+                // links the repeated select/role/checkbox cluster needs a
+                // boundary, or the rows merge into one grid of controls.
+                <div key={i} className="rounded-lg border bg-surface-tint p-3">
+                  <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_9rem_auto] sm:items-center sm:gap-3">
+                    <Select
+                      value={l.accountId}
+                      onChange={(e) => setLink(i, { accountId: e.target.value })}
+                      className="min-w-0"
+                      aria-label="Account"
+                    >
+                      <option value="">Select account…</option>
+                      {accounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </Select>
+                    <Input
+                      value={l.role}
+                      onChange={(e) => setLink(i, { role: e.target.value })}
+                      placeholder="Role"
+                      className="min-w-0"
+                      aria-label="Role at account"
                     />
-                    Primary
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => removeLink(i)}
-                    className="rounded-md p-1.5 text-ink-faint transition-colors hover:text-danger cursor-pointer"
-                    aria-label="Remove account link"
-                  >
-                    <XIcon className="size-4" />
-                  </button>
+                    {/* Below `sm` the two trailing controls share one line under
+                        the fields; from `sm` they sit at the end of the row. */}
+                    <div className="flex items-center justify-between gap-2 sm:justify-end">
+                      <label className="flex min-h-9 items-center gap-2 text-sm text-ink-muted touch:min-h-11">
+                        <input
+                          type="checkbox"
+                          checked={l.primary}
+                          onChange={(e) => setLink(i, { primary: e.target.checked })}
+                          className="size-4 touch:size-5"
+                        />
+                        Primary
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => removeLink(i)}
+                        className="tap-target cursor-pointer rounded-md p-2 text-ink-faint transition-colors hover:bg-fill hover:text-danger"
+                        aria-label="Remove account link"
+                      >
+                        <XIcon className="size-4" />
+                      </button>
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
           )}
         </section>
 
-        <div className="flex items-center justify-end gap-2">
+        {/* Below `md` the action bar rides the bottom of the viewport. A phone
+            shows the contact form across nearly three screens, so a footer in
+            normal flow means scrolling past everything to reach the only action
+            that finishes the task. It stops being sticky at `md`: from there the
+            document fits in about one screen, and a floating bar would do
+            nothing but cover the last section. It bleeds to the phone's edges
+            there too, so its hairline spans the screen instead of stopping at
+            the plate's inset. */}
+        <div className="flex items-center justify-end gap-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:-mx-4 max-md:border-t max-md:bg-paper max-md:px-4 max-md:pt-3 max-md:pb-safe">
           <Button type="button" variant="ghost" onClick={() => navigate(-1)}>
             Cancel
           </Button>

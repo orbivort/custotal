@@ -117,6 +117,10 @@ describe('LoginPage', () => {
         screen.getByRole('heading', { name: 'Finish setting up Custotal' }),
       ).toBeInTheDocument();
       expect(screen.queryByLabelText(/email/i)).not.toBeInTheDocument();
+      // The state has to be actionable: it names the command that provisions
+      // the first administrator instead of leaving the operator at a dead end.
+      expect(screen.getByText('node scripts/create-admin.ts')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
     });
   });
 
@@ -153,8 +157,25 @@ describe('LoginPage', () => {
     it('renders the form with no reset link when reset is disallowed', () => {
       render(<LoginPage />);
 
-      expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+      expect(screen.getByText('Use your Custotal account to continue.')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Forgot password?' })).not.toBeInTheDocument();
+    });
+
+    it('names the administrator as the recovery path when reset is disallowed', () => {
+      render(<LoginPage />);
+
+      expect(screen.getByText(/Password resets are disabled on this instance/)).toBeInTheDocument();
+    });
+
+    it('omits the recovery hint when the instance allows password reset', () => {
+      h.useInstanceStatus.mockReturnValue(status.ok({ allowPasswordReset: true }));
+
+      render(<LoginPage />);
+
+      expect(
+        screen.queryByText(/Password resets are disabled on this instance/),
+      ).not.toBeInTheDocument();
     });
 
     it('shows the reset link when the instance allows password reset', () => {
@@ -173,6 +194,9 @@ describe('LoginPage', () => {
 
       expect(screen.getByText('Email is required.')).toBeInTheDocument();
       expect(screen.getByText('Password is required.')).toBeInTheDocument();
+      // Focus lands on the first field that needs attention, not on the button
+      // that was just pressed: the messages are above the fields.
+      expect(screen.getByLabelText(/^Email/)).toHaveFocus();
       expect(h.login).not.toHaveBeenCalled();
       expect(h.navigate).not.toHaveBeenCalled();
     });
@@ -198,6 +222,28 @@ describe('LoginPage', () => {
 
       await waitFor(() => expect(h.navigate).toHaveBeenCalledWith('/', { replace: true }));
       expect(h.login).toHaveBeenCalledWith('ada@example.com', 'secret');
+    });
+
+    it('trims surrounding whitespace from the email before submitting', async () => {
+      const user = userEvent.setup();
+      render(<LoginPage />);
+
+      await user.type(screen.getByLabelText(/^Email/), ' ada@example.com ');
+      await user.type(screen.getByLabelText(/^Password/), 'secret');
+      await user.click(screen.getByRole('button', { name: /Sign in/ }));
+
+      await waitFor(() => expect(h.login).toHaveBeenCalledWith('ada@example.com', 'secret'));
+    });
+
+    it('marks the email field as a credential identifier for password managers', () => {
+      render(<LoginPage />);
+
+      const email = screen.getByLabelText(/^Email/);
+      expect(email).toHaveAttribute('name', 'email');
+      expect(email).toHaveAttribute('autocomplete', 'username');
+      expect(email).toHaveAttribute('autocapitalize', 'none');
+      expect(email).toHaveAttribute('autocorrect', 'off');
+      expect(email).toHaveAttribute('spellcheck', 'false');
     });
 
     it('shows the submitting state and disables the button while login is pending', async () => {
@@ -261,6 +307,10 @@ describe('LoginPage', () => {
       expect(await screen.findByText('Invalid email or password.')).toBeInTheDocument();
       expect(screen.getByText('Check your email address.')).toBeInTheDocument();
       expect(screen.getByText('Check your password.')).toBeInTheDocument();
+      // The rejection is announced through the alert region and the cursor is
+      // moved to it, so a keyboard or screen-reader user is not left on the
+      // button wondering why nothing was submitted.
+      expect(screen.getByRole('alert')).toHaveFocus();
       expect(h.navigate).not.toHaveBeenCalled();
     });
 

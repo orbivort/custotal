@@ -62,10 +62,22 @@ describe('ChangePasswordPage', () => {
 
     expect(screen.getByText('Password must be at least 8 characters.')).toBeInTheDocument();
     expect(screen.getByText('Passwords do not match.')).toBeInTheDocument();
+    // The cursor lands on the first field that failed, so the message is
+    // announced through that field's own description.
+    expect(screen.getByLabelText(/^New password/)).toHaveFocus();
     expect(h.changePassword).not.toHaveBeenCalled();
   });
 
-  it('maps server validation errors onto the fields', async () => {
+  it('puts the cursor on the temporary password when the form is empty', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'Update password' }));
+
+    expect(screen.getByLabelText(/^Temporary password/)).toHaveFocus();
+  });
+
+  it('maps server validation errors onto the fields and focuses the alert', async () => {
     const user = userEvent.setup();
     h.changePassword.mockRejectedValueOnce(
       new ApiError('validation', 'Please correct the highlighted fields.', [
@@ -80,6 +92,10 @@ describe('ChangePasswordPage', () => {
     await user.click(screen.getByRole('button', { name: 'Update password' }));
 
     expect(await screen.findByText('Your current password is incorrect.')).toBeInTheDocument();
+    // A rejection is only written down in the banner, so the banner takes the
+    // cursor: left on the submit button, a keyboard user would have to walk
+    // backwards through the form to find out why nothing happened.
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveFocus());
   });
 
   it('signs out and returns to login after a successful change', async () => {
@@ -91,6 +107,14 @@ describe('ChangePasswordPage', () => {
     await user.type(screen.getByLabelText(/^Confirm new password/), 'long-enough-1');
     await user.click(screen.getByRole('button', { name: 'Update password' }));
     await screen.findByRole('status');
+
+    // The intro must stop instructing a user who has already done the task.
+    expect(screen.getByText(/other sessions have been signed out/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Set a new one to continue/i)).not.toBeInTheDocument();
+    // The submit button unmounts with the form; the confirmation's action takes
+    // focus so the flow does not restart from the top of the shell.
+    expect(screen.getByRole('button', { name: 'Go to sign in' })).toHaveFocus();
+
     await user.click(screen.getByRole('button', { name: 'Go to sign in' }));
 
     await waitFor(() => expect(h.logout).toHaveBeenCalledTimes(1));

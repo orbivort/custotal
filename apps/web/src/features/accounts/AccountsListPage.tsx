@@ -6,10 +6,17 @@ import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/ui/Feedb
 import { Input, Select } from '../../components/ui/Field';
 import { FiltersDisclosure } from '../../components/ui/FiltersDisclosure';
 import { Pagination } from '../../components/ui/Pagination';
-import { DownloadIcon, PlusIcon, SearchIcon } from '../../components/icons';
+import {
+  BuildingIcon,
+  DownloadIcon,
+  FilterIcon,
+  PlusIcon,
+  SearchIcon,
+} from '../../components/icons';
 import { useToast } from '../../components/toast';
 import { downloadCsv, toCsv } from '../../lib/csv';
 import { useQuery } from '../../lib/hooks';
+import { useSession } from '../auth/SessionContext';
 import { useMeta } from '../meta/MetaContext';
 import { listAccounts } from './accountsApi';
 import type { Account, PaginatedResult } from '@custotal/contracts/domain';
@@ -19,6 +26,7 @@ const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
 export default function AccountsListPage() {
   const toast = useToast();
+  const { user } = useSession();
   const [q, setQ] = useState('');
   // React 19 debounce: the deferred value lags behind the input, so the query
   // below only re-runs once typing settles — no timer state needed.
@@ -57,6 +65,17 @@ export default function AccountsListPage() {
   );
 
   const items = data?.items ?? [];
+
+  // See ContactsListPage: an unapplied sort is not a filter, so the empty state
+  // can tell "nothing here yet" from "nothing matches what you asked for".
+  const hasFilters = Boolean(q || owner || letter);
+
+  function clearFilters() {
+    setQ('');
+    setOwner('');
+    setLetter('');
+    setPage(1);
+  }
 
   async function exportCsv() {
     try {
@@ -174,18 +193,48 @@ export default function AccountsListPage() {
       ) : loading ? (
         <LoadingBlock />
       ) : items.length === 0 ? (
-        <EmptyState
-          title="No accounts found"
-          description="Try a different search, or create a new account."
-          action={
-            <Link to="/accounts/new">
-              <Button variant="secondary">New account</Button>
-            </Link>
-          }
-        />
+        hasFilters ? (
+          <EmptyState
+            variant="panel"
+            icon={<FilterIcon className="size-5" />}
+            title="No accounts match these filters"
+            description="Nothing in your book of business fits the current search and filters."
+            action={
+              <Button variant="secondary" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            variant="panel"
+            icon={<BuildingIcon className="size-5" />}
+            title="No accounts yet"
+            description="An account is the organization a contact or a deal belongs to. Add the first one, or bring your existing list in from a CSV file."
+            action={
+              <Link to="/accounts/new">
+                <Button>
+                  <PlusIcon className="size-4" /> New account
+                </Button>
+              </Link>
+            }
+            secondaryAction={
+              user?.role === 'admin' ? (
+                <Link to="/admin/import">
+                  <Button variant="secondary">
+                    <DownloadIcon className="size-4" /> Import CSV
+                  </Button>
+                </Link>
+              ) : undefined
+            }
+          />
+        )
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {/* Four across once the page is at its full 1600px: at three, each
+              card is 490px of plate around a name, an industry and a
+              two-item footer, which reads as a mostly empty box. */}
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {items.map((a) => (
               <Link
                 key={a.id}

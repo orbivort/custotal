@@ -239,6 +239,10 @@ Temporary passwords expire after several days. If yours has expired, use
 Reset links expire and work only once. The link in the email expires within the
 hour, so use it promptly.
 
+If **Forgot password?** is not on the sign-in page, password resets are turned
+off on your instance and the page says so instead: ask your administrator for a
+new password.
+
 ### 5.5 Changing your own password later
 
 1. Click your **name** in the top-right corner.
@@ -509,7 +513,14 @@ stage.
 
 Switch with the **Board** / **List** toggle. If you can see the whole team's
 deals, you also get an **Owner** filter; everyone gets a **Stage** filter and a
-running summary of deal count and total value.
+running summary of deal count and total value (set as the screen's headline
+figure, so it is the first number you read).
+
+A board wider than your screen becomes a sideways scroller and softens at
+whichever edge still has stages behind it. **Hide closed stages** narrows the
+board to the stages that are still open — and narrows the summary with it, so
+the total always describes what is on screen. Filtering to a closed stage shows
+that stage even while the toggle is on.
 
 **Creating a deal**
 
@@ -527,7 +538,8 @@ marks it as manual.
 **Moving a deal through the pipeline**
 
 Drag a card from one column to another — or use the **stage selector** on the
-card itself. Two behaviors to expect:
+card itself. **List** has the same selector on every row, so a deal can be moved
+without going back to the board. Two behaviors to expect:
 
 - If the target stage is typically closed as **lost**, Custotal asks you to
   confirm and lets you record a **loss reason** (_"Why was this deal lost?"_).
@@ -936,6 +948,10 @@ is no separate mobile app.
 On a narrow screen the list filters fold behind a **Filters** button that counts
 how many are active, tables keep the name column in view while you scroll them
 sideways, and a record's form opens full screen rather than as a floating dialog.
+The pipeline's **List** is the one list that does not scroll sideways on a phone:
+each deal becomes a stacked row with its value, owner, close date, and stage
+selector. The **Board** keeps its columns and swipes; there is no drag gesture on
+a touch screen, so move deals with the stage selector.
 
 **Can our team run more than one pipeline?**
 No. Custotal has a single configurable pipeline per workspace, by design.

@@ -206,6 +206,108 @@ export function useQuery<T>(
   return { data, loading, isFetching, error, errorIsFallback, refetch, setData };
 }
 
+interface MediaQueryApi {
+  matches: boolean;
+  addEventListener: (type: 'change', listener: () => void) => void;
+  removeEventListener: (type: 'change', listener: () => void) => void;
+}
+
+/** `matchMedia` is absent in jsdom and in any non-browser render. */
+function mediaQueryList(query: string): MediaQueryApi | null {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return null;
+  return window.matchMedia(query) as unknown as MediaQueryApi;
+}
+
+/**
+ * Matches a CSS media query and re-renders when it flips.
+ *
+ * Used where a layout *branch* differs, not just its styling: a phone needs a
+ * different element tree (rows instead of a table), and rendering both trees
+ * with `hidden` would duplicate every row in the accessibility tree and in
+ * text queries.
+ *
+ * The initial value is read during render, so the first paint is already
+ * correct and the effect only has to subscribe. Query strings are constants in
+ * this app, so the effect never has to resynchronise a changed query — which is
+ * also why it does not set state on mount.
+ */
+export function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => mediaQueryList(query)?.matches ?? false);
+
+  useEffect(() => {
+    const list = mediaQueryList(query);
+    if (!list) return;
+    const onChange = () => setMatches(list.matches);
+    list.addEventListener('change', onChange);
+    return () => list.removeEventListener('change', onChange);
+  }, [query]);
+
+  return matches;
+}
+
+export interface OverflowEdges {
+  /** Content is hidden to the left: the scroller is away from its start. */
+  start: boolean;
+  /** Content is hidden to the right: there is more to scroll. */
+  end: boolean;
+}
+
+/**
+ * Tracks whether a horizontal scroller overflows, and at which edges.
+ *
+ * A sideways-scrolling board otherwise hides its last columns behind no cue at
+ * all — a phone's swipe is discoverable because the next column peeks in, but a
+ * desktop board just stops at the page gutter. Callers use `end` to draw an
+ * edge fade and to decide whether the "more columns" affordance is honest.
+ *
+ * `deps` exists because a container does not resize when its *content* does:
+ * toggling a filter can add or remove columns without changing the scroller's
+ * box, and the ResizeObserver would never fire.
+ *
+ * Returns a tuple rather than `{ ref, edges }`: the compiler's ref rules treat
+ * an object carrying a ref as ref-like, and reading a sibling property off it
+ * during render is then indistinguishable from reading `.current`.
+ *
+ * The element is held in state through a callback ref rather than read from a
+ * `useRef` object, because the container is often *conditionally* rendered: a
+ * table that only exists in one view is attached after the effect that would
+ * have measured it, and an effect keyed on the caller's data never runs again.
+ * State makes the attachment itself the trigger.
+ */
+export function useHorizontalOverflow<T extends HTMLElement>(deps: readonly unknown[] = []) {
+  const [el, setEl] = useState<T | null>(null);
+  // A stable identity: React would otherwise detach and reattach the node on
+  // every render, and each reattach is a state update.
+  const ref = useCallback((node: T | null) => setEl(node), []);
+  const [edges, setEdges] = useState<OverflowEdges>({ start: false, end: true });
+
+  useEffect(() => {
+    if (!el) return;
+
+    const measure = () => {
+      const max = el.scrollWidth - el.clientWidth;
+      const next = { start: el.scrollLeft > 1, end: el.scrollLeft < max - 1 };
+      setEdges((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
+    };
+
+    // Deferred for two reasons: the effect body must not set state synchronously
+    // (react-hooks/set-state-in-effect), and the first measurement has to run
+    // after the browser has laid the new container out.
+    queueMicrotask(measure);
+    el.addEventListener('scroll', measure, { passive: true });
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null;
+    observer?.observe(el);
+
+    return () => {
+      el.removeEventListener('scroll', measure);
+      observer?.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- deps are the caller's content inputs
+  }, [el, ...deps]);
+
+  return [ref, edges] as const;
+}
+
 export interface MutationResult<TArgs extends unknown[], TRes> {
   /** Invokes the mutation; re-throws so callers can chain `.then/.catch`. */
   run: (...args: TArgs) => Promise<TRes>;

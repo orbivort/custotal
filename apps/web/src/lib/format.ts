@@ -11,6 +11,31 @@ export function formatCurrency(minor: number, code = env.defaultCurrency): strin
   return fmt.format(minor / 100);
 }
 
+const wholeCurrencyCache = new Map<string, Intl.NumberFormat>();
+
+/**
+ * Currency with the minor units dropped, for a headline total.
+ *
+ * A pipeline's running value is a magnitude, not an amount to reconcile: cents
+ * add two digits of noise to the largest figure on the screen and, at the sizes
+ * a total is set in, they are the first thing to force a wrap on a phone. Rows
+ * and records keep `formatCurrency`, so a value that might be matched against a
+ * document is never rounded.
+ */
+export function formatCurrencyWhole(minor: number, code = env.defaultCurrency): string {
+  let fmt = wholeCurrencyCache.get(code);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: code,
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 0,
+    });
+    wholeCurrencyCache.set(code, fmt);
+  }
+  return fmt.format(minor / 100);
+}
+
 /**
  * Suffixes a base label with the configured default currency, e.g.
  * `valueLabel('Value')` -> "Value (USD)". Every currency-annotated label and

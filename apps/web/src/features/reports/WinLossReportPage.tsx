@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { PageHeader } from '../../components/PageHeader';
 import { Button } from '../../components/ui/Button';
-import { ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
+import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/ui/Feedback';
+import { AlertIcon, CheckCircleIcon } from '../../components/icons';
 import { Input, Select } from '../../components/ui/Field';
 import { FiltersDisclosure } from '../../components/ui/FiltersDisclosure';
 import { toCsv, downloadCsv } from '../../lib/csv';
@@ -152,25 +153,50 @@ export default function WinLossReportPage() {
             ))}
           </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
+          {/* Side by side only once each column is close to the plot's own
+              640-unit width. A half-width column at `lg` squeezed the chart to
+              roughly two thirds of that, which shrinks the axis labels with it,
+              so the two panels stack until the page is at its full measure. */}
+          <div className="grid gap-6 2xl:grid-cols-2">
             <div className="plate p-5">
               <h2 className="mb-3 font-display text-lg text-ink">Closed value</h2>
-              {data ? (
-                <BarChart
-                  data={[
-                    { label: 'Won', value: data.wonValue },
-                    { label: 'Lost', value: data.lostValue },
-                  ]}
-                  formatValue={(n) => formatCurrency(n)}
-                  label="Closed value by outcome"
-                />
-              ) : null}
+              {/* Rendered even without a payload: with nothing to draw, the
+                  chart explains itself instead of leaving a blank plate. */}
+              <BarChart
+                data={[
+                  { label: 'Won', value: data?.wonValue ?? 0 },
+                  { label: 'Lost', value: data?.lostValue ?? 0 },
+                ]}
+                formatValue={(n) => formatCurrency(n)}
+                label="Closed value by outcome"
+                emptyMessage="No closed value yet"
+              />
             </div>
 
             <div className="plate p-5">
               <h2 className="mb-3 font-display text-lg text-ink">Loss reasons</h2>
               {!data || data.lossReasons.length === 0 ? (
-                <p className="text-sm text-ink-faint">No losses recorded in this period.</p>
+                <EmptyState
+                  variant="inline"
+                  tone={data && data.lostCount > 0 ? 'neutral' : 'clear'}
+                  icon={
+                    data && data.lostCount > 0 ? (
+                      <AlertIcon className="size-5" />
+                    ) : (
+                      <CheckCircleIcon className="size-5" />
+                    )
+                  }
+                  title={
+                    data && data.lostCount > 0
+                      ? 'No reasons recorded'
+                      : 'No losses recorded in this period.'
+                  }
+                  description={
+                    data && data.lostCount > 0
+                      ? 'Deals closed as lost without a reason attached. Record one the next time a deal is lost.'
+                      : 'Nothing closed as lost in the selected range, so there is nothing to break down.'
+                  }
+                />
               ) : (
                 <ul className="divide-y hairline">
                   {data.lossReasons.map((r) => (

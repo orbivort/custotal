@@ -25,7 +25,7 @@ const GROUP_LABEL = 'px-3 pb-1 pt-5 eyebrow';
 /**
  * Stands in for a group eyebrow once the rail is icon-only. An `sr-only` label
  * leaves no box behind, so without this a collapsed rail would run every group
- * together into one undifferentiated column of icons. Hidden below `lg`, where
+ * together into one undifferentiated column of icons. Hidden below `xl`, where
  * the drawer is always drawn expanded and keeps its labels.
  */
 function GroupRule({ collapsed }: { collapsed: boolean }) {
@@ -35,7 +35,7 @@ function GroupRule({ collapsed }: { collapsed: boolean }) {
       // On the icon rail the eyebrow above each group is `sr-only`, so this rule
       // is the only thing separating one run of icons from the next. It steps
       // aside again once the rail is wide enough to show the labels.
-      className={cn('mx-2 my-3 border-t hairline', 'hidden md:block', !collapsed && 'lg:hidden')}
+      className={cn('mx-2 my-3 border-t hairline', 'hidden md:block', !collapsed && 'xl:hidden')}
     />
   );
 }
@@ -43,12 +43,16 @@ function GroupRule({ collapsed }: { collapsed: boolean }) {
 /**
  * The rail is one component in three modes, split purely by breakpoint:
  *
- * - `lg` and up — a fixed column, either the full 240px rail or the 64px
+ * - `xl` and up — a fixed column, either the full 240px rail or the 64px
  *   icon-only rail driven by `collapsed`.
- * - `md` to `lg` — the same column, permanently icon-only. A tablet has room
+ * - `md` to `xl` — the same column, permanently icon-only. A tablet has room
  *   for 64px of navigation but not for labels, and paying a drawer round-trip
  *   for every destination while that space sits unused is what this mode
  *   removes. `collapsed` is a desktop preference and does not reach this band.
+ *   `xl` rather than `lg` is deliberate: between 1024 and 1279 a labelled rail
+ *   costs 176px, which is exactly a board column on the data-dense screens
+ *   (six pipeline stages need 1424px), so the labels only come back once the
+ *   viewport can pay for them.
  * - below `md` — an off-canvas drawer opened from the topbar's menu button.
  *   There is never enough width for even the icon rail next to a phone's
  *   content, so the drawer is always drawn expanded.
@@ -89,7 +93,7 @@ function Wordmark({ collapsed }: { collapsed: boolean }) {
     <BrandLockup
       size={32}
       tile
-      wordmarkClassName={cn('leading-tight', 'md:sr-only', !collapsed && 'lg:not-sr-only')}
+      wordmarkClassName={cn('leading-tight', 'md:sr-only', !collapsed && 'xl:not-sr-only')}
     />
   );
 }
@@ -130,8 +134,8 @@ function NavItem({
           // not depend on distinguishing two navy tints from each other.
           "before:absolute before:inset-y-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-forest before:transition-opacity before:content-['']",
           'md:justify-center md:gap-0 md:px-0',
-          !collapsed && 'lg:justify-start lg:gap-3 lg:px-3',
-          collapsed && 'lg:justify-center lg:gap-0 lg:px-0',
+          !collapsed && 'xl:justify-start xl:gap-3 xl:px-3',
+          collapsed && 'xl:justify-center xl:gap-0 xl:px-0',
           isActive
             ? 'bg-forest/10 font-semibold text-forest before:opacity-100 active:bg-forest/15'
             : 'text-ink-muted before:opacity-0 hover:bg-fill hover:text-ink active:bg-fill-strong',
@@ -139,7 +143,7 @@ function NavItem({
       }
     >
       <Icon className="size-4.5 shrink-0" />
-      <span className={cn('md:sr-only', !collapsed && 'lg:not-sr-only')}>{label}</span>
+      <span className={cn('md:sr-only', !collapsed && 'xl:not-sr-only')}>{label}</span>
     </NavLink>
   );
 }
@@ -189,7 +193,7 @@ export function Sidebar({
         // Its width is fixed at the icon step here; `lg` decides whether it grows
         // back into the labelled rail.
         'md:visible md:translate-x-0 md:w-16',
-        collapsed ? 'lg:w-16' : 'lg:w-60',
+        collapsed ? 'xl:w-16' : 'xl:w-60',
       )}
     >
       <div
@@ -197,7 +201,7 @@ export function Sidebar({
           'flex h-16 items-center gap-2 border-b hairline px-5',
           // The 32px mark sits centred in the 64px rail.
           'md:justify-center md:px-2',
-          collapsed ? 'lg:justify-center lg:px-4' : 'lg:justify-start lg:px-5',
+          collapsed ? 'xl:justify-center xl:px-4' : 'xl:justify-start xl:px-5',
         )}
       >
         <Wordmark collapsed={collapsed} />
@@ -211,21 +215,21 @@ export function Sidebar({
         </button>
       </div>
       <nav id="sidebar-nav" className={cn('flex-1 space-y-1 overflow-y-auto px-3 py-4', 'md:px-2')}>
-        <div className={cn(GROUP_LABEL, 'pt-0', 'md:sr-only', !collapsed && 'lg:not-sr-only')}>
+        <div className={cn(GROUP_LABEL, 'pt-0', 'md:sr-only', !collapsed && 'xl:not-sr-only')}>
           Workspace
         </div>
         {primaryNav.map((item) => (
           <NavItem key={item.to} {...item} collapsed={collapsed} onNavigate={onCloseMobile} />
         ))}
         <GroupRule collapsed={collapsed} />
-        <div className={cn(GROUP_LABEL, 'md:sr-only', !collapsed && 'lg:not-sr-only')}>Reports</div>
+        <div className={cn(GROUP_LABEL, 'md:sr-only', !collapsed && 'xl:not-sr-only')}>Reports</div>
         {reportNav.map((item) => (
           <NavItem key={item.to} {...item} collapsed={collapsed} onNavigate={onCloseMobile} />
         ))}
         {isAdmin ? (
           <>
             <GroupRule collapsed={collapsed} />
-            <div className={cn(GROUP_LABEL, 'md:sr-only', !collapsed && 'lg:not-sr-only')}>
+            <div className={cn(GROUP_LABEL, 'md:sr-only', !collapsed && 'xl:not-sr-only')}>
               Admin
             </div>
             {adminNav.map((item) => (
@@ -246,13 +250,13 @@ export function Sidebar({
           Folding the rail is a desktop affordance: on the icon rail there is no
           room for the imprint and nothing to fold, and in the drawer the
           navigation is already the only thing on screen. The line therefore
-          exists from `lg` up only. It stays in the DOM at every width — it is
+          exists from `xl` up only. It stays in the DOM at every width — it is
           hidden with CSS, not conditionally rendered, so the version remains
           readable to assistive tech and selectable text on a desktop. */}
       <div
         className={cn(
-          'hidden items-center gap-1.5 border-t hairline px-3 py-2 lg:flex',
-          collapsed && 'lg:justify-center lg:px-2',
+          'hidden items-center gap-1.5 border-t hairline px-3 py-2 xl:flex',
+          collapsed && 'xl:justify-center xl:px-2',
         )}
       >
         {collapsed ? null : (
@@ -270,7 +274,7 @@ export function Sidebar({
           aria-controls="sidebar-nav"
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          className="hidden size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-fill hover:text-ink active:bg-fill-strong lg:flex"
+          className="hidden size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-fill hover:text-ink active:bg-fill-strong xl:flex"
         >
           {/* Points at the edge the rail will move toward: left to collapse,
               right to expand. */}

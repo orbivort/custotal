@@ -151,14 +151,18 @@ describe('PipelineReportPage', () => {
       ).toBeInTheDocument();
     });
 
-    it('renders an empty table (but still a chart) when the report has no rows', async () => {
+    it('keeps the table but replaces the plot when the report has no rows', async () => {
       h.fetchPipelineReport.mockResolvedValue({ rows: [] });
 
       renderPage();
 
       await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
       expect(tableRows()).toEqual([]);
-      expect(screen.getByRole('img', { name: 'Pipeline value by stage' })).toBeInTheDocument();
+      // No bars to draw: the panel says so rather than showing an empty axis.
+      expect(
+        screen.queryByRole('img', { name: 'Pipeline value by stage' }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByText('No pipeline value yet')).toBeInTheDocument();
       expect(exportButton()).toBeDisabled();
     });
 

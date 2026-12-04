@@ -26,6 +26,16 @@ vi.mock('./contactsApi', () => ({ listContacts: h.listContacts }));
 vi.mock('../meta/MetaContext', () => ({ useMeta: h.useMeta }));
 vi.mock('../../components/toast', () => ({ useToast: () => ({ show: h.show }) }));
 vi.mock('../../lib/csv', () => ({ toCsv: h.toCsv, downloadCsv: h.downloadCsv }));
+// The page reads the session only to decide whether the CSV import shortcut is
+// offered (it lives behind the admin role), so a static session is enough.
+vi.mock('../auth/SessionContext', () => ({
+  useSession: () => ({
+    user: { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' },
+    loading: false,
+    login: vi.fn(),
+    logout: vi.fn(),
+  }),
+}));
 
 const USERS: User[] = [
   { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' },
@@ -105,7 +115,7 @@ describe('ContactsListPage', () => {
     });
 
     resolveList(pageResult([]));
-    await screen.findByText('No contacts found');
+    await screen.findByText('No contacts yet');
   });
 
   it('renders the contact table with account, status, and date fallbacks after load', async () => {
@@ -184,16 +194,58 @@ describe('ContactsListPage', () => {
     );
   });
 
-  it('renders the empty state when the result set is empty', async () => {
+  it('renders the first-run empty state when the result set is empty', async () => {
     h.listContacts.mockResolvedValue(pageResult([], 0));
 
     renderPage();
 
-    expect(await screen.findByText('No contacts found')).toBeInTheDocument();
+    expect(await screen.findByText('No contacts yet')).toBeInTheDocument();
     expect(screen.getByText('0 people across your accounts')).toBeInTheDocument();
-    expect(
-      screen.getByText('Try adjusting your filters, or add a new contact.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Contacts are the people you do business with/)).toBeInTheDocument();
+    // Two routes out of an empty workspace: create one, or import a list. The
+    // header keeps its own "New contact", so both are present.
+    for (const link of screen.getAllByRole('link', { name: /New contact/ })) {
+      expect(link).toHaveAttribute('href', '/contacts/new');
+    }
+    expect(screen.getByRole('link', { name: /Import CSV/ })).toHaveAttribute(
+      'href',
+      '/admin/import',
+    );
+  });
+
+  it('reports "no matches" rather than "none yet" when a filter is applied', async () => {
+    const user = userEvent.setup();
+    h.listContacts.mockResolvedValue(pageResult([makeContact()]));
+    renderPage();
+    await screen.findByText(/Ada Lovelace/);
+
+    h.listContacts.mockResolvedValue(pageResult([], 0));
+    await user.selectOptions(screen.getByLabelText('Filter by status'), 'inactive');
+
+    expect(await screen.findByText('No contacts match these filters')).toBeInTheDocument();
+    expect(screen.queryByText('No contacts yet')).not.toBeInTheDocument();
+  });
+
+  it('clears every filter from the empty state', async () => {
+    const user = userEvent.setup();
+    h.listContacts.mockResolvedValue(pageResult([], 0));
+    renderPage();
+    await screen.findByText('No contacts yet');
+
+    await user.selectOptions(screen.getByLabelText('Filter by status'), 'inactive');
+    await user.type(screen.getByLabelText('Search contacts'), 'ada');
+
+    await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
+
+    await waitFor(() =>
+      expect(lastParams()).toMatchObject({
+        q: '',
+        status: '',
+        owner: '',
+        letter: undefined,
+        page: 1,
+      }),
+    );
   });
 
   it('renders the error banner when the query fails', async () => {

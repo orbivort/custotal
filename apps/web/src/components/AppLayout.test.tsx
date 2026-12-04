@@ -83,6 +83,16 @@ describe('AppLayout', () => {
     expect(screen.getByText(/child page:/)).toBeInTheDocument();
   });
 
+  it('centres the content column and caps it at the page measure', () => {
+    renderLayout();
+
+    // The whole app shares one column: centred, and capped at `max-w-page`
+    // rather than hugging the rail on a small screen or stretching a row of
+    // text across a 2560px monitor.
+    const column = screen.getByRole('main').firstElementChild as HTMLElement;
+    expect(column).toHaveClass('mx-auto', 'max-w-page');
+  });
+
   it('provides metadata to the nested route content', () => {
     renderLayout();
 

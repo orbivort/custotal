@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { env } from '../config/env';
 import {
   formatCurrency,
+  formatCurrencyWhole,
   formatPercent,
   greeting,
   isDueToday,
@@ -21,6 +22,20 @@ describe('formatCurrency', () => {
 
   it('renders a different currency code', () => {
     expect(formatCurrency(100000, 'EUR')).toContain('€');
+  });
+});
+
+describe('formatCurrencyWhole', () => {
+  it('drops the minor units from a headline figure', () => {
+    expect(formatCurrencyWhole(274650000)).toBe('$2,746,500');
+  });
+
+  it('renders zero without a decimal tail', () => {
+    expect(formatCurrencyWhole(0)).toBe('$0');
+  });
+
+  it('rounds to the nearest whole unit rather than truncating', () => {
+    expect(formatCurrencyWhole(123456)).toBe('$1,235');
   });
 });
 

@@ -72,7 +72,7 @@ export function Topbar({
         // and the header band read as one continuous frame around the canvas
         // rather than as two surfaces meeting at a hard tonal step.
         'fixed left-0 right-0 top-0 z-20 flex h-16 items-center gap-2 border-b hairline bg-surface-tint px-4 sm:gap-4 sm:px-6 md:left-16',
-        collapsed ? 'lg:left-16' : 'lg:left-60',
+        collapsed ? 'xl:left-16' : 'xl:left-60',
       )}
     >
       <button

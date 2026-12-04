@@ -27,16 +27,62 @@ export function EmptyState({
   title,
   description,
   action,
+  secondaryAction,
+  icon,
+  variant = 'panel',
+  tone = 'neutral',
 }: {
   title: string;
   description?: string;
   action?: ReactNode;
+  /** A quieter second path, rendered beside `action` — never two equal weights. */
+  secondaryAction?: ReactNode;
+  /** Decorative glyph for the medallion above the title. */
+  icon?: ReactNode;
+  /**
+   * `panel` draws the dashed, tinted slot that marks an unfilled region of a
+   * page: it is the same paper as a plate, but the open rule reads as "this
+   * slot is not filled yet" rather than as a panel that failed to render.
+   * `inline` drops the frame and the generous padding, for a state that is
+   * already inside a plate, a dialog or a dashboard panel.
+   */
+  variant?: 'panel' | 'inline';
+  /**
+   * `clear` reads as a reassuring all-clear (nothing is wrong, nothing is
+   * waiting) instead of an absence (something is missing). It only changes the
+   * medallion, so the shape of the state stays identical across the app.
+   */
+  tone?: 'neutral' | 'clear';
 }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
-      <p className="font-display text-lg text-ink">{title}</p>
-      {description ? <p className="max-w-sm text-sm text-ink-faint">{description}</p> : null}
-      {action ? <div className="mt-2">{action}</div> : null}
+    <div
+      className={cn(
+        'flex flex-col items-center text-center',
+        variant === 'panel'
+          ? 'rounded-xl border border-dashed border-line-strong bg-surface-tint px-6 py-14'
+          : 'px-2 py-10',
+      )}
+    >
+      {icon ? (
+        <span
+          className={cn(
+            'mb-3.5 flex size-11 items-center justify-center rounded-full',
+            tone === 'clear' ? 'bg-success/10 text-success' : 'bg-surface-sunken text-ink-muted',
+          )}
+        >
+          {icon}
+        </span>
+      ) : null}
+      {/* A state, not a heading: the page already owns the h1, and a second
+          heading level here would put an empty list in the document outline. */}
+      <p className="font-display text-19 font-semibold text-ink">{title}</p>
+      {description ? <p className="mt-1.5 max-w-sm text-14 text-ink-muted">{description}</p> : null}
+      {action || secondaryAction ? (
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+          {action}
+          {secondaryAction}
+        </div>
+      ) : null}
     </div>
   );
 }

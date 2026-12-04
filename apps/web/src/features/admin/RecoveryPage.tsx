@@ -102,12 +102,20 @@ export default function RecoveryPage() {
       ) : loading ? (
         <LoadingBlock label="Loading trash…" />
       ) : total === 0 ? (
+        // An empty trash is the healthy state, not a missing one: it gets the
+        // all-clear treatment so it never reads as a screen that failed to load.
         <EmptyState
+          variant="panel"
+          tone="clear"
+          icon={<CheckCircleIcon className="size-5" />}
           title="Nothing to recover"
-          description="When a teammate deletes a contact, account, deal, task, or interaction it lands here so you can restore it."
+          description="Deleted records land here for 30 days, and no one has deleted anything in that window."
         />
       ) : (
-        <div className="space-y-8">
+        // Two columns once the page is at its full width: five drawers of
+        // records stacked in a 1600px column left most of each row empty and
+        // pushed the last category below the fold for no reason.
+        <div className="grid gap-8 2xl:grid-cols-2 2xl:items-start">
           <Section
             icon={<UsersIcon className="size-5" />}
             title="Contacts"
@@ -258,7 +266,11 @@ function Section({
         <Badge tone="neutral">{count}</Badge>
       </h2>
       {count === 0 ? (
-        <p className="plate px-5 py-6 text-sm text-ink-faint">{empty}</p>
+        // An empty drawer in a list of drawers: a dashed slot, not a white
+        // plate, so four empty sections do not read as four blank panels.
+        <p className="rounded-lg border border-dashed border-line-strong bg-surface-tint px-5 py-4 text-center text-13 text-ink-faint">
+          {empty}
+        </p>
       ) : (
         <div className="overflow-hidden plate">
           <ul className="divide-y hairline">{children}</ul>

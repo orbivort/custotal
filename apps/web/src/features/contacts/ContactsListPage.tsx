@@ -7,11 +7,12 @@ import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/ui/Feedb
 import { Input, Select } from '../../components/ui/Field';
 import { FiltersDisclosure } from '../../components/ui/FiltersDisclosure';
 import { Pagination } from '../../components/ui/Pagination';
-import { DownloadIcon, PlusIcon, SearchIcon } from '../../components/icons';
+import { DownloadIcon, FilterIcon, PlusIcon, SearchIcon, UsersIcon } from '../../components/icons';
 import { useToast } from '../../components/toast';
 import { downloadCsv, toCsv } from '../../lib/csv';
 import { formatDateTime } from '../../lib/format';
 import { useQuery } from '../../lib/hooks';
+import { useSession } from '../auth/SessionContext';
 import { useMeta } from '../meta/MetaContext';
 import { listContacts } from './contactsApi';
 import type { Contact, PaginatedResult } from '@custotal/contracts/domain';
@@ -22,6 +23,7 @@ const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
 export default function ContactsListPage() {
   const toast = useToast();
+  const { user } = useSession();
   const { accountName, users } = useMeta();
   const [q, setQ] = useState('');
   // React 19 debounce: the deferred value lags behind the input, so the fetch
@@ -63,6 +65,19 @@ export default function ContactsListPage() {
   );
 
   const items = data?.items ?? [];
+
+  // "Nothing exists yet" and "nothing matches what you asked for" are different
+  // situations with different next steps, so the empty state has to know which
+  // one it is looking at. An unapplied sort is not a filter.
+  const hasFilters = Boolean(q || status || owner || letter);
+
+  function clearFilters() {
+    setQ('');
+    setStatus('');
+    setOwner('');
+    setLetter('');
+    setPage(1);
+  }
 
   function toggleSort(key: SortKey) {
     if (sortKey === key) setSortDesc((v) => !v);
@@ -179,15 +194,44 @@ export default function ContactsListPage() {
       ) : loading ? (
         <LoadingBlock />
       ) : items.length === 0 ? (
-        <EmptyState
-          title="No contacts found"
-          description="Try adjusting your filters, or add a new contact."
-          action={
-            <Link to="/contacts/new">
-              <Button variant="secondary">New contact</Button>
-            </Link>
-          }
-        />
+        hasFilters ? (
+          <EmptyState
+            variant="panel"
+            icon={<FilterIcon className="size-5" />}
+            title="No contacts match these filters"
+            description="Nothing in your workspace fits the current search and filters."
+            action={
+              <Button variant="secondary" onClick={clearFilters}>
+                Clear filters
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            variant="panel"
+            icon={<UsersIcon className="size-5" />}
+            title="No contacts yet"
+            description="Contacts are the people you do business with. Add the first one, or bring your existing list in from a CSV file."
+            action={
+              <Link to="/contacts/new">
+                <Button>
+                  <PlusIcon className="size-4" /> New contact
+                </Button>
+              </Link>
+            }
+            secondaryAction={
+              // Import lives behind the admin role; offering it to everyone
+              // would hand a viewer a link to a screen that turns them away.
+              user?.role === 'admin' ? (
+                <Link to="/admin/import">
+                  <Button variant="secondary">
+                    <DownloadIcon className="size-4" /> Import CSV
+                  </Button>
+                </Link>
+              ) : undefined
+            }
+          />
+        )
       ) : (
         <>
           {/* Scrolls rather than clips: below `md` the table still carries four

@@ -185,6 +185,16 @@ describe('WinLossReportPage', () => {
       expect(lossReasonList()).toBeNull();
     });
 
+    it('distinguishes lost deals without a reason from no losses at all', async () => {
+      h.fetchWinLossReport.mockResolvedValue({ ...PAYLOAD, lossReasons: [] });
+
+      renderPage();
+
+      expect(await screen.findByText('No reasons recorded')).toBeInTheDocument();
+      expect(screen.queryByText('No losses recorded in this period.')).not.toBeInTheDocument();
+      expect(lossReasonList()).toBeNull();
+    });
+
     it('shows zeroed summary and no chart when the response carries no payload', async () => {
       h.fetchWinLossReport.mockResolvedValue(null);
 
@@ -320,7 +330,7 @@ describe('WinLossReportPage', () => {
 
     it('exports an empty breakdown when there were no losses', async () => {
       const user = userEvent.setup();
-      h.fetchWinLossReport.mockResolvedValue({ ...PAYLOAD, lossReasons: [] });
+      h.fetchWinLossReport.mockResolvedValue({ ...PAYLOAD, lostCount: 0, lossReasons: [] });
       renderPage();
       await screen.findByText('No losses recorded in this period.');
 

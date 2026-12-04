@@ -18,11 +18,14 @@ export function BarChart({
   data,
   formatValue,
   label = 'Bar chart',
+  emptyMessage = 'Nothing to chart yet',
 }: {
   data: { label: string; value: number }[];
   formatValue: (n: number) => string;
   /** Accessible name. Callers should say what the chart is *of*. */
   label?: string;
+  /** Headline shown instead of the plot when every value is zero. */
+  emptyMessage?: string;
 }) {
   const width = 640;
   const height = 240;
@@ -36,6 +39,21 @@ export function BarChart({
   // Past six categories the axis labels collide. The bars stay (the shape of the
   // data is the point); every other tick keeps the axis legible.
   const thinTicks = data.length > 6;
+
+  // All-zero data still produced a full-height empty plot with a row of "$0.00"
+  // labels pinned to the baseline, which reads as a chart that failed to render
+  // rather than as a period with no activity. Say so in words instead — and
+  // keep the same minimum height so switching periods does not jump the page.
+  if (!data.some((d) => d.value !== 0)) {
+    return (
+      <div className="flex min-h-40 flex-col items-center justify-center px-4 py-10 text-center">
+        <p className="font-display text-17 font-semibold text-ink">{emptyMessage}</p>
+        <p className="mt-1.5 max-w-sm text-14 text-ink-faint">
+          Every value in this range is zero, so there is no bar to draw.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-40">
@@ -65,9 +83,14 @@ export function BarChart({
         ))}
       </ul>
 
+      {/* `max-w-2xl` caps the plot at roughly its own 640-unit width. The SVG
+          scales with its box, labels and all, so an unconstrained chart in a
+          1600px column rendered its 11px type at 26px and grew into a 560px-tall
+          panel. Past the cap the extra width is spent on the panel around the
+          chart (or on a second column beside it), not on inflating the plot. */}
       <svg
         viewBox={`0 0 ${width} ${height}`}
-        className="hidden w-full sm:block"
+        className="mx-auto hidden w-full max-w-2xl sm:block"
         role="img"
         aria-label={label}
       >
