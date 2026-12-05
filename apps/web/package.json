@@ -1,7 +1,7 @@
 {
   "name": "@custotal/web",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Custotal web — React 19 + Vite 8 single-page application for the self-hosted CRM.",
   "license": "Apache-2.0",
   "repository": {
