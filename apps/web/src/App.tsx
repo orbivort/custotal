@@ -35,11 +35,12 @@ const RecoveryPage = lazy(() => import('./features/admin/RecoveryPage'));
 const AuditPage = lazy(() => import('./features/admin/AuditPage'));
 const CustodyExportPage = lazy(() => import('./features/admin/CustodyExportPage'));
 
-// The bundle is not always served from the origin root: the GitHub Pages demo
-// lives under /<repo>/. Vite injects the configured `base` as BASE_URL, and the
-// router has to strip that prefix before matching routes — otherwise neither the
-// shell nor any deep link resolves. "/" is what a root deployment produces, and
-// React Router treats it as "no prefix".
+// The bundle is not always served from the origin root: a deployment under a
+// sub-path (e.g. a GitHub Pages project site at /<repo>/) needs that prefix
+// stripped before routes match — otherwise neither the shell nor any deep link
+// resolves. Vite injects the configured `base` as BASE_URL; "/" is what a root
+// deployment (the Cloudflare Pages demo, the container) produces, and React
+// Router treats it as "no prefix".
 const routerBasename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/';
 
 const routes: RouteObject[] = [

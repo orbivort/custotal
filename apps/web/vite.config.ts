@@ -34,12 +34,13 @@ function appVersionPlugin(): Plugin {
   };
 }
 
-// Deployment sub-path the bundle is served from. A GitHub Pages project site
-// lives under /<repo>/, so the Pages workflow passes the `base_path` reported by
-// actions/configure-pages (e.g. "/custotal"); a user/org site or a custom domain
-// reports "" and stays at the root. Vite accepts only "/" or a value that both
-// starts and ends with "/", so the normalisation lives here instead of in every
-// consumer of import.meta.env.BASE_URL.
+// Deployment sub-path the bundle is served from. A root deployment (the
+// Cloudflare Pages demo, a custom domain, the self-hosted container) leaves
+// VITE_BASE_PATH unset and stays at "/"; a host that serves the app under a path
+// reports that prefix instead (e.g. "/custotal" for a GitHub Pages project
+// site). Vite accepts only "/" or a value that both starts and ends with "/", so
+// the normalisation lives here instead of in every consumer of
+// import.meta.env.BASE_URL.
 function resolveBasePath(raw: string | undefined): string {
   const value = (raw ?? '').trim();
   if (value === '' || value === '/') return '/';

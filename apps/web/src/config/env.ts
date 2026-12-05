@@ -28,9 +28,9 @@ export interface EnvConfig {
   /** True when running under the Vite dev server. */
   readonly isDev: boolean;
   /**
-   * True for a `vite build --mode demo` bundle: the GitHub Pages deployment that
-   * publishes the seeded mock workspace as a backend-free static preview. False
-   * under the dev server and in every production build.
+   * True for a `vite build --mode demo` bundle: the Cloudflare Pages demo site
+   * that publishes the seeded mock workspace as a backend-free static preview.
+   * False under the dev server and in every production build.
    */
   readonly isDemoBuild: boolean;
   /**

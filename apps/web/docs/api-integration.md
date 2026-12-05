@@ -44,13 +44,13 @@ eliminated.
 
 The one build where MSW _is_ expected to boot is the **demo build**
 (`vite build --mode demo`), which `.github/workflows/pages.yml` publishes to
-GitHub Pages. That site is static and has no backend behind it, so it serves the
-seeded demo workspace and the sign-in form arrives prefilled with the demo
+Cloudflare Pages. That site is static and has no backend behind it, so it serves
+the seeded demo workspace and the sign-in form arrives prefilled with the demo
 administrator.
 
 `VITE_ENABLE_MOCKS` is deliberately **not** consulted there — the mode is the
 switch — so a demo build cannot be published as a site whose only data source was
-silently tree-shaken away. The Pages workflow asserts the mock dataset is present
+silently tree-shaken away. The demo workflow asserts the mock dataset is present
 before deploying; the inverse assertion (that `pnpm build` leaves it out) is in
 [Validation](#validation).
 
@@ -166,8 +166,8 @@ the matching handler under `src/mocks/handlers/`.
 - **MSW excluded from production, explicit in the demo.** Gating on the
   statically-replaced `import.meta.env.DEV` / `MODE` literals lets the bundler
   drop the mock graph from production builds, while the opt-in `demo` build mode
-  keeps the backend-free GitHub Pages site working. Both directions are asserted
-  with a mock-dataset marker, so neither can regress silently.
+  keeps the backend-free demo site working. Both directions are asserted with a
+  mock-dataset marker, so neither can regress silently.
 
 ## Validation
 
