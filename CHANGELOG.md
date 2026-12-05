@@ -11,6 +11,26 @@ on people who run and use Custotal, not the internal commit history. An entry th
 interface existing installations or scripts depend on is prefixed with **BREAKING**; read those
 before upgrading.
 
+## [Unreleased]
+
+### Added
+
+- **Every change leaves a record** — the workspace now keeps its own audit trail. Creating, editing,
+  deleting, restoring or purging a record, moving a deal's stage, completing or reopening a task,
+  linking a contact to an account, reordering stages, importing a spreadsheet, and every
+  administrator and sign-in action — a successful sign-in, a refused one, a sign-out, a password
+  change or reset, accepting an invitation — append one entry naming who did it, when, from which
+  address, to which record, and what that record looked like before and after.
+- **A record that cannot be rewritten** — an entry is written in the same database transaction as the
+  change it describes, so a saved change never exists without its record, and a record that cannot be
+  written stops the change from being saved. Nothing in the application can edit or delete an entry,
+  and the database itself refuses to update or delete one.
+- **Reviewing and exporting the trail** — the new **Audit trail** page under **Admin** lists the record
+  newest first, grouped under the day it happened, and narrows it by actor, record type, action and a
+  date range. A row opens to show the stored before and after side by side, with the fields that
+  actually changed marked and the pair copyable as JSON. **Export CSV** or **Export JSON**
+  downloads every matching entry — the whole filtered trail.
+
 ## [2.0.0] - 2026-12-04
 
 ### Added
@@ -251,6 +271,7 @@ control.
   attestation, and the dependency-review workflow blocks newly introduced high-severity advisories
   and copyleft licenses.
 
+[Unreleased]: https://github.com/orbivort/custotal/compare/v2.0.0...HEAD
 [2.0.0]: https://github.com/orbivort/custotal/releases/tag/v2.0.0
 [1.0.4]: https://github.com/orbivort/custotal/releases/tag/v1.0.4
 [1.0.3]: https://github.com/orbivort/custotal/releases/tag/v1.0.3

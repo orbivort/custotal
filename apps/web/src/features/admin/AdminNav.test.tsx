@@ -30,6 +30,7 @@ describe('AdminNav', () => {
       'Pipeline stages',
       'CSV import',
       'Recovery',
+      'Audit trail',
     ]);
     expect(links.map((l) => l.getAttribute('href'))).toEqual([
       '/admin',
@@ -37,6 +38,7 @@ describe('AdminNav', () => {
       '/admin/stages',
       '/admin/import',
       '/admin/recover',
+      '/admin/audit',
     ]);
   });
 

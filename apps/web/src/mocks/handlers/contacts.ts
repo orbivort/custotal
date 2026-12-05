@@ -1,6 +1,7 @@
 import { http } from 'msw';
 import type { AccountLink, Contact } from '@custotal/contracts/domain';
 import { isValidEmail } from '../../lib/validation';
+import { recordAudit } from '../db/audit';
 import { getDB, persist } from '../db/store';
 import { canEdit, err, genId, json, nowISO, requireUser } from './helpers';
 
@@ -92,6 +93,7 @@ export const contactHandlers = [
     const db = getDB();
     const contact = buildContact(body);
     db.contacts.push(contact);
+    recordAudit({ action: 'create', entity: 'contact', entityId: contact.id, after: contact });
     persist();
     return json(contact, 201);
   }),
@@ -120,8 +122,16 @@ export const contactHandlers = [
     if (details.length)
       return err(400, 'validation', 'Please correct the highlighted fields.', details);
 
+    const before = { ...existing, accountLinks: existing.accountLinks.map((l) => ({ ...l })) };
     const updated = buildContact({ ...existing, ...body }, existing);
     db.contacts[index] = updated;
+    recordAudit({
+      action: 'update',
+      entity: 'contact',
+      entityId: updated.id,
+      before,
+      after: updated,
+    });
     persist();
     return json(updated);
   }),
@@ -134,7 +144,15 @@ export const contactHandlers = [
     const db = getDB();
     const contact = db.contacts.find((c) => c.id === params.id && !c.deletedAt);
     if (!contact) return err(404, 'not_found', 'Contact not found.');
+    const before = { ...contact, accountLinks: contact.accountLinks.map((l) => ({ ...l })) };
     contact.deletedAt = nowISO();
+    recordAudit({
+      action: 'delete',
+      entity: 'contact',
+      entityId: contact.id,
+      before,
+      after: contact,
+    });
     persist();
     return json({ ok: true });
   }),

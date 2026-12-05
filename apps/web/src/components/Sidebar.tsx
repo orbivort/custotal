@@ -9,6 +9,7 @@ import {
   ChevronRightIcon,
   ColumnsIcon,
   DashboardIcon,
+  HistoryIcon,
   LockIcon,
   RestoreIcon,
   ShieldIcon,
@@ -157,6 +158,7 @@ const adminNav = [
   { to: '/admin/stages', label: 'Pipeline stages', icon: ColumnsIcon },
   { to: '/admin/import', label: 'CSV import', icon: UploadIcon },
   { to: '/admin/recover', label: 'Recovery', icon: RestoreIcon },
+  { to: '/admin/audit', label: 'Audit trail', icon: HistoryIcon },
 ];
 
 export function Sidebar({
@@ -261,7 +263,7 @@ export function Sidebar({
       >
         {collapsed ? null : (
           <span
-            className="min-w-0 flex-1 truncate text-11 leading-relaxed text-ink-faint"
+            className="min-w-0 flex-1 truncate text-xs text-ink-faint"
             title={info ? `Version ${info.version} · ${info.environment}` : undefined}
           >
             Custotal{info ? ` v${info.version}` : ''}

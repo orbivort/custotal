@@ -751,6 +751,52 @@ need before the window closes. A record that is still referenced by other data
 (a contact with linked deals or tasks, for example) cannot be purged until those
 references are cleared; Custotal tells you what is in the way.
 
+### 11.5 Audit trail
+
+**Admin → Audit trail** is the workspace's own record of what happened: one row
+for every change, newest first, grouped under the day it happened. Only
+administrators can open it.
+
+Each row shows:
+
+- **Time** — when the change was made, on the wall clock of the browser reading
+  the page. Hover the time to see the exact UTC timestamp.
+- **Actor** — who made it, with the name and email captured at that moment, so a
+  change stays attributable even after the user is deleted.
+- **Action** and **Record** — what was done and to which record. Where the
+  record has its own page (accounts, contacts, deals), the short id is a link.
+- **Request** and **IP** — the request correlation id and the address the change
+  came from. Quote the request id when asking for support.
+
+Click the chevron at the end of a row to open the stored **before** and
+**after** version of the record. Changed fields are marked with a brass tick;
+fields that only exist on one side were added or removed. Sign-in, sign-out and
+system events have no record snapshot and say so instead. Long values are folded
+to three lines; **Show more** opens them, and **Copy JSON** puts the whole pair on
+the clipboard for a ticket or an email.
+
+**Filtering.** Use Actor, Record, Action and the From/To dates, then **Apply
+filters**. The summary line tells you how many events the current selection
+contains. **Reset** clears everything. The applied filters are kept in the page
+address, so a filtered trail can be bookmarked, reloaded or sent to a colleague
+as a link; opening that link shows the same selection.
+
+**Exporting.** **Export CSV** and **Export JSON** download the _filtered_ trail —
+every matching event, not just the page you are looking at. Treat an exported
+file as sensitive: it contains the same customer data you can see in the app.
+
+Things worth knowing:
+
+- The trail is **append-only**. Nothing in the app — and nothing at the database
+  level — can edit or delete a recorded event.
+- Every change is written **together with** the change itself: if a change is
+  saved, its audit row exists; if the audit row cannot be written, the change is
+  not saved either.
+- The trail starts when this version was installed. Changes made before that are
+  not reconstructed, and reading or exporting the trail is not itself recorded.
+- Deleted records are purged from the trash after 30 days, but their audit
+  history stays — the trail is not subject to that window.
+
 ---
 
 ## 12. Common business workflows

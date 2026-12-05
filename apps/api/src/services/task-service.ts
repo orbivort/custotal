@@ -2,6 +2,7 @@
 // history (FR-TA-01..04), soft delete, and assignee-scoped mutation rules.
 import { prisma } from '../db.ts';
 import { errors } from '../lib/errors.ts';
+import { recordAudit } from '../lib/audit.ts';
 import { assertNoConflict, optionalString, TASK_PRIORITIES } from '../lib/validation.ts';
 import { parseDateOnly, todayInTimezone } from '../lib/time.ts';
 import { toTask } from '../serializers.ts';
@@ -81,22 +82,31 @@ export async function createTask(body: Partial<Task>, user: User) {
     ? (body.priority as string)
     : 'medium';
   const now = new Date();
-  const row = await prisma.task.create({
-    data: {
-      title,
-      description: optionalString(body.description) ?? null,
-      dueDate: parseDateOnly(body.dueDate as string | undefined),
-      priority,
-      status: 'open',
-      assigneeId: optionalString(body.assigneeId) ?? user.id,
-      contactId: optionalString(body.contactId) ?? null,
-      accountId: optionalString(body.accountId) ?? null,
-      opportunityId: optionalString(body.opportunityId) ?? null,
-      createdBy: user.id,
-      updatedBy: user.id,
-      createdAt: now,
-      updatedAt: now,
-    },
+  const row = await prisma.$transaction(async (tx) => {
+    const created = await tx.task.create({
+      data: {
+        title,
+        description: optionalString(body.description) ?? null,
+        dueDate: parseDateOnly(body.dueDate as string | undefined),
+        priority,
+        status: 'open',
+        assigneeId: optionalString(body.assigneeId) ?? user.id,
+        contactId: optionalString(body.contactId) ?? null,
+        accountId: optionalString(body.accountId) ?? null,
+        opportunityId: optionalString(body.opportunityId) ?? null,
+        createdBy: user.id,
+        updatedBy: user.id,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    await recordAudit(tx, {
+      action: 'create',
+      entity: 'task',
+      entityId: created.id,
+      after: toTask(created),
+    });
+    return created;
   });
   return toTask(row);
 }
@@ -165,6 +175,21 @@ export async function updateTask(
         data: { taskId: id, completedAt: now, completedBy: user.id },
       });
     }
+    // A status transition is recorded as the verb it is, not as a generic edit:
+    // "who closed this deal's task" is the question the trail exists to answer.
+    const action =
+      status === 'completed' && existing.status !== 'completed'
+        ? 'complete'
+        : status === 'open' && existing.status === 'completed'
+          ? 'reopen'
+          : 'update';
+    await recordAudit(tx, {
+      action,
+      entity: 'task',
+      entityId: id,
+      before: toTask(existing),
+      after: toTask(updated),
+    });
     return updated;
   });
   return toTask(row);
@@ -174,9 +199,19 @@ export async function softDeleteTask(id: string, user: User): Promise<void> {
   const existing = await prisma.task.findFirst({ where: { id, deletedAt: null } });
   if (!existing) throw errors.notFound('not_found', 'Task not found.');
   assertCanMutate(user, existing.assigneeId);
-  await prisma.task.update({
-    where: { id },
-    data: { deletedAt: new Date(), updatedAt: new Date(), updatedBy: user.id },
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.task.update({
+      where: { id },
+      data: { deletedAt: now, updatedAt: now, updatedBy: user.id },
+    });
+    await recordAudit(tx, {
+      action: 'delete',
+      entity: 'task',
+      entityId: id,
+      before: toTask(existing),
+      after: toTask(updated),
+    });
   });
 }
 
@@ -189,10 +224,12 @@ async function requireLiveTask(id: string, user: User) {
 
 export async function completeTask(id: string, user: User) {
   const task = await requireLiveTask(id, user);
+  // Idempotent: re-completing a completed task writes nothing, and therefore
+  // records nothing. A no-op mutation must not inflate the trail.
   if (task.status === 'completed') return toTask(task);
   const now = new Date();
-  const row = await prisma.$transaction([
-    prisma.task.update({
+  const row = await prisma.$transaction(async (tx) => {
+    const updated = await tx.task.update({
       where: { id },
       data: {
         status: 'completed',
@@ -201,27 +238,47 @@ export async function completeTask(id: string, user: User) {
         updatedAt: now,
         updatedBy: user.id,
       },
-    }),
-    prisma.taskCompletion.create({ data: { taskId: id, completedAt: now, completedBy: user.id } }),
-  ]);
-  return toTask(row[0]);
+    });
+    await tx.taskCompletion.create({
+      data: { taskId: id, completedAt: now, completedBy: user.id },
+    });
+    await recordAudit(tx, {
+      action: 'complete',
+      entity: 'task',
+      entityId: id,
+      before: toTask(task),
+      after: toTask(updated),
+    });
+    return updated;
+  });
+  return toTask(row);
 }
 
 export async function reopenTask(id: string, user: User) {
   const task = await requireLiveTask(id, user);
   if (task.status === 'open') return toTask(task);
   const now = new Date();
-  const row = await prisma.task.update({
-    where: { id },
-    data: {
-      status: 'open',
-      completedAt: null,
-      completedBy: null,
-      updatedAt: now,
-      updatedBy: user.id,
-    },
+  const row = await prisma.$transaction(async (tx) => {
+    const updated = await tx.task.update({
+      where: { id },
+      data: {
+        status: 'open',
+        completedAt: null,
+        completedBy: null,
+        updatedAt: now,
+        updatedBy: user.id,
+      },
+    });
+    // Completion history stays in TaskCompletion even though current state is open.
+    await recordAudit(tx, {
+      action: 'reopen',
+      entity: 'task',
+      entityId: id,
+      before: toTask(task),
+      after: toTask(updated),
+    });
+    return updated;
   });
-  // Completion history stays in TaskCompletion even though current state is open.
   return toTask(row);
 }
 

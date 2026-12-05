@@ -208,6 +208,34 @@ All routes require **Admin** (anonymous callers get `401`; signed-in non-admins 
 
 `{entity}` is one of `contacts`, `accounts`, `opportunities`, `tasks`, `interactions`.
 
+### Audit trail
+
+| Method | Path                      | Purpose                                       |
+| ------ | ------------------------- | --------------------------------------------- |
+| GET    | `/api/admin/audit`        | Filtered, paginated trail, newest first.      |
+| GET    | `/api/admin/audit/export` | Download the _filtered_ trail as CSV or JSON. |
+
+Both accept `actorId`, `entity`, `action`, `from`, `to`. The list also accepts `page` (default `1`)
+and `pageSize` (default `25`, maximum `100`); the export ignores pagination and streams every
+matching row.
+
+- `entity` must be one of `account`, `contact`, `interaction`, `opportunity`, `task`, `stage`,
+  `user`, `import`, `auth`, `system`; `action` must be one of the values in
+  `packages/contracts/src/validation.ts`. An unknown value, an unparsable date, or
+  `format` other than `csv`/`json` is a `400` naming the query parameter.
+- `from` is inclusive, `to` is inclusive. A date-only `to` (`2026-03-31`) means the whole day
+  (exclusive bound on the next midnight); a full date-time is applied literally.
+- The list returns
+  `{ items, total, page, pageSize }`; each item is an `AuditEvent` from
+  `@custotal/contracts/domain`.
+- `before`/`after` are the serialized record (the same DTO the API returns), not raw rows:
+  `passwordHash` and token digests never appear. Auth and system events have no snapshot.
+- CSV columns, in order: `timestamp, actorName, actorEmail, actorId, action, entity, entityId,
+requestId, ip, before, after`. Cells are RFC 4180 quoted; a cell starting with `=`, `+`, `-`, `@`,
+  tab or carriage return is prefixed with `'` so a spreadsheet cannot execute it. The response
+  carries `Content-Disposition: attachment; filename="custotal-audit-<timestamp>.<format>"`.
+- Reads and exports are not themselves audited.
+
 ## CSV import
 
 All routes require **Admin**. `/api/import/*` accepts request bodies up to 12 MB.

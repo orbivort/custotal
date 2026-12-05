@@ -2,6 +2,7 @@
 // probability rule (FR-SP-04), stage history (FR-SP-05), and soft delete (FR-CC-05).
 import { prisma } from '../db.ts';
 import { errors } from '../lib/errors.ts';
+import { recordAudit } from '../lib/audit.ts';
 import { assertNoConflict, optionalString } from '../lib/validation.ts';
 import { parseDateOnly, todayUtcDate } from '../lib/time.ts';
 import { toOpportunity, toStageHistory } from '../serializers.ts';
@@ -183,6 +184,12 @@ export async function createOpportunity(
         timestamp: now,
       },
     });
+    await recordAudit(tx, {
+      action: 'create',
+      entity: 'opportunity',
+      entityId: opp.id,
+      after: toOpportunity(opp),
+    });
     return opp;
   });
   return toOpportunity(row);
@@ -206,38 +213,50 @@ export async function updateOpportunity(id: string, body: Record<string, unknown
   if (!account) throw errors.validation([{ field: 'accountId', message: 'Account is required.' }]);
   const contactId = optionalString(body.contactId) ?? existing.contactId;
 
-  const row = await prisma.opportunity.update({
-    where: { id },
-    data: {
-      name,
-      accountId,
-      contactId,
-      valueMinor:
-        body.valueMinor !== undefined
-          ? Math.trunc(Number(body.valueMinor) || 0)
-          : existing.valueMinor,
-      currency: optionalString(body.currency) ?? existing.currency,
-      expectedCloseDate:
-        body.expectedCloseDate !== undefined
-          ? (parseDateOnly(optionalString(body.expectedCloseDate)) ?? existing.expectedCloseDate)
-          : existing.expectedCloseDate,
-      probability:
-        body.probability !== undefined ? roundProbability(body.probability) : existing.probability,
-      probabilityManual:
-        body.probabilityManual !== undefined
-          ? body.probabilityManual === true
-          : typeof body.probability === 'number'
-            ? Math.round(body.probability) !== existing.probability
-            : existing.probabilityManual,
-      ownerId: optionalString(body.ownerId) ?? existing.ownerId,
-      description: optionalString(body.description) ?? existing.description,
-      lossReason:
-        body.lossReason !== undefined
-          ? (optionalString(body.lossReason) ?? null)
-          : existing.lossReason,
-      updatedAt: new Date(),
-      updatedBy: user.id,
-    },
+  const row = await prisma.$transaction(async (tx) => {
+    const updated = await tx.opportunity.update({
+      where: { id },
+      data: {
+        name,
+        accountId,
+        contactId,
+        valueMinor:
+          body.valueMinor !== undefined
+            ? Math.trunc(Number(body.valueMinor) || 0)
+            : existing.valueMinor,
+        currency: optionalString(body.currency) ?? existing.currency,
+        expectedCloseDate:
+          body.expectedCloseDate !== undefined
+            ? (parseDateOnly(optionalString(body.expectedCloseDate)) ?? existing.expectedCloseDate)
+            : existing.expectedCloseDate,
+        probability:
+          body.probability !== undefined
+            ? roundProbability(body.probability)
+            : existing.probability,
+        probabilityManual:
+          body.probabilityManual !== undefined
+            ? body.probabilityManual === true
+            : typeof body.probability === 'number'
+              ? Math.round(body.probability) !== existing.probability
+              : existing.probabilityManual,
+        ownerId: optionalString(body.ownerId) ?? existing.ownerId,
+        description: optionalString(body.description) ?? existing.description,
+        lossReason:
+          body.lossReason !== undefined
+            ? (optionalString(body.lossReason) ?? null)
+            : existing.lossReason,
+        updatedAt: new Date(),
+        updatedBy: user.id,
+      },
+    });
+    await recordAudit(tx, {
+      action: 'update',
+      entity: 'opportunity',
+      entityId: id,
+      before: toOpportunity(existing),
+      after: toOpportunity(updated),
+    });
+    return updated;
   });
   return toOpportunity(row);
 }
@@ -246,9 +265,19 @@ export async function softDeleteOpportunity(id: string, user: User): Promise<voi
   const existing = await prisma.opportunity.findFirst({ where: { id, deletedAt: null } });
   if (!existing) throw errors.notFound('not_found', 'Opportunity not found.');
   assertCanMutate(user, existing.ownerId);
-  await prisma.opportunity.update({
-    where: { id },
-    data: { deletedAt: new Date(), updatedAt: new Date(), updatedBy: user.id },
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.opportunity.update({
+      where: { id },
+      data: { deletedAt: now, updatedAt: now, updatedBy: user.id },
+    });
+    await recordAudit(tx, {
+      action: 'delete',
+      entity: 'opportunity',
+      entityId: id,
+      before: toOpportunity(existing),
+      after: toOpportunity(updated),
+    });
   });
 }
 
@@ -292,6 +321,13 @@ export async function moveOpportunityStage(
     });
     await tx.stageHistory.create({
       data: { opportunityId: id, fromStageId, toStageId, userId: user.id, timestamp: now },
+    });
+    await recordAudit(tx, {
+      action: 'stage_move',
+      entity: 'opportunity',
+      entityId: id,
+      before: toOpportunity(existing),
+      after: toOpportunity(opp),
     });
     return opp;
   });

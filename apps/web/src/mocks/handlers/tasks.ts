@@ -1,5 +1,6 @@
 import { http } from 'msw';
 import type { Task } from '@custotal/contracts/domain';
+import { recordAudit } from '../db/audit';
 import { getDB, persist } from '../db/store';
 import { canEdit, canViewOwnerScoped, err, genId, json, nowISO, requireUser } from './helpers';
 
@@ -86,6 +87,7 @@ export const taskHandlers = [
     const db = getDB();
     const task = buildTask(body);
     db.tasks.push(task);
+    recordAudit({ action: 'create', entity: 'task', entityId: task.id, after: task });
     persist();
     return json(task, 201);
   }),
@@ -98,8 +100,17 @@ export const taskHandlers = [
     const index = db.tasks.findIndex((t) => t.id === params.id);
     if (index < 0) return err(404, 'not_found', 'Task not found.');
     const body = (await request.json()) as Partial<Task>;
-    const updated = buildTask({ ...db.tasks[index], ...body }, db.tasks[index]);
+    const existing = db.tasks[index];
+    const before = { ...existing };
+    const updated = buildTask({ ...existing, ...body }, existing);
     db.tasks[index] = updated;
+    const action =
+      updated.status === 'completed' && existing.status !== 'completed'
+        ? 'complete'
+        : updated.status === 'open' && existing.status === 'completed'
+          ? 'reopen'
+          : 'update';
+    recordAudit({ action, entity: 'task', entityId: updated.id, before, after: updated });
     persist();
     return json(updated);
   }),
@@ -111,7 +122,8 @@ export const taskHandlers = [
     const db = getDB();
     const index = db.tasks.findIndex((t) => t.id === params.id);
     if (index < 0) return err(404, 'not_found', 'Task not found.');
-    db.tasks.splice(index, 1);
+    const [deleted] = db.tasks.splice(index, 1);
+    recordAudit({ action: 'delete', entity: 'task', entityId: deleted.id, before: deleted });
     persist();
     return json({ ok: true });
   }),
@@ -124,11 +136,15 @@ export const taskHandlers = [
     const db = getDB();
     const task = db.tasks.find((t) => t.id === params.id);
     if (!task) return err(404, 'not_found', 'Task not found.');
+    // Idempotent: completing a completed task changes nothing and logs nothing.
+    if (task.status === 'completed') return json(task);
+    const before = { ...task };
     task.status = 'completed';
     task.completedAt = nowISO();
     task.completedBy = user.id;
     task.updatedAt = nowISO();
     task.updatedBy = user.id;
+    recordAudit({ action: 'complete', entity: 'task', entityId: task.id, before, after: task });
     persist();
     return json(task);
   }),
@@ -140,11 +156,14 @@ export const taskHandlers = [
     const db = getDB();
     const task = db.tasks.find((t) => t.id === params.id);
     if (!task) return err(404, 'not_found', 'Task not found.');
+    if (task.status === 'open') return json(task);
+    const before = { ...task };
     task.status = 'open';
     task.completedAt = undefined;
     task.completedBy = undefined;
     task.updatedAt = nowISO();
     task.updatedBy = user.id;
+    recordAudit({ action: 'reopen', entity: 'task', entityId: task.id, before, after: task });
     persist();
     return json(task);
   }),

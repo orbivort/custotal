@@ -11,6 +11,7 @@ const adminTabs = [
   { to: '/admin/stages', label: 'Pipeline stages' },
   { to: '/admin/import', label: 'CSV import' },
   { to: '/admin/recover', label: 'Recovery' },
+  { to: '/admin/audit', label: 'Audit trail' },
 ];
 
 export function AdminNav() {

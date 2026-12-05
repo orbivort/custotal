@@ -3,6 +3,9 @@
 import type {
   Account,
   AccountLink,
+  AuditAction,
+  AuditEntity,
+  AuditEvent,
   Contact,
   ImportEntity,
   ImportMappingTemplate,
@@ -283,6 +286,42 @@ export function toTask(t: ScalarTask): Task {
     updatedAt: iso(t.updatedAt)!,
     updatedBy: t.updatedBy,
     deletedAt: iso(t.deletedAt),
+  };
+}
+
+/** Narrows a Prisma `JsonValue` to a JSON object, or undefined for null/scalar/array. */
+function jsonObject(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
+export function toAuditEvent(e: {
+  id: string;
+  timestamp: Date;
+  actorId: string | null;
+  actorName: string | null;
+  actorEmail: string | null;
+  action: string;
+  entity: string;
+  entityId: string | null;
+  before: unknown;
+  after: unknown;
+  requestId: string | null;
+  ip: string | null;
+}): AuditEvent {
+  return {
+    id: e.id,
+    timestamp: iso(e.timestamp)!,
+    actorId: e.actorId ?? undefined,
+    actorName: e.actorName ?? undefined,
+    actorEmail: e.actorEmail ?? undefined,
+    action: e.action as AuditAction,
+    entity: e.entity as AuditEntity,
+    entityId: e.entityId ?? undefined,
+    before: jsonObject(e.before),
+    after: jsonObject(e.after),
+    requestId: e.requestId ?? undefined,
+    ip: e.ip ?? undefined,
   };
 }
 

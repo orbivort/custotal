@@ -10,6 +10,7 @@ import type {
   ImportMappingTemplate,
 } from '@custotal/contracts/domain';
 import { isValidEmail } from '../../lib/validation';
+import { recordAudit } from '../db/audit';
 import { getDB, persist } from '../db/store';
 import { adminGate, err, genId, json, nowISO } from './helpers';
 
@@ -156,6 +157,7 @@ export const importHandlers = [
     }
     const db = getDB();
     const existing = db.importMappings.find((t) => t.entity === entity && t.name === name);
+    const before = existing ? { ...existing } : null;
     const now = nowISO();
     let template: ImportMappingTemplate;
     if (existing) {
@@ -175,6 +177,13 @@ export const importHandlers = [
       };
       db.importMappings.push(template);
     }
+    recordAudit({
+      action: existing ? 'update' : 'create',
+      entity: 'import',
+      entityId: template.id,
+      before,
+      after: template,
+    });
     persist();
     return json(template, existing ? 200 : 201);
   }),
@@ -185,7 +194,8 @@ export const importHandlers = [
     const db = getDB();
     const index = db.importMappings.findIndex((t) => t.id === params.id);
     if (index < 0) return err(404, 'not_found', 'Template not found.');
-    db.importMappings.splice(index, 1);
+    const [deleted] = db.importMappings.splice(index, 1);
+    recordAudit({ action: 'delete', entity: 'import', entityId: deleted.id, before: deleted });
     persist();
     return json({ ok: true });
   }),
@@ -319,6 +329,7 @@ export const importHandlers = [
         summary.created += 1;
       });
     }
+    recordAudit({ action: 'import', entity: 'import', after: summary });
     persist();
     return json(summary);
   }),

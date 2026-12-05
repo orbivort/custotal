@@ -29,6 +29,7 @@ vi.mock('../../../src/db.ts', () => ({
     interaction: { findMany: vi.fn() },
     opportunity: { findMany: vi.fn() },
     task: { findMany: vi.fn() },
+    auditEvent: { create: vi.fn() },
     $transaction: vi.fn(),
   },
 }));
@@ -567,6 +568,7 @@ describe('softDeleteContact', () => {
     expect(prisma.contact.update).toHaveBeenCalledWith({
       where: { id: 'c1' },
       data: { deletedAt: expect.any(Date), updatedAt: expect.any(Date), updatedBy: 'u1' },
+      include: { accountLinks: true },
     });
   });
 

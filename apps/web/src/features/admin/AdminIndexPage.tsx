@@ -4,6 +4,7 @@ import { LoadingBlock } from '../../components/ui/Feedback';
 import {
   ChevronRightIcon,
   FileIcon,
+  HistoryIcon,
   RestoreIcon,
   SettingsIcon,
   UsersIcon,
@@ -40,6 +41,13 @@ const tools = [
     title: 'Recovery',
     description: 'Restore or permanently purge soft-deleted records within the 30-day window.',
     icon: RestoreIcon,
+  },
+  {
+    to: '/admin/audit',
+    title: 'Audit trail',
+    description:
+      'Read the append-only record of every change — who, when, and the before/after snapshot — and export it.',
+    icon: HistoryIcon,
   },
 ];
 

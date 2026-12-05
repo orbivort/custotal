@@ -65,6 +65,7 @@ vi.mock('../../../src/db.ts', () => ({
       create: vi.fn(),
       deleteMany: vi.fn(),
     },
+    auditEvent: { create: vi.fn() },
     $transaction: vi.fn(),
   },
 }));
@@ -288,6 +289,18 @@ function expectApiError(
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(logger.warn).mockClear();
+  // Interactive transactions run against the same mock, so a service write and
+  // its audit insert are both observable through the model spies.
+  (
+    prisma.$transaction as unknown as {
+      mockImplementation: (fn: (arg: unknown) => unknown) => void;
+    }
+  ).mockImplementation(async (arg: unknown) => {
+    if (typeof arg === 'function') {
+      return (arg as (tx: unknown) => Promise<unknown>)(prisma);
+    }
+    return Promise.all(arg as Promise<unknown>[]);
+  });
 });
 
 // ---- Users -----------------------------------------------------------------
@@ -910,7 +923,10 @@ describe('reorderStages', () => {
 
   it('assigns sequential orders inside one transaction and returns the reordered list', async () => {
     vi.mocked(prisma.stage.findMany)
-      .mockResolvedValueOnce([{ id: 's2' }, { id: 's1' }] as never) // current ids
+      .mockResolvedValueOnce([
+        stageRow({ id: 's2', order: 0 }),
+        stageRow({ id: 's1', order: 1 }),
+      ] as never) // current pipeline
       .mockResolvedValueOnce([
         stageRow({ id: 's1', order: 0 }),
         stageRow({ id: 's2', order: 1 }),
@@ -920,8 +936,6 @@ describe('reorderStages', () => {
     const stages = await reorderStages(['s1', 's2']);
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-    const ops = vi.mocked(prisma.$transaction).mock.calls[0]![0] as unknown as unknown[];
-    expect(ops).toHaveLength(2);
     expect(prisma.stage.update).toHaveBeenNthCalledWith(1, {
       where: { id: 's1' },
       data: { order: 0 },
@@ -929,6 +943,11 @@ describe('reorderStages', () => {
     expect(prisma.stage.update).toHaveBeenNthCalledWith(2, {
       where: { id: 's2' },
       data: { order: 1 },
+    });
+    expect(prisma.auditEvent.create).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(prisma.auditEvent.create).mock.calls[0]![0].data).toMatchObject({
+      action: 'reorder',
+      entity: 'stage',
     });
     expect(stages.map((s) => s.id)).toEqual(['s1', 's2']);
   });
