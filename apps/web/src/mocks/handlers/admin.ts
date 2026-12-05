@@ -10,6 +10,7 @@ import type {
 import { isAuditAction, isAuditEntity } from '@custotal/contracts/validation';
 import { ALL_ROLES } from '../../lib/rbac';
 import { isValidEmail } from '../../lib/validation';
+import { custodyArchive, custodySummary } from '../custodyExport';
 import { recordAudit } from '../db/audit';
 import { getDB, persist } from '../db/store';
 import { adminGate, err, genId, json, nowISO } from './helpers';
@@ -451,6 +452,27 @@ export const adminHandlers = [
         'Content-Type':
           format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8',
         'Content-Disposition': `attachment; filename="custotal-audit-${stamp}.${format}"`,
+      },
+    });
+  }),
+
+  // ---- Custody export ---------------------------------------------------
+  http.get('/api/admin/export', () => {
+    const admin = adminGate();
+    if (admin instanceof Response) return admin;
+    return json(custodySummary(getDB()));
+  }),
+
+  http.get('/api/admin/export/archive', async () => {
+    const admin = adminGate();
+    if (admin instanceof Response) return admin;
+    const archive = await custodyArchive(getDB(), admin);
+    return new Response(archive.blob, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': `attachment; filename="${archive.filename}"`,
+        'Cache-Control': 'no-store',
       },
     });
   }),

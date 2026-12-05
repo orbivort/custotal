@@ -153,6 +153,7 @@ describe('AdminIndexPage', () => {
     expect(toolHref('Pipeline stages')).toBe('/admin/stages');
     expect(toolHref('CSV import')).toBe('/admin/import');
     expect(toolHref('Recovery')).toBe('/admin/recover');
+    expect(toolHref('Custody export')).toBe('/admin/export');
   });
 
   it('falls back to zero counts when the trash query fails', async () => {

@@ -546,6 +546,12 @@ Then sign in and confirm that:
 
 ## Backups
 
+**Custody export is not a backup.** Admin → Custody export is an on-demand, admin-only ZIP of every
+table in open formats, with `schema.json`, a manifest and `SHA256SUMS`; it is the exit artifact (and
+can be replayed into an empty database), not an operational backup. It cannot be scheduled, is never
+written to `BACKUP_DIR`, and does not replace the restore drill below. Keep the daily dump as the
+recovery path and the export as the proof that leaving is possible.
+
 The backend image deliberately does not ship `pg_dump`, so the dump is produced **inside** the `db`
 container and copied out. `pnpm docker:backup` wraps both steps and prunes dumps older than
 `BACKUP_RETENTION_DAYS`:

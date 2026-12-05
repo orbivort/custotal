@@ -250,7 +250,7 @@ export default function AuditPage() {
               Export CSV
             </Button>
             <Button
-              variant="ghost"
+              variant="secondary"
               size="sm"
               onClick={() => void exportTrail('json')}
               disabled={exportDisabled}

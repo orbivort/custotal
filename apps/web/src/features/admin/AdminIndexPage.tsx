@@ -7,6 +7,7 @@ import {
   HistoryIcon,
   RestoreIcon,
   SettingsIcon,
+  ShieldIcon,
   UsersIcon,
 } from '../../components/icons';
 import { useQuery } from '../../lib/hooks';
@@ -48,6 +49,13 @@ const tools = [
     description:
       'Read the append-only record of every change — who, when, and the before/after snapshot — and export it.',
     icon: HistoryIcon,
+  },
+  {
+    to: '/admin/export',
+    title: 'Custody export',
+    description:
+      'Download every record as one verifiable archive: JSON and CSV per entity, a schema, a manifest, and checksums.',
+    icon: ShieldIcon,
   },
 ];
 

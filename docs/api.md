@@ -236,6 +236,51 @@ requestId, ip, before, after`. Cells are RFC 4180 quoted; a cell starting with `
   carries `Content-Disposition: attachment; filename="custotal-audit-<timestamp>.<format>"`.
 - Reads and exports are not themselves audited.
 
+### Custody export
+
+All routes require **Admin**.
+
+| Method | Path                        | Purpose                                                |
+| ------ | --------------------------- | ------------------------------------------------------ |
+| GET    | `/api/admin/export`         | Preview: per-entity row counts and the exclusion list. |
+| GET    | `/api/admin/export/archive` | Stream the whole workspace as a ZIP archive.           |
+
+The preview returns a `CustodyExportSummary` from `@custotal/contracts/domain`:
+`{ formatVersion, custotalVersion, generatedAt, entities, excluded, totals }`. Each entity carries
+`{ key, table, label, rows, deletedRows, restoreOrder }`. Counts are a snapshot taken at request
+time and include soft-deleted rows; `deletedRows` says how many of them there are.
+
+The archive response carries `Content-Type: application/zip`,
+`Content-Disposition: attachment; filename="custotal-custody-<timestamp>-v1.zip"` and
+`Cache-Control: no-store`. There is no `Content-Length`: the ZIP is streamed and chunked.
+
+Archive layout, in write order:
+
+| Entry                 | Contents                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `schema.json`         | Format version, table definitions, column types, restore order.                                                     |
+| `entities/<key>.json` | Authoritative copy: ISO-8601 UTC timestamps, `YYYY-MM-DD` date-only columns, JSON columns inline, `null` preserved. |
+| `entities/<key>.csv`  | Spreadsheet copy, RFC 4180, same formula guard as the audit export. Not byte-faithful; never used for a restore.    |
+| `manifest.json`       | `CustodyExportManifest`: counts, byte sizes and SHA-256 of every entry above.                                       |
+| `SHA256SUMS`          | One `<sha256>  <path>` line per file, including `manifest.json`; verifies with `sha256sum -c`.                      |
+
+- Entities, in restore order: `Stage`, `User`, `Account`, `Contact`, `ContactAccountLink`,
+  `Opportunity`, `Task`, `TaskCompletion`, `Interaction`, `StageHistory`, `ImportMappingTemplate`,
+  `AuditEvent`. JSON is emitted for every entity, so the archive can be replayed without guessing
+  foreign-key order.
+- `Session` and `PasswordResetToken` are excluded: they are live credentials, not customer data.
+  `User` **is** included with its `passwordHash`, so the archive must be handled like a database
+  dump.
+- `SHA256SUMS` covers `manifest.json` but the manifest cannot contain its own hash; it lists every
+  other entry. Both hashes describe the uncompressed bytes.
+- The archive is not written to disk on the server and the export itself is not audited; a single
+  structured log line (`custody_export`) records actor, entity/row counts, bytes and duration, never
+  row contents.
+- The supported archive dialect is 32-bit ZIP without ZIP64. Exceeding 4 GiB produces
+  `400 export_too_large` before the first byte, or an incomplete ZIP (missing central directory,
+  therefore failing checksum verification) if the limit is hit mid-stream. For a full backup, use
+  `pg_dump`; this archive is the exit artifact.
+
 ## CSV import
 
 All routes require **Admin**. `/api/import/*` accepts request bodies up to 12 MB.

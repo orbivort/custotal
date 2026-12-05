@@ -30,6 +30,21 @@ before upgrading.
   date range. A row opens to show the stored before and after side by side, with the fields that
   actually changed marked and the pair copyable as JSON. **Export CSV** or **Export JSON**
   downloads every matching entry — the whole filtered trail.
+- **A complete copy you can take with you** — the new **Custody export** page under **Admin**
+  downloads the whole workspace as one ZIP: every entity as a JSON file and as a CSV, a `schema.json`
+  describing each table and the order to restore it in, and a manifest of what the file contains.
+  Every record is included, including soft-deleted rows still in the trash, and the page shows the
+  per-entity counts — and what is deliberately left out — before you download.
+- **The archive proves itself** — `manifest.json` records each file's row count, byte size and
+  SHA-256, and `SHA256SUMS` verifies the whole archive with `sha256sum -c`, so a copy that was
+  truncated or edited in transit fails instead of passing quietly. A test exports a seeded
+  workspace, wipes the database, rebuilds it from the archive alone and compares every row, so the
+  file is known to be a restorable copy rather than a pile of exports.
+- **Honest about its limits** — live sessions and password-reset tokens are never exported, while
+  the users table is included with its bcrypt password hashes, so the archive is as sensitive as the
+  database. It is documented as a custody artifact, not a backup: scheduled dumps and restore drills
+  still use `pg_dump`. Exports are streamed rather than written to disk, are not added to the audit
+  trail, and are capped at 4 GiB.
 
 ## [2.0.0] - 2026-12-04
 

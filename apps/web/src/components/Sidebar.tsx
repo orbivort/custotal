@@ -9,6 +9,7 @@ import {
   ChevronRightIcon,
   ColumnsIcon,
   DashboardIcon,
+  DownloadIcon,
   HistoryIcon,
   LockIcon,
   RestoreIcon,
@@ -159,6 +160,7 @@ const adminNav = [
   { to: '/admin/import', label: 'CSV import', icon: UploadIcon },
   { to: '/admin/recover', label: 'Recovery', icon: RestoreIcon },
   { to: '/admin/audit', label: 'Audit trail', icon: HistoryIcon },
+  { to: '/admin/export', label: 'Custody export', icon: DownloadIcon },
 ];
 
 export function Sidebar({

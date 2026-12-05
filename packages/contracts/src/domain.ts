@@ -422,3 +422,72 @@ export type AuditTrailPayload = PaginatedResult<AuditEvent>;
 
 /** Serialisation of an audit export (GET /api/admin/audit/export). */
 export type AuditExportFormat = 'csv' | 'json';
+
+/** Archive layout version of the custody export (gateway for future changes). */
+export type CustodyExportFormatVersion = 1;
+
+/**
+ * One entity inside the custody archive (GET /api/admin/export).
+ *
+ * `rows` includes soft-deleted records on purpose: a custody export that hid the
+ * trash would not be an honest copy of the database. `deletedRows` says how many
+ * of them there are.
+ */
+export interface CustodyExportEntitySummary {
+  /** Stable machine key, also the file stem (`entities/<key>.json`). */
+  key: string;
+  /** Prisma model / quoted table name. */
+  table: string;
+  /** Human label for the admin page. */
+  label: string;
+  rows: number;
+  deletedRows: number;
+  /** Position in the foreign-key-safe restore order (1-based). */
+  restoreOrder: number;
+}
+
+/** A table the archive deliberately leaves out, with the reason shown in the UI. */
+export interface CustodyExportExclusion {
+  table: string;
+  reason: string;
+}
+
+/** Snapshot shown on the admin page before the archive is assembled. */
+export interface CustodyExportSummary {
+  formatVersion: CustodyExportFormatVersion;
+  custotalVersion: string;
+  generatedAt: string;
+  entities: CustodyExportEntitySummary[];
+  excluded: CustodyExportExclusion[];
+  totals: {
+    entities: number;
+    rows: number;
+    deletedRows: number;
+  };
+}
+
+/** Kind of file an archive entry represents. */
+export type CustodyExportFileKind = 'schema' | 'json' | 'csv' | 'manifest' | 'checksums';
+
+/**
+ * One entry in `manifest.json`. `bytes` and `sha256` describe the *uncompressed*
+ * content, so they can be verified with `sha256sum -c` after unzipping.
+ */
+export interface CustodyExportFile {
+  path: string;
+  kind: CustodyExportFileKind;
+  bytes: number;
+  sha256: string;
+  /** Data rows for JSON/CSV entries; absent for schema, manifest and checksums. */
+  rows?: number;
+}
+
+/** `manifest.json` — the archive's table of contents. Last data entry, so hashes are known. */
+export interface CustodyExportManifest extends CustodyExportSummary {
+  exportedBy: { id: string; name: string; email: string };
+  /**
+   * Every entry except `manifest.json` itself and `SHA256SUMS`. `SHA256SUMS`
+   * carries the hash of `manifest.json`; the manifest cannot contain its own.
+   */
+  files: CustodyExportFile[];
+}

@@ -7,6 +7,7 @@ import type {
   AuditFilter,
   AuditTrailPayload,
   Contact,
+  CustodyExportSummary,
   Interaction,
   Opportunity,
   Role,
@@ -156,4 +157,19 @@ export async function exportAuditTrail(
     `/api/admin/audit/export${toQueryString({ ...filter, format })}`,
     `custotal-audit.${format}`,
   );
+}
+
+// ---- Custody export ---------------------------------------------------------
+
+/** What the archive would contain right now, used for the preview table. */
+export async function getCustodyExportSummary(): Promise<CustodyExportSummary> {
+  return api.get<CustodyExportSummary>('/api/admin/export');
+}
+
+/**
+ * Downloads the whole archive. The server streams it and names the file, so the
+ * fallback below only applies if a proxy stripped the Content-Disposition.
+ */
+export async function downloadCustodyArchive(): Promise<void> {
+  await api.download('/api/admin/export/archive', 'custotal-custody.zip');
 }
