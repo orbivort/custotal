@@ -1,0 +1,70 @@
+# Codecov configuration for the custotal monorepo.
+#
+# Coverage arrives in TWO uploads per commit, one per CI job, each carrying its
+# own flag (see .github/workflows/ci.yml):
+#
+#   backend   apps/api/src/**   from the integration job  (`@custotal/api test:coverage`)
+#   frontend  apps/web/src/**   from the unit job        (`pnpm test:frontend:coverage`)
+#
+# Both reports carry workspace-relative `SF:` paths (`apps/api/src/...`,
+# `apps/web/src/...`) because both Vitest runs are started from the workspace
+# root. A package-scoped run writes `src/...` instead and would be attributed to
+# the repository root, which is why CI does not use the package scripts.
+#
+# `after_n_builds: 2` is what makes the merged number accurate: without it
+# Codecov posts a status after the first upload, so the project figure would be
+# backend-only (or frontend-only) for as long as the second job is still running.
+# The trade-off: a job that dies before its upload step leaves the status pending
+# rather than red. Codecov is advisory here — the real gates are the per-run
+# Vitest thresholds (85%) — so a pending check never blocks a merge.
+codecov:
+  require_ci_to_pass: true
+  notify:
+    after_n_builds: 2
+
+coverage:
+  status:
+    project:
+      default:
+        # The same floor the Vitest coverage blocks enforce per run.
+        target: 85%
+        # Both flags, so the status reflects apps/api + apps/web together.
+        flags:
+          - backend
+          - frontend
+    patch:
+      # Diff coverage across both flags: a PR that touches only one app is
+      # measured on the lines it changed there.
+      default:
+        flags:
+          - backend
+          - frontend
+
+flags:
+  backend:
+    paths:
+      - apps/api/src/
+  frontend:
+    paths:
+      - apps/web/src/
+
+# Files that must never be counted, mirroring the Vitest `exclude` blocks. The
+# reporters already drop them from the lcov; these keep the Codecov side honest
+# if a report is ever uploaded from a differently-configured run.
+ignore:
+  # Prisma Client: a build artifact emitted into apps/api/src.
+  - 'apps/api/src/generated/**'
+  - '**/*.d.ts'
+  - '**/*.test.ts'
+  - '**/*.test.tsx'
+  - '**/*.spec.ts'
+  - '**/*.spec.tsx'
+  # Frontend test bootstrap and MSW handlers, not application code.
+  - 'apps/web/src/test/**'
+  - 'apps/web/src/mocks/**'
+
+comment:
+  # `flags` in the layout is what shows the backend/frontend split on the PR
+  # comment — otherwise a merged 88% hides which app moved.
+  layout: 'header, diff, flags, files'
+  require_changes: false

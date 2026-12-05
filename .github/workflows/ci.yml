@@ -9,10 +9,14 @@
 #   build       — verifies the workspace build (`pnpm -r build`) and uploads the SPA artifact
 #   docker      — builds both container images through docker/bake.hcl and smoke-tests them
 #
-# Coverage is collected on the integration job because it exercises the most
-# source surface. That job also uploads the resulting lcov report to Codecov
-# (flag `backend`) using the CODECOV_TOKEN repository secret; the upload is
-# non-blocking, so a Codecov outage never fails an otherwise-green build.
+# Coverage is collected on the two jobs that own the source, one Codecov flag
+# each (`codecov.yml` merges them into the single project status and holds the
+# statuses until both uploads have arrived):
+#   - integration — `@custotal/api test:coverage` (unit + integration + e2e
+#     tiers, one merged lcov) → flag `backend`
+#   - unit        — `pnpm test:frontend:coverage` → flag `frontend`
+# Both uploads use the CODECOV_TOKEN repository secret and are non-blocking, so a
+# Codecov outage never fails an otherwise-green build.
 #
 # Security posture:
 #   - Least-privilege GITHUB_TOKEN (contents: read) for every job.
@@ -94,9 +98,47 @@ jobs:
       # error-class mocks), so generate it explicitly instead of relying on the
       # package's pre-command hooks.
       - run: pnpm db:generate
-      # No database required: the unit project has no global setup.
+      # No database required: the unit project has no global setup. No coverage
+      # here: the integration job re-runs this tier inside `test:coverage`, so
+      # the `backend` flag stays one merged unit + integration + e2e report.
       - run: pnpm --filter @custotal/api test:unit
-      - run: pnpm test:frontend
+      # A coverage run, not a second plain one: without `--coverage` this step
+      # produced no report, so `apps/web` was missing from Codecov entirely.
+      # Same project, same thresholds — one invocation is both the test step and
+      # the coverage step.
+      #
+      # Started from the workspace root on purpose. Coverage `include` paths are
+      # project-root relative, so the package-scoped script
+      # (`pnpm --filter @custotal/web test:coverage`) writes `SF:src/...` lines
+      # that Codecov would map to the repository root, not to `apps/web/src/...`.
+      # The root run prefixes every entry with its workspace path.
+      - run: pnpm test:frontend:coverage
+      - name: Verify the frontend coverage report is not empty
+        # Same reasoning as the backend guard below: on an empty report the
+        # thresholds pass vacuously and Codecov receives nothing useful.
+        run: |
+          test -s coverage/lcov.info
+          grep -q '^SF:' coverage/lcov.info
+      - name: Upload frontend coverage report
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-coverage
+          # The root `test:frontend:coverage` run writes to the workspace root's
+          # `coverage/`, unlike the web package's own `test:coverage` script.
+          path: coverage/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload frontend coverage to Codecov
+        # Non-blocking, and a no-op on fork pull requests (no CODECOV_TOKEN), for
+        # the same reasons as the backend upload.
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage/lcov.info
+          flags: frontend
+          name: frontend
+          fail_ci_if_error: false
       # The shared contract's own suite: it is the one module both apps depend
       # on, so it gets its own signal instead of hiding inside the app suites.
       - run: pnpm test:contracts
@@ -164,6 +206,11 @@ jobs:
         # step still runs when the test step failed (!cancelled()) so the
         # partial report is not lost, and it is a no-op on fork pull requests,
         # where repository secrets (CODECOV_TOKEN) are not exposed.
+        #
+        # This is one of two uploads for the commit — the unit job sends the
+        # `frontend` flag. `codecov.yml` declares both flags and `after_n_builds`
+        # so the project status is computed from the merged report, never from
+        # whichever upload happened to arrive first.
         if: ${{ !cancelled() }}
         uses: codecov/codecov-action@v7
         with:
