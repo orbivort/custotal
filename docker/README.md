@@ -10,15 +10,16 @@ in [docs/self-hosting.md](../docs/self-hosting.md#container-images).
 
 ## Which file do I use?
 
-| I want to…                                     | Use                                                   |
-| ---------------------------------------------- | ----------------------------------------------------- |
-| Run the production stack locally               | `pnpm docker:up` → `docker/compose.yaml`              |
-| Rebuild the images and start the stack         | `pnpm docker:up:build`                                |
-| Run the production images with dev defaults    | `pnpm docker:parity` → `+ docker/compose.parity.yaml` |
-| Develop with hot reload inside containers      | `pnpm docker:dev` → `+ docker/compose.dev.yaml`       |
-| Develop with hot reload on the host            | `pnpm dev` (no Docker)                                |
-| Build every release image the same way CI does | `pnpm docker:bake` → `docker/bake.hcl`                |
-| Check the compose files parse                  | `pnpm docker:config`                                  |
+| I want to…                                     | Use                                                       |
+| ---------------------------------------------- | --------------------------------------------------------- |
+| Run the production stack locally               | `pnpm docker:up` → `docker/compose.yaml`                  |
+| Schedule backups inside the stack              | `pnpm docker:backup:up` (profile `backup`, fifth service) |
+| Rebuild the images and start the stack         | `pnpm docker:up:build`                                    |
+| Run the production images with dev defaults    | `pnpm docker:parity` → `+ docker/compose.parity.yaml`     |
+| Develop with hot reload inside containers      | `pnpm docker:dev` → `+ docker/compose.dev.yaml`           |
+| Develop with hot reload on the host            | `pnpm dev` (no Docker)                                    |
+| Build every release image the same way CI does | `pnpm docker:bake` → `docker/bake.hcl`                    |
+| Check the compose files parse                  | `pnpm docker:config`                                      |
 
 `docker:up` starts what is already built and waits for the stack to be healthy, so
 its exit status means "serving" rather than "containers created"; `docker:build`
@@ -45,8 +46,16 @@ repository root.
 ## Files
 
 - **`compose.yaml`** — the production stack: `db`, one-shot `migrate`, `api`,
-  `web`. Single origin, no published API port, migrations gated by
-  `service_completed_successfully`.
+  `web`, plus an opt-in `backup` service under the `backup` profile. Single
+  origin, no published API port, migrations gated by
+  `service_completed_successfully`. The backup service reuses the pinned
+  `postgres:18-alpine` image (the only PostgreSQL 18 client in the project) and
+  runs `../scripts/backup-service.sh`, bind-mounted read-only: dump to a hidden
+  `.part` file, verify with `pg_restore --list`, rename into place, prune by
+  `BACKUP_RETENTION_DAYS`, write into `${BACKUP_HOST_DIR:-../backups}` and
+  report unhealthy when the newest dump is stale. It is not part of
+  `pnpm docker:up`, so the default stack stays four services and a managed
+  database is unaffected. See `docs/self-hosting.md#backups`.
 - **`compose.parity.yaml`** — an override that runs the _production images_ with
   developer conveniences (published ports, no secure cookie, purge timer off).
   `docker:dev` means the watch stack, so the name follows what this file
@@ -97,6 +106,19 @@ The same mechanism exposes `VITE_DEFAULT_CURRENCY`, the one
 environment-specific value a released SPA carries. Dependabot watches both
 Dockerfiles (`apps/api`, `apps/web` in `.github/dependabot.yml`) and the compose
 images (`/docker`), so a pinned version does not go stale unnoticed.
+
+Two properties of that Node base are normalized at build time rather than inherited, because both
+otherwise outlive the pin:
+
+- `os-deps` in `apps/api/Dockerfile` runs `apt-get upgrade`. A version-pinned
+  `node:<x.y.z>-bookworm-slim` freezes its Debian packages at the day that Node patch was published,
+  and `pull: true` only re-resolves the manifest — it cannot pull a newer `perl-base`. Since the
+  release gate fails on CRITICAL findings that have a fix (see
+  [docs/self-hosting.md](../docs/self-hosting.md#verifying-a-published-image)), that staleness is a
+  failed release, and this layer is where it is absorbed.
+- The `runtime` and `tools` targets remove npm (`/usr/local/lib/node_modules/npm` plus its two bins).
+  Nothing in a published image runs it — installs use pnpm, migrations and operator scripts call the
+  Prisma CLI through `node` — so shipping it only widened the SBOM and the scan.
 
 The Node version is the one that must never drift: `pnpm check:toolchain` fails
 if `.nvmrc`, `engines.node`, `bake.hcl` and all three Dockerfile `ARG`s

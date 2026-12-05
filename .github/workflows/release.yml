@@ -545,8 +545,20 @@ jobs:
       # Scan what was published, not what was intended. The scanner is handed a
       # tarball rather than the Docker socket: mounting /var/run/docker.sock into
       # a third-party container is equivalent to giving it root on the runner.
-      # Fails on unfixed CRITICAL findings; set the `SKIP_IMAGE_SCAN` repository
-      # variable to `true` only to ship an urgent fix, and record why.
+      #
+      # The gate fails on every CRITICAL finding that has a published fix;
+      # `--ignore-unfixed` only skips advisories upstream has not patched yet.
+      # That is deliberate — a fixable CVE in a shipped layer is a rebuild, not an
+      # accepted risk — and it is why a stale `perl-base` in the base image or a
+      # bundled npm dependency turns a release red.
+      #
+      # All three images are scanned even after one fails: aborting on the first
+      # failure used to hide whether `tools` and `web` were also affected, so a
+      # fix could only be validated one run at a time (and the tarball of the
+      # failing image was left behind). The loop now aggregates and reports once.
+      #
+      # Nothing is signed on failure. Set the `SKIP_IMAGE_SCAN` repository variable
+      # to `true` only to ship an urgent fix, and record why.
       - name: Scan the published images
         if: vars.SKIP_IMAGE_SCAN != 'true'
         env:
@@ -554,24 +566,43 @@ jobs:
           TOOLS_REF: ${{ steps.digests.outputs.tools_ref }}
           WEB_REF: ${{ steps.digests.outputs.web_ref }}
         run: |
-          set -euo pipefail
+          # No `-e`: one failing image must not end the loop before the other two
+          # have been scanned. Failures are collected in `failed` instead.
+          set -uo pipefail
+
+          failed=0
           scan() {
-            echo "::group::${1}"
-            docker save "$1" -o /tmp/image.tar
+            local ref="${1}" rc=0
+            echo "::group::${ref}"
+            if ! docker save "${ref}" -o /tmp/image.tar; then
+              echo "::error::Could not export ${ref} for scanning."
+              echo "::endgroup::"
+              return 1
+            fi
             docker run --rm -v /tmp/image.tar:/image.tar:ro "${TRIVY_IMAGE}" image \
               --input /image.tar \
               --scanners vuln \
               --severity CRITICAL \
               --ignore-unfixed \
               --no-progress \
-              --exit-code 1
+              --exit-code 1 || rc=$?
             rm -f /tmp/image.tar
             echo "::endgroup::"
+            if [[ "${rc}" -ne 0 ]]; then
+              echo "::error::${ref} has CRITICAL findings with a fix available (scanner exit ${rc})."
+              return 1
+            fi
           }
+
           for ref in "${API_REF}" "${TOOLS_REF}" "${WEB_REF}"; do
-            scan "${ref}"
+            scan "${ref}" || failed=1
           done
-          echo "No unfixed CRITICAL vulnerabilities in the published images."
+
+          if [[ "${failed}" -ne 0 ]]; then
+            echo "::error::At least one published image failed the CRITICAL scan; nothing was signed. Patch the finding, then re-run this workflow for the tag — the tag set is republished with new digests and the release notes are rewritten."
+            exit 1
+          fi
+          echo "All three published images passed the CRITICAL scan."
 
       - uses: sigstore/cosign-installer@v3
 

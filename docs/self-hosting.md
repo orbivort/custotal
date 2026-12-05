@@ -80,13 +80,13 @@ with Sigstore.
 
 ### What the images deliberately do not contain
 
-| Not included                    | Consequence                                                                                |
-| ------------------------------- | ------------------------------------------------------------------------------------------ |
-| Runtime configuration           | Every deployment setting is supplied by the environment ([Configuration](#configuration)). |
-| Secrets                         | No credential is baked or readable from image metadata.                                    |
-| `pg_dump` (in the API image)    | Backups run against the `db` container ([Backups](#backups)).                              |
-| A Prisma CLI (in the API image) | The API cannot migrate itself; `RUN_MIGRATIONS=true` exits with instructions.              |
-| TLS termination                 | `web` serves plain HTTP on 8080; terminate TLS in front of it ([TLS](#tls)).               |
+| Not included                    | Consequence                                                                                     |
+| ------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Runtime configuration           | Every deployment setting is supplied by the environment ([Configuration](#configuration)).      |
+| Secrets                         | No credential is baked or readable from image metadata.                                         |
+| `pg_dump` (in the API image)    | Backups run against the `db` container, or the optional `backup` service ([Backups](#backups)). |
+| A Prisma CLI (in the API image) | The API cannot migrate itself; `RUN_MIGRATIONS=true` exits with instructions.                   |
+| TLS termination                 | `web` serves plain HTTP on 8080; terminate TLS in front of it ([TLS](#tls)).                    |
 
 ### Building the images
 
@@ -184,9 +184,11 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
 A failed `cosign verify` means the image is not the one this repository published — stop and
 investigate before deploying.
 
-The release job blocks on unfixed **CRITICAL** findings, so a published image is one that passed the
-scan before it was signed. Scanning the digest you are about to run is still worth doing: your own
-threat model and scanner database may be stricter than the pipeline's.
+The release job blocks on every **CRITICAL** finding that has a published fix — `--ignore-unfixed`
+only skips advisories upstream has not patched yet — so a published image is one that passed the scan
+before it was signed, and a failed scan means nothing was signed. Scanning the digest you are about to
+run is still worth doing: your own threat model and scanner database may be stricter than the
+pipeline's.
 
 ## Docker
 
@@ -203,14 +205,21 @@ Without Node and pnpm, that second line is
 at the repository root, so `-f` is required in addition to the env file.
 
 The workspace is then served from <http://localhost:8080>; PostgreSQL and the API stay on the internal
-Compose network. Compose starts four services:
+Compose network. Compose starts four services, plus one that is opt-in:
 
-| Service   | Role                                                                 |
-| --------- | -------------------------------------------------------------------- |
-| `db`      | PostgreSQL 18 with the data directory on a named volume.             |
-| `migrate` | One-shot `prisma migrate deploy` from the API `tools` image (below). |
-| `api`     | Express API on port 4000, non-root, with a `/health` database probe. |
-| `web`     | nginx serving the SPA and proxying `/api` and `/health` to the API.  |
+| Service                 | Role                                                                 |
+| ----------------------- | -------------------------------------------------------------------- |
+| `db`                    | PostgreSQL 18 with the data directory on a named volume.             |
+| `migrate`               | One-shot `prisma migrate deploy` from the API `tools` image (below). |
+| `api`                   | Express API on port 4000, non-root, with a `/health` database probe. |
+| `web`                   | nginx serving the SPA and proxying `/api` and `/health` to the API.  |
+| `backup` (profile only) | Scheduled dump, verification, retention and a freshness healthcheck. |
+
+`backup` is not part of `pnpm docker:up`: it runs under the Compose `backup`
+profile so a managed database, a single-container install or a host cron entry
+is not forced to carry it. Start it with `pnpm docker:backup:up`; see
+[Backups](#backups) for what it does and [Scheduling the backup](../apps/api/docs/restore-procedure.md#scheduling-the-backup-launch-blocking)
+for the trade-off against an external cron.
 
 ### The configuration file
 
@@ -227,6 +236,16 @@ they behave the same in PowerShell, `cmd.exe`, bash and CI:
 - `pnpm docker:parity` — the production images with developer defaults (published ports, no secure
   cookie), for inspecting the real containers.
 - `pnpm docker:dev` — the containerized hot-reload stack for working on the code.
+- `pnpm docker:backup:up`, `pnpm docker:backup:logs`, `pnpm docker:backup:stop` — the optional
+  scheduled backup service (a fifth container, profile `backup`).
+
+Three operator commands are not Compose wrappers but belong to the same day-two workflow:
+
+| Command              | Purpose                                                                                                                                                                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm run doctor`    | Preflight: toolchain versions, env file, password strength, cookie/origin agreement, ports, database reachability and PostgreSQL version, disk and backup freshness. (`run` is required — pnpm ships its own `doctor`.) |
+| `pnpm drill:restore` | Scripted restore drill into a scratch database, with a sign-off row for [the drill log](restore-drill-log.md).                                                                                                          |
+| `pnpm docker:backup` | One dump on demand, from the host (cron-friendly).                                                                                                                                                                      |
 
 Commands without a wrapper (backups, `exec`, the first administrator) still pass both flags:
 
@@ -435,18 +454,22 @@ them yourself in `.env`.
 
 ### Optional tuning
 
-| Variable                                     | Default                 | Purpose                                                                         |
-| -------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------- |
-| `SESSION_TTL_HOURS`                          | `8`                     | Idle session lifetime.                                                          |
-| `RESET_TOKEN_TTL_MINUTES`                    | `60`                    | Password-reset / invite token lifetime.                                         |
-| `TEMP_PASSWORD_TTL_DAYS`                     | `7`                     | Lifetime of a temporary credential after a failed invite.                       |
-| `INSTANCE_ALLOW_PASSWORD_RESET`              | `true`                  | Offers the reset flow on the sign-in screen.                                    |
-| `INSTANCE_SETUP_REQUIRED`                    | `false`                 | First-run banner. No setup flow ships; leave it off.                            |
-| `MAINTENANCE_PURGE_ENABLED`                  | `true`                  | In-process daily soft-delete purge. Disable when an external scheduler owns it. |
-| `MAINTENANCE_PURGE_HOUR` / `_MINUTE`         | `2` / `0`               | Server-local purge time.                                                        |
-| `BACKUP_DIR`                                 | `./backups`             | Inside the container this is the `backups` volume.                              |
-| `BACKUP_RETENTION_DAYS`                      | `30`                    | Retention applied by `pnpm docker:backup`.                                      |
-| `SMTP_PORT`, `SMTP_SECURE`, `SMTP_TEST_MODE` | `587`, `false`, `false` | Mailer transport. `SMTP_TEST_MODE=true` logs instead of sending.                |
+| Variable                                     | Default                     | Purpose                                                                                             |
+| -------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------- |
+| `SESSION_TTL_HOURS`                          | `8`                         | Idle session lifetime.                                                                              |
+| `RESET_TOKEN_TTL_MINUTES`                    | `60`                        | Password-reset / invite token lifetime.                                                             |
+| `TEMP_PASSWORD_TTL_DAYS`                     | `7`                         | Lifetime of a temporary credential after a failed invite.                                           |
+| `INSTANCE_ALLOW_PASSWORD_RESET`              | `true`                      | Offers the reset flow on the sign-in screen.                                                        |
+| `INSTANCE_SETUP_REQUIRED`                    | `false`                     | First-run banner. No setup flow ships; leave it off.                                                |
+| `MAINTENANCE_PURGE_ENABLED`                  | `true`                      | In-process daily soft-delete purge. Disable when an external scheduler owns it.                     |
+| `MAINTENANCE_PURGE_HOUR` / `_MINUTE`         | `2` / `0`                   | Server-local purge time.                                                                            |
+| `BACKUP_DIR`                                 | `./backups`                 | Where the host-side scripts write; inside the `api` container this is the mounted `backups` volume. |
+| `BACKUP_RETENTION_DAYS`                      | `30`                        | Retention applied by `pnpm docker:backup` and by the in-stack `backup` service.                     |
+| `BACKUP_HOST_DIR`                            | `../backups` from `docker/` | Host directory the `backup` service writes into (same directory by default).                        |
+| `BACKUP_INTERVAL_HOURS`                      | `24`                        | Loop interval of the `backup` service; the first dump runs at start.                                |
+| `BACKUP_RETRY_SECONDS`                       | `300`                       | Wait before retrying a failed dump, so an outage does not cost a whole cycle.                       |
+| `BACKUP_MAX_AGE_HOURS`                       | `48`                        | The service turns unhealthy when the newest dump is older than this.                                |
+| `SMTP_PORT`, `SMTP_SECURE`, `SMTP_TEST_MODE` | `587`, `false`, `false`     | Mailer transport. `SMTP_TEST_MODE=true` logs instead of sending.                                    |
 
 The backend also logs **production configuration warnings** at startup for unsafe combinations
 (`COOKIE_SECURE=false`, a localhost `APP_PUBLIC_URL`, an empty `CORS_ORIGINS`, an unset `TRUST_PROXY`).
@@ -552,9 +575,35 @@ can be replayed into an empty database), not an operational backup. It cannot be
 written to `BACKUP_DIR`, and does not replace the restore drill below. Keep the daily dump as the
 recovery path and the export as the proof that leaving is possible.
 
-The backend image deliberately does not ship `pg_dump`, so the dump is produced **inside** the `db`
-container and copied out. `pnpm docker:backup` wraps both steps and prunes dumps older than
-`BACKUP_RETENTION_DAYS`:
+The backend image deliberately does not ship `pg_dump`, so a dump is produced **inside** a PostgreSQL
+18 container and copied out. Two schedulers are supported — use one, not both. Whether one is running
+is not the question; whether the newest dump is fresh and restorable is. `pnpm run doctor` answers the
+first and `pnpm drill:restore` answers the second.
+
+### In the stack (no cron, no Node)
+
+`pnpm docker:backup:up` starts the optional `backup` service (Compose profile `backup`). It dumps on
+`BACKUP_INTERVAL_HOURS` (24 by default; the first dump runs immediately), writes into the host
+directory named by `BACKUP_HOST_DIR` (`./backups` by default — outside the Docker volume, so
+`docker compose down -v` cannot delete it), verifies the archive with `pg_restore --list` before
+renaming it into place, and prunes `custotal-*.dump` files older than `BACKUP_RETENTION_DAYS` after
+each success. A failed dump is retried after `BACKUP_RETRY_SECONDS` instead of waiting a full cycle.
+The container reports **unhealthy** when the newest dump is older than `BACKUP_MAX_AGE_HOURS`, so
+`pnpm docker:ps` doubles as a backup-freshness check.
+
+```bash
+pnpm docker:backup:up     # start the scheduler (an opt-in fifth container)
+pnpm docker:backup:logs   # follow its log
+pnpm docker:backup:stop   # stop scheduling; the rest of the stack keeps running
+```
+
+The service runs the pinned `postgres:18-alpine` image — the only place this project ships a
+PostgreSQL 18 `pg_dump` — so no image, SBOM entry or build step is added.
+
+### On the host (cron / Task Scheduler)
+
+`pnpm docker:backup` wraps the dump-in-container and copy-out steps and prunes the same retention
+window. It survives a stopped stack and needs Node and pnpm on the host:
 
 ```bash
 # cron — every day at 02:00 (Node is needed only for the wrapper script)
@@ -574,12 +623,32 @@ docker compose -f docker/compose.yaml --env-file .env.docker exec -T db \
 docker compose -f docker/compose.yaml --env-file .env.docker cp db:/tmp/backup.dump ./backups/
 ```
 
-Schedule it externally so it keeps running when the app is down. Dumps accumulate in `BACKUP_DIR`
-(default `./backups`) and files older than `BACKUP_RETENTION_DAYS` are pruned. The restore runbook
-carries a Task Scheduler registration snippet and the checks that prove the task runs and prunes
+Dumps accumulate in `BACKUP_DIR` (default `./backups`) and files older than `BACKUP_RETENTION_DAYS`
+are pruned. The restore runbook carries a Task Scheduler registration snippet and the checks that
+prove the task runs and prunes
 ([Scheduling the backup](../apps/api/docs/restore-procedure.md#scheduling-the-backup-launch-blocking)).
-Execute a [restore test](../apps/api/docs/restore-procedure.md#test-procedure-launch-gate) against your
-own environment before relying on these backups in production.
+
+### What neither scheduler does
+
+Both write to a directory on the same host. A disk failure, a lost VM or a careless `rm -rf` takes the
+database and its backups together: add an off-host copy (`rsync`, `scp`, object storage) to the
+schedule. On Linux the in-stack service writes dumps as root with mode 600 — retrieve one with
+`docker compose -f docker/compose.yaml --env-file .env.docker cp backup:/backups/<file> ./backups/`,
+or let `pnpm drill:restore` read it inside a container.
+
+### Proving the backup is real
+
+```bash
+# Stop the API so the live counts cannot move during the comparison.
+docker compose -f docker/compose.yaml --env-file .env.docker stop api
+pnpm drill:restore --backup     # fresh dump → scratch database → counts → spot check → cleanup
+pnpm docker:up
+```
+
+The drill refuses to touch the application database, drops its scratch database even on failure, and
+prints a row for [the quarterly drill log](restore-drill-log.md). Run one per quarter and before any
+upgrade whose migrations are destructive
+([restore test](../apps/api/docs/restore-procedure.md#test-procedure-launch-gate)).
 
 Soft-deleted records are purged after 30 days. The backend schedules this in-process; to use an
 external scheduler instead, set `MAINTENANCE_PURGE_ENABLED=false` and run `pnpm purge` on a timer.
@@ -600,24 +669,34 @@ the host, then follow the same
 
 ## Upgrades
 
-**Docker:**
+Every upgrade is a tag change, and every rollback is either the tag moving back or the pre-upgrade
+dump coming back. Establish which one applies **before** starting — the runbook's decision table and
+its per-release ledger exist for that question, not for after the fact.
 
 ```bash
-pnpm docker:pull    # or: git pull && pnpm docker:build
-pnpm docker:up      # the migrate service applies new migrations first
+# Before: prove the target and prove the backup.
+pnpm run doctor
+pnpm docker:backup
+pnpm drill:restore --dump backups/<the dump you just made>
+
+# The move: one tag, one pull, one start.
+#   .env.docker: CUSTOTAL_TAG=v1.1.0
+pnpm docker:pull    # all three images, including the -tools variant
+pnpm docker:up      # the migrate service applies new migrations, then gates api on success
+
+# After: verify, don't assume.
+docker compose -f docker/compose.yaml --env-file .env.docker ps   # migrate exited 0, api healthy
+curl -fsS https://crm.example.com/health                           # {"db":"ok"}
 ```
 
-Rollback is a `CUSTOTAL_TAG` (or digest) change back, plus a restore if the migration was destructive.
+Rollback is a `CUSTOTAL_TAG` (or digest) change back — plus a restore of the pre-upgrade dump first
+when the migration was destructive. **From source:** back up, `pnpm run doctor -- --target source`,
+pull the revision, `pnpm install --frozen-lockfile`, `db:migrate:deploy`, `pnpm build`, restart.
 
-**From source:**
-
-1. Back up the database.
-2. Pull the new revision and `pnpm install --frozen-lockfile`.
-3. `pnpm --filter @custotal/api db:migrate:deploy`.
-4. `pnpm build`, then restart the backend and refresh the served SPA.
-
-Either way the backend drains in-flight requests on `SIGTERM` within a 10-second grace window
-(`stop_grace_period` is 30 s in Compose).
+The full procedure — pre-upgrade gate, verification list, rollback cases and the release ledger — is
+the [Upgrade & rollback runbook](../apps/api/docs/upgrade-procedure.md). Either way the backend drains
+in-flight requests on `SIGTERM` within a 10-second grace window (`stop_grace_period` is 30 s in
+Compose).
 
 ## Observability
 
@@ -637,7 +716,8 @@ Images and artifact:
 
 Configuration:
 
-- [ ] `pnpm check:env` passes; `POSTGRES_PASSWORD` is a real URL-safe secret.
+- [ ] `pnpm run doctor` reports no failures; `pnpm check:env` passes; `POSTGRES_PASSWORD` is a real
+      URL-safe secret.
 - [ ] `COOKIE_SECURE=true`; `APP_PUBLIC_URL` and `CORS_ORIGINS` are the exact `https://` origin.
 - [ ] `TRUST_PROXY` and `COOKIE_SAMESITE=lax` set correctly for your topology; `INSTANCE_HOSTNAME`,
       `INSTANCE_ORG_NAME` and `TENANT_TIMEZONE` are real values.
@@ -652,7 +732,9 @@ Runtime:
 - [ ] `/health` returns `{"db":"ok"}` and `/api/health` shows the expected version/environment.
 - [ ] First administrator created and its temporary password rotated.
 - [ ] TLS valid at the public origin; session cookie is `Secure` and `HttpOnly`.
-- [ ] Daily backup scheduled and observed producing dumps; restore test executed and recorded.
+- [ ] Daily backup scheduled (in-stack service or host cron, not both) and observed producing dumps;
+      `pnpm run doctor` shows a fresh dump; an off-host copy of `backups/` exists.
+- [ ] Restore drill executed, passing, and recorded in [the drill log](restore-drill-log.md).
 - [ ] Log shipping and 30-day retention configured; error tracker wired up.
 - [ ] Images pinned to a released tag — never `latest` — and scanned; `db-data` and `backups` volumes
       persisted outside the containers.
@@ -661,16 +743,20 @@ Runtime:
 
 ## Troubleshooting
 
-| Symptom                                                         | Cause                                                               | Fix                                                                                              |
-| --------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `POSTGRES_PASSWORD is required` at `up`                         | Not set in `.env.docker`                                            | Set it; Compose refuses to substitute without it.                                                |
-| `api` crash-loops with "database password is a template value"  | `CHANGE_ME`-class password                                          | Set a real secret. An existing volume keeps its old password: `ALTER USER` or remove the volume. |
-| `pull access denied` on `docker:pull`                           | Not logged in, wrong `CUSTOTAL_REGISTRY`, or missing trailing slash | `docker login ghcr.io`; `ghcr.io/<owner>/`.                                                      |
-| `manifest unknown` for `…-tools`                                | Tag is wrong or not released                                        | Use a released tag **with** the `v`; check `docker buildx imagetools inspect`.                   |
-| `web` never starts, "dependency failed to start"                | `api` unhealthy — usually `db` or `migrate`                         | `docker compose … logs api migrate db`.                                                          |
-| `502` from nginx                                                | `api` container down or restarting                                  | Check `api` health and logs.                                                                     |
-| Sign-in page shows the wrong version                            | Stale image, or `CUSTOTAL_TAG` not applied                          | `pnpm docker:pull` then `up -d`; confirm the tag in `.env.docker`.                               |
-| Currency labels unchanged after setting `VITE_DEFAULT_CURRENCY` | It is a **build-time** value                                        | Rebuild the web image, or set the repository variable before tagging a release.                  |
-| Reset emails never arrive                                       | `SMTP_HOST` empty — links are only logged                           | Configure SMTP; verify with the reset flow, not the logs.                                        |
-| Rate limiting blocks everyone at once                           | `TRUST_PROXY` unset on a topology without the bundled nginx         | Set `TRUST_PROXY` to the hop count or proxy CIDRs.                                               |
-| `cosign verify` fails                                           | Image was not produced by this repository's release workflow        | Do not deploy; re-pull the digest from the release summary.                                      |
+| Symptom                                                         | Cause                                                               | Fix                                                                                                        |
+| --------------------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `POSTGRES_PASSWORD is required` at `up`                         | Not set in `.env.docker`                                            | Set it; Compose refuses to substitute without it.                                                          |
+| `api` crash-loops with "database password is a template value"  | `CHANGE_ME`-class password                                          | Set a real secret. An existing volume keeps its old password: `ALTER USER` or remove the volume.           |
+| `pull access denied` on `docker:pull`                           | Not logged in, wrong `CUSTOTAL_REGISTRY`, or missing trailing slash | `docker login ghcr.io`; `ghcr.io/<owner>/`.                                                                |
+| `manifest unknown` for `…-tools`                                | Tag is wrong or not released                                        | Use a released tag **with** the `v`; check `docker buildx imagetools inspect`.                             |
+| `web` never starts, "dependency failed to start"                | `api` unhealthy — usually `db` or `migrate`                         | `docker compose … logs api migrate db`.                                                                    |
+| `502` from nginx                                                | `api` container down or restarting                                  | Check `api` health and logs.                                                                               |
+| Sign-in page shows the wrong version                            | Stale image, or `CUSTOTAL_TAG` not applied                          | `pnpm docker:pull` then `up -d`; confirm the tag in `.env.docker`.                                         |
+| Currency labels unchanged after setting `VITE_DEFAULT_CURRENCY` | It is a **build-time** value                                        | Rebuild the web image, or set the repository variable before tagging a release.                            |
+| Reset emails never arrive                                       | `SMTP_HOST` empty — links are only logged                           | Configure SMTP; verify with the reset flow, not the logs.                                                  |
+| Rate limiting blocks everyone at once                           | `TRUST_PROXY` unset on a topology without the bundled nginx         | Set `TRUST_PROXY` to the hop count or proxy CIDRs.                                                         |
+| `cosign verify` fails                                           | Image was not produced by this repository's release workflow        | Do not deploy; re-pull the digest from the release summary.                                                |
+| `backup` container reports unhealthy                            | Newest dump older than `BACKUP_MAX_AGE_HOURS`, or none yet          | `pnpm docker:backup:logs`: DB down, wrong password, or no disk space.                                      |
+| `pnpm doctor` runs pnpm's own diagnostics                       | `doctor` is a pnpm built-in command                                 | Use `pnpm run doctor`; the preflight only runs through the script.                                         |
+| `pnpm drill:restore` fails with "no Contact row to compare"     | The instance has no data                                            | Create synthetic records, then re-run; an empty drill proves the schema only, not the data.                |
+| `drill:restore` says it cannot read the dump                    | Dump is root-owned mode 600 and the operator account cannot read it | Expected on Linux; the drill reads it inside a container. `pnpm docker:backup` produces a host-owned dump. |

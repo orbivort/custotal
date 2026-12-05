@@ -130,6 +130,25 @@ ARG APT_MIRROR=http://deb.debian.org
 # builds of the `api` and `migrate` targets from corrupting the shared cache.
 # The `if` guard leaves the stock sources untouched — and the layer bit-identical
 # — when APT_MIRROR is unset or already the default.
+#
+# `apt-get upgrade` is what keeps the base image from going stale behind its own
+# pin. `node:<version>-bookworm-slim` freezes the Debian packages at the day that
+# Node patch was published, and `pull: true` in the release build only re-resolves
+# the manifest — it cannot pull a newer `perl-base`. Every package already in the
+# base is therefore as old as the pin, and the release pipeline fails on CRITICAL
+# findings that have a published fix (not just unfixed ones), so a `+deb12uN`
+# security update that shipped after the Node image was built turns a release red
+# for a reason this layer can absorb. Upgrading here patches both shipped targets
+# (`runtime` and `tools` inherit this stage) in a single layer.
+#
+# The `Dpkg::Options` pair is not cosmetic: `upgrade` rewrites conffiles that
+# `install` never touches, and without `--force-confdef --force-confold` a
+# changed conffile stops on an interactive prompt that a container build can
+# never answer. `DEBIAN_FRONTEND=noninteractive` covers the rest of debconf.
+# The reproducibility this gives up is the same trade the `openssl` install below
+# already makes: the layer reflects the archive at build time, so pinning the
+# resulting image by digest (not by this base tag) is what makes a deployment
+# reproducible.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     if [ -n "${APT_MIRROR}" ] && [ "${APT_MIRROR}" != "http://deb.debian.org" ]; then \
@@ -137,7 +156,28 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true; \
     fi \
  && apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+      -o Dpkg::Options::=--force-confdef \
+      -o Dpkg::Options::=--force-confold \
  && apt-get install -y --no-install-recommends openssl
+
+# --- runtime-base: the base of the two published targets ---------------------
+# npm is part of the Node base image and neither shipped target uses it: installs
+# go through pnpm, and migrations plus the operator scripts call the Prisma CLI
+# through `node` (docker-entrypoint.sh, docker/compose.yaml). Shipping it anyway
+# put the whole of npm's bundled dependency tree — `tar`, `undici`, `tuf-js`, … —
+# into the SBOM and into the release vulnerability scan, where a single bundled
+# advisory (npm's `tar@7.5.16`) fails a release for a package nothing imports.
+# Removing the directory and its two bin links takes it out of the scanned
+# filesystem; the bytes remain in the lower base layer, so this is about the
+# artifact's surface, not its size.
+# `corepack` is left in place: the `pnpm` shim resolves through it, and it lives
+# outside the npm package. Only the two bins npm owns are dropped.
+# The build stages (`manifests` → `deps`/`prod-deps` → `build`) still inherit
+# `os-deps` directly, so a build-time step that shells out to npm keeps working.
+FROM os-deps AS runtime-base
+RUN rm -rf /usr/local/lib/node_modules/npm \
+ && rm -f /usr/local/bin/npm /usr/local/bin/npx
 
 # --- manifests: the files the frozen lockfile is validated against -----------
 # Every workspace manifest is copied so `--frozen-lockfile` can prove the
@@ -217,7 +257,7 @@ RUN DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build \
 RUN pnpm --filter @custotal/api exec tsc --noEmit -p tsconfig.build.json
 
 # --- runtime: the API --------------------------------------------------------
-FROM os-deps AS runtime
+FROM runtime-base AS runtime
 ENV NODE_ENV=production \
     PORT=4000 \
     HOME=/home/node
@@ -291,7 +331,7 @@ CMD ["node", "src/index.ts"]
 # node_modules/.pnpm/@prisma+engines@… at run time and the engine download is not
 # pre-satisfiable, so the unprivileged user needs to own it. `--chown` applies
 # that while the layer is written (never a later recursive `chown`).
-FROM os-deps AS tools
+FROM runtime-base AS tools
 ENV NODE_ENV=production \
     HOME=/home/node
 # The dev dependency tree (the Prisma CLI and the engine it links against) plus

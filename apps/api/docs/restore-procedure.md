@@ -37,6 +37,48 @@ docker compose -f docker/compose.yaml --env-file .env.docker cp db:/tmp/backup.d
 Credentials are never parsed, printed, or passed through `argv`: the commands run
 inside the container, where `POSTGRES_USER` and `POSTGRES_DB` are already set.
 
+### The in-stack scheduler (optional)
+
+The stack can schedule the dump itself, so a host without cron, Task Scheduler or
+Node still has a working backup. It is an opt-in fifth service: `pnpm docker:up`
+does not start it, `pnpm docker:backup:up` does.
+
+| Behaviour           | Setting                 | Default                                   |
+| ------------------- | ----------------------- | ----------------------------------------- |
+| Loop interval       | `BACKUP_INTERVAL_HOURS` | `24` (first run immediate)                |
+| Retention window    | `BACKUP_RETENTION_DAYS` | `30`                                      |
+| Retry after failure | `BACKUP_RETRY_SECONDS`  | `300`                                     |
+| Unhealthy after     | `BACKUP_MAX_AGE_HOURS`  | `48`                                      |
+| Host directory      | `BACKUP_HOST_DIR`       | `../backups` from `docker/` = `./backups` |
+
+- It writes into the same host directory as `pnpm docker:backup`, deliberately
+  outside the Docker volume so `docker compose down -v` cannot delete it.
+- Each dump is written to a hidden `.part` file, verified with
+  `pg_restore --list`, and only then renamed into place. A truncated dump is
+  never visible to retention, the healthcheck or an operator's listing.
+- Retention runs only after a successful dump, and a failed cycle retries in
+  `BACKUP_RETRY_SECONDS` rather than waiting a whole interval.
+- The container reports **unhealthy** when the newest dump is older than
+  `BACKUP_MAX_AGE_HOURS`; `pnpm docker:ps` is therefore a backup check too.
+  `pnpm run doctor` checks the newest dump's age independently.
+- On Linux the service writes as root, so dumps arrive mode 600: retrieve one
+  with `docker compose -f docker/compose.yaml --env-file .env.docker cp
+backup:/backups/<file> ./backups/`, or read it as root. `pnpm drill:restore`
+  handles this automatically by reading the dump inside a container.
+- `pnpm docker:backup:logs` follows the scheduler's log; `pnpm docker:backup:stop`
+  stops it without stopping the rest of the stack.
+
+**Use one scheduler.** Running the in-stack service _and_ an external cron entry
+for `pnpm docker:backup` means two writers into one directory, two prunes and
+twice the disk:
+
+```bash
+# Either the service:
+pnpm docker:backup:up
+
+# Or the host scheduler (cron / Task Scheduler) below — not both.
+```
+
 ### Which stack does it target?
 
 `pnpm docker:backup` always drives the **deployment** project declared by
@@ -106,9 +148,29 @@ docker compose -f docker/compose.yaml -f docker/compose.dev.yaml --env-file .env
 ## Test procedure (launch gate)
 
 The acceptance criteria require the restore procedure to be executed and
-documented at least once before launch. Restore into a **scratch database** —
-never over the live one — and compare every table plus one record's content;
-matching counts alone do not prove a faithful restore.
+documented at least once before launch, and quarterly afterwards. Record every
+drill in [the restore drill log](../../../docs/restore-drill-log.md).
+
+**Run the scripted drill first.** It performs the whole procedure below — fresh
+dump, scratch database, restore, every table's row count, one spot-checked
+record, cleanup — and prints the sign-off row:
+
+```bash
+# Stop the API so the live counts cannot move during the comparison.
+docker compose -f docker/compose.yaml --env-file .env.docker stop api
+pnpm drill:restore --backup
+pnpm docker:up
+```
+
+It refuses to touch the application database (the scratch name must end in
+`_restore_check` and may never equal `POSTGRES_DB`), drops the scratch database
+even when it fails, and reports `FAIL` against an empty database because an empty
+restore proves nothing. The manual steps below remain the reference for what the
+script does, and the fallback for an installation without Node.
+
+Restore into a **scratch database** — never over the live one — and compare
+every table plus one record's content; matching counts alone do not prove a
+faithful restore.
 
 Save the query below as `restore-check.sql` next to your `backups/` directory. It
 counts every base table in the `public` schema, so a table added later is covered
@@ -196,8 +258,16 @@ deployment stack instead.
 
 ## Scheduling the backup (launch-blocking)
 
-The purge schedules itself; the **backup is external** because it must run even
-when the application is down. Schedule `pnpm docker:backup` once per day, off-peak.
+The purge schedules itself; the **backup must not**. Two schedulers are
+supported and either one satisfies this gate — choose one:
+
+- the in-stack `backup` service ([above](#the-in-stack-scheduler-optional)),
+  which keeps dumping while the API is down but not while Docker itself is;
+- a host schedule for `pnpm docker:backup` (cron / Task Scheduler), which
+  survives a stopped stack and needs Node and pnpm on the host.
+
+Schedule one of them once per day, off-peak. Running both is a misconfiguration:
+two writers, two prunes, one directory.
 
 Windows Task Scheduler does not inherit the interactive `PATH`, and `pnpm.ps1` is
 blocked by the default execution policy, so call `node` with an absolute path
@@ -286,4 +356,6 @@ record the date, the operator and the evidence.
 | 8   | Restore repeated on staging by the operator                    | [ ]  |      |          |        |
 
 Do not close the gate on a rehearsal alone: only a restore executed against the
-target environment (row 8) satisfies the requirement.
+target environment (row 8) satisfies the requirement. A drill is "recorded" only
+once its row is in [docs/restore-drill-log.md](../../../docs/restore-drill-log.md);
+that file, not this checklist, is the quarterly evidence.

@@ -31,8 +31,9 @@ function syncThemeColor() {
 
 async function bootstrap() {
   // MSW is booted in development, where it is an opt-in tool
-  // (VITE_ENABLE_MOCKS=true), and in the demo build published to GitHub Pages —
-  // the one deployment that intentionally has no backend behind it.
+  // (VITE_ENABLE_MOCKS=true), and in the demo build published as the Cloudflare
+  // Pages demo site — the one deployment that intentionally has no backend
+  // behind it.
   //
   // The test is written against the statically replaced `import.meta.env`
   // literals rather than `env.mocksEnabled` on purpose. Vite replaces `DEV` with

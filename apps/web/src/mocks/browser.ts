@@ -14,8 +14,9 @@ import { taskHandlers } from './handlers/tasks';
 /**
  * The worker script itself — it is served out of `public/`, not from this graph.
  * Resolved against Vite's BASE_URL rather than hardcoded to the origin root, so
- * the registration follows the deployed sub-path (GitHub Pages serves the demo
- * build from /<repo>/) and the worker's scope still covers the application.
+ * the registration follows any deployment sub-path and the worker's scope still
+ * covers the application. The demo site is served from the root, where this is
+ * simply "/mockServiceWorker.js".
  */
 const WORKER_SCRIPT_URL = `${import.meta.env.BASE_URL}mockServiceWorker.js`;
 
@@ -86,10 +87,10 @@ export async function startMockApi(): Promise<void> {
   await worker.start({
     onUnhandledRequest: 'bypass',
     // MSW registers its worker at the origin root ("/mockServiceWorker.js") by
-    // default, which 404s whenever the bundle is served from a sub-path — the
-    // GitHub Pages demo lives under /<repo>/. Passing the base-prefixed URL also
-    // keeps the registration's scope over the application; a worker registered a
-    // level up would leave the page uncontrolled and intercept nothing.
+    // default, which 404s whenever the bundle is served from a sub-path. Passing
+    // the base-prefixed URL also keeps the registration's scope over the
+    // application; a worker registered a level up would leave the page
+    // uncontrolled and intercept nothing.
     serviceWorker: { url: WORKER_SCRIPT_URL },
   });
 }
