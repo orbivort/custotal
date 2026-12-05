@@ -86,10 +86,13 @@ jobs:
       # The storage key only exists in the mock dataset, so finding it proves
       # MSW was bundled. The inverse check — that `pnpm build` leaves it out — is
       # the invariant documented in apps/web/docs/api-integration.md.
+      #
+      # Matched by prefix, not by the exact version: bumping the dataset version
+      # in `src/mocks/db/store.ts` must not turn this gate into a false failure.
       - name: Verify the demo bundle carries the mock dataset
         run: |
           set -euo pipefail
-          if grep -rqF 'custotal-db-v5-' apps/web/dist; then
+          if grep -rqE 'custotal-db-v[0-9]+-' apps/web/dist; then
             echo "mock dataset present in the demo bundle"
           else
             echo "::error::No mock dataset in the demo bundle — MSW was tree-shaken, so sign-in cannot work."

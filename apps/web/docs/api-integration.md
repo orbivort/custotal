@@ -181,11 +181,12 @@ pnpm --filter @custotal/web build
 ```
 
 Then confirm the mock code was not bundled, using the marker in
-`src/mocks/db/store.ts` (`custotal-db-v5-<currency>`):
+`src/mocks/db/store.ts` (`custotal-db-v<version>-<currency>`). Match it by prefix,
+so a dataset version bump does not break the check:
 
 ```bash
-findstr /S /M /C:"custotal-db-v5-" apps\web\dist        # Windows
-grep -rl "custotal-db-v5-" apps/web/dist                # POSIX
+findstr /S /M /R /C:"custotal-db-v[0-9]*-" apps\web\dist   # Windows
+grep -rlE "custotal-db-v[0-9]+-" apps/web/dist             # POSIX
 ```
 
 No matches means the production bundle is MSW-free. The demo build
