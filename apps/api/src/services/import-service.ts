@@ -3,6 +3,7 @@
 // records; the server validates, dedupes, and persists.
 import { prisma } from '../db.ts';
 import { errors } from '../lib/errors.ts';
+import { recordAudit } from '../lib/audit.ts';
 import {
   isValidEmail,
   optionalString,
@@ -130,14 +131,33 @@ export async function saveTemplate(input: {
     where: { entity_name: { entity, name } },
   });
   if (existing) {
-    const row = await prisma.importMappingTemplate.update({
-      where: { id: existing.id },
-      data: { mapping: mapping, ownerColumn: ownerColumn ?? null, updatedAt: new Date() },
+    const row = await prisma.$transaction(async (tx) => {
+      const updated = await tx.importMappingTemplate.update({
+        where: { id: existing.id },
+        data: { mapping: mapping, ownerColumn: ownerColumn ?? null, updatedAt: new Date() },
+      });
+      await recordAudit(tx, {
+        action: 'update',
+        entity: 'import',
+        entityId: existing.id,
+        before: toImportTemplate(existing),
+        after: toImportTemplate(updated),
+      });
+      return updated;
     });
     return toImportTemplate(row);
   }
-  const row = await prisma.importMappingTemplate.create({
-    data: { entity, name, mapping, ownerColumn: ownerColumn ?? null },
+  const row = await prisma.$transaction(async (tx) => {
+    const created = await tx.importMappingTemplate.create({
+      data: { entity, name, mapping, ownerColumn: ownerColumn ?? null },
+    });
+    await recordAudit(tx, {
+      action: 'create',
+      entity: 'import',
+      entityId: created.id,
+      after: toImportTemplate(created),
+    });
+    return created;
   });
   return toImportTemplate(row);
 }
@@ -145,7 +165,15 @@ export async function saveTemplate(input: {
 export async function deleteTemplate(id: string): Promise<void> {
   const existing = await prisma.importMappingTemplate.findUnique({ where: { id } });
   if (!existing) throw errors.notFound('not_found', 'Template not found.');
-  await prisma.importMappingTemplate.delete({ where: { id } });
+  await prisma.$transaction(async (tx) => {
+    await tx.importMappingTemplate.delete({ where: { id } });
+    await recordAudit(tx, {
+      action: 'delete',
+      entity: 'import',
+      entityId: id,
+      before: toImportTemplate(existing),
+    });
+  });
 }
 
 // ---- Dry run --------------------------------------------------------------
@@ -254,6 +282,17 @@ export async function commitImport(
       summary.created += 1;
     }
   }
+  // One summary event for the batch. Per-row partial success is existing import
+  // behaviour, so making the batch atomic would change product semantics; the
+  // event is written immediately after the rows land.
+  await prisma.$transaction(async (tx) => {
+    await recordAudit(tx, {
+      action: 'import',
+      entity: 'import',
+      actor: { id: admin.id, name: admin.name, email: admin.email },
+      after: summary,
+    });
+  });
   return summary;
 }
 

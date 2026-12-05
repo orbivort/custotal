@@ -1,6 +1,7 @@
 import { http } from 'msw';
 import { env } from '../../config/env';
 import type { Opportunity } from '@custotal/contracts/domain';
+import { recordAudit } from '../db/audit';
 import { getDB, persist } from '../db/store';
 import { canEdit, canViewOwnerScoped, err, genId, json, nowISO, requireUser } from './helpers';
 
@@ -113,6 +114,12 @@ export const opportunityHandlers = [
       userId: user.id,
       timestamp: nowISO(),
     });
+    recordAudit({
+      action: 'create',
+      entity: 'opportunity',
+      entityId: opp.id,
+      after: opp,
+    });
     persist();
     return json(opp, 201);
   }),
@@ -126,11 +133,17 @@ export const opportunityHandlers = [
     const index = db.opportunities.findIndex((o) => o.id === params.id);
     if (index < 0) return err(404, 'not_found', 'Opportunity not found.');
     const body = (await request.json()) as Partial<Opportunity>;
-    const updated = buildOpportunity(
-      { ...db.opportunities[index], ...body },
-      db.opportunities[index],
-    );
+    const existing = db.opportunities[index];
+    const before = { ...existing };
+    const updated = buildOpportunity({ ...existing, ...body }, existing);
     db.opportunities[index] = updated;
+    recordAudit({
+      action: updated.stageId !== existing.stageId ? 'stage_move' : 'update',
+      entity: 'opportunity',
+      entityId: updated.id,
+      before,
+      after: updated,
+    });
     persist();
     return json(updated);
   }),
@@ -143,7 +156,13 @@ export const opportunityHandlers = [
     const db = getDB();
     const index = db.opportunities.findIndex((o) => o.id === params.id);
     if (index < 0) return err(404, 'not_found', 'Opportunity not found.');
-    db.opportunities.splice(index, 1);
+    const [deleted] = db.opportunities.splice(index, 1);
+    recordAudit({
+      action: 'delete',
+      entity: 'opportunity',
+      entityId: deleted.id,
+      before: deleted,
+    });
     persist();
     return json({ ok: true });
   }),
@@ -164,6 +183,7 @@ export const opportunityHandlers = [
     const stage = db.stages.find((s) => s.id === body.toStageId);
     if (!stage) return err(400, 'validation', 'Unknown stage.');
 
+    const before = { ...opp };
     const fromStageId = opp.stageId;
     opp.stageId = stage.id;
     if (body.probabilityChoice === 'keep') {
@@ -189,6 +209,13 @@ export const opportunityHandlers = [
       toStageId: stage.id,
       userId: user.id,
       timestamp: nowISO(),
+    });
+    recordAudit({
+      action: 'stage_move',
+      entity: 'opportunity',
+      entityId: opp.id,
+      before,
+      after: opp,
     });
     persist();
     return json(opp);

@@ -1,5 +1,6 @@
 import type {
   Account,
+  AuditEvent,
   Contact,
   Interaction,
   Opportunity,
@@ -910,6 +911,94 @@ const tasks: Task[] = [
   },
 ];
 
+// A short, realistic opening ledger so the admin audit page is not empty on a
+// fresh demo. Snapshots are partial copies of the seeded records above.
+const auditEvents: AuditEvent[] = [
+  {
+    id: 'audit-1',
+    timestamp: ts(0, 9, 42),
+    actorId: 'u-alex',
+    actorName: 'Alex Sample',
+    actorEmail: 'alex@example.com',
+    action: 'update',
+    entity: 'opportunity',
+    entityId: 'o-alpha',
+    before: { name: 'Alpha Q4 Equipment Refresh', stageId: 's-qualified', probability: 30 },
+    after: { name: 'Alpha Q4 Equipment Refresh', stageId: 's-proposal', probability: 50 },
+    requestId: 'seed-req-1',
+    ip: '203.0.113.24',
+  },
+  {
+    id: 'audit-2',
+    timestamp: ts(0, 9, 12),
+    actorId: 'u-dana',
+    actorName: 'Dana Sample',
+    actorEmail: 'dana@example.com',
+    action: 'stage_move',
+    entity: 'opportunity',
+    entityId: 'o-northwind',
+    before: { name: 'Bravo Annual Contract', stageId: 's-proposal', probability: 50 },
+    after: { name: 'Bravo Annual Contract', stageId: 's-negotiation', probability: 60 },
+    requestId: 'seed-req-2',
+    ip: '203.0.113.18',
+  },
+  {
+    id: 'audit-3',
+    timestamp: ts(1, 16, 5),
+    actorId: 'u-morgan',
+    actorName: 'Morgan Sample',
+    actorEmail: 'morgan@example.com',
+    action: 'complete',
+    entity: 'task',
+    entityId: 't-16',
+    before: { title: 'Log Charlie discovery notes', status: 'open' },
+    after: { title: 'Log Charlie discovery notes', status: 'completed' },
+    requestId: 'seed-req-3',
+    ip: '203.0.113.31',
+  },
+  {
+    id: 'audit-4',
+    timestamp: ts(2, 8, 30),
+    actorId: 'u-admin',
+    actorName: 'Admin Sample',
+    actorEmail: 'admin@example.com',
+    action: 'create',
+    entity: 'user',
+    entityId: 'u-riley',
+    after: {
+      name: 'Riley Sample',
+      email: 'riley@example.com',
+      role: 'readonly',
+      inviteSent: true,
+    },
+    requestId: 'seed-req-4',
+    ip: '203.0.113.5',
+  },
+  {
+    id: 'audit-5',
+    timestamp: ts(2, 8, 2),
+    actorId: 'u-admin',
+    actorName: 'Admin Sample',
+    actorEmail: 'admin@example.com',
+    action: 'login',
+    entity: 'auth',
+    entityId: 'u-admin',
+    after: { name: 'Admin Sample', email: 'admin@example.com', role: 'admin' },
+    requestId: 'seed-req-5',
+    ip: '203.0.113.5',
+  },
+  {
+    id: 'audit-6',
+    timestamp: ts(3, 22, 47),
+    actorEmail: 'unknown@example.com',
+    action: 'login_failed',
+    entity: 'auth',
+    after: { reason: 'invalid_credentials' },
+    requestId: 'seed-req-6',
+    ip: '198.51.100.77',
+  },
+];
+
 export function createSeed(): DB {
   return {
     users,
@@ -921,6 +1010,7 @@ export function createSeed(): DB {
     stageHistory,
     tasks,
     importMappings: [],
+    auditEvents,
     sessionUserId: null,
   };
 }

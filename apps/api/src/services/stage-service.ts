@@ -4,6 +4,7 @@
 // by every signed-in user, so it lives here rather than in the admin-only CRUD
 // in admin-service: reps open the New Deal form too.
 import type { PrismaClient } from '../generated/prisma/client.ts';
+import { recordAudit } from '../lib/audit.ts';
 import { DEFAULT_STAGES } from '../lib/default-stages.ts';
 import { toStage } from '../serializers.ts';
 import type { Stage } from '@custotal/contracts/domain';
@@ -31,10 +32,22 @@ export async function ensureDefaultStages(db: PrismaClient): Promise<EnsureStage
   const existing = await db.stage.findMany({ orderBy: { order: 'asc' } });
   if (existing.length > 0) return { created: false, items: existing.map(toStage) };
 
-  await db.stage.createMany({
-    data: DEFAULT_STAGES.map((stage) => ({ ...stage })),
-    skipDuplicates: true,
+  const items = await db.$transaction(async (tx) => {
+    const result = await tx.stage.createMany({
+      data: DEFAULT_STAGES.map((stage) => ({ ...stage })),
+      skipDuplicates: true,
+    });
+    const rows = await tx.stage.findMany({ orderBy: { order: 'asc' } });
+    // A racing caller can reach here after the rows exist; `count === 0` means
+    // this call wrote nothing and must not add a second event.
+    if (result.count > 0) {
+      await recordAudit(tx, {
+        action: 'create',
+        entity: 'stage',
+        after: { stages: rows.map(toStage) },
+      });
+    }
+    return rows;
   });
-  const items = await db.stage.findMany({ orderBy: { order: 'asc' } });
   return { created: true, items: items.map(toStage) };
 }

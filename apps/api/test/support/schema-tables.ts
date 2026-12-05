@@ -17,6 +17,7 @@ export const ALL_TABLES = [
   'Account',
   'Stage',
   'ImportMappingTemplate',
+  'AuditEvent',
   'User',
 ] as const;
 

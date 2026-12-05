@@ -1,5 +1,6 @@
 import { http } from 'msw';
 import type { Interaction } from '@custotal/contracts/domain';
+import { recordAudit } from '../db/audit';
 import { getDB, persist } from '../db/store';
 import { canEdit, canViewOwnerScoped, err, genId, json, nowISO, requireUser } from './helpers';
 
@@ -76,6 +77,12 @@ export const interactionHandlers = [
       updatedBy: user.id,
     };
     db.interactions.push(interaction);
+    recordAudit({
+      action: 'create',
+      entity: 'interaction',
+      entityId: interaction.id,
+      after: interaction,
+    });
     persist();
     return json(interaction, 201);
   }),
@@ -99,6 +106,7 @@ export const interactionHandlers = [
         existing,
       );
     }
+    const before = { ...existing };
     db.interactions[index] = {
       ...existing,
       ...body,
@@ -106,6 +114,13 @@ export const interactionHandlers = [
       updatedAt: nowISO(),
       updatedBy: user.id,
     };
+    recordAudit({
+      action: 'update',
+      entity: 'interaction',
+      entityId: existing.id,
+      before,
+      after: db.interactions[index],
+    });
     persist();
     return json(db.interactions[index]);
   }),
@@ -118,7 +133,15 @@ export const interactionHandlers = [
     const db = getDB();
     const interaction = db.interactions.find((i) => i.id === params.id && !i.deletedAt);
     if (!interaction) return err(404, 'not_found', 'Interaction not found.');
+    const before = { ...interaction };
     interaction.deletedAt = nowISO();
+    recordAudit({
+      action: 'delete',
+      entity: 'interaction',
+      entityId: interaction.id,
+      before,
+      after: interaction,
+    });
     persist();
     return json({ ok: true });
   }),

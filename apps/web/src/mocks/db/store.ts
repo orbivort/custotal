@@ -1,5 +1,6 @@
 import type {
   Account,
+  AuditEvent,
   Contact,
   ImportMappingTemplate,
   Interaction,
@@ -22,19 +23,19 @@ export interface DB {
   stageHistory: StageHistoryEntry[];
   tasks: Task[];
   importMappings: ImportMappingTemplate[];
+  auditEvents: AuditEvent[];
   sessionUserId: string | null;
 }
 
-// Bumped from v4 so any locally persisted mock DB is discarded and the app
-// re-seeds with deals carrying the configured currency (VITE_DEFAULT_CURRENCY)
-// instead of a hardcoded USD, keeping the demo data in step with the totals and
-// labels derived from `env.defaultCurrency`.
+// Bumped from v5 so the demo re-seeds with an audit trail; a store written
+// before the trail existed has no events and would render an empty ledger that
+// never fills in, because demo mutations append to `auditEvents` only.
 //
 // The key is also suffixed with the resolved currency: seeded deals persist that
 // currency, so reusing a store written under a different one would render a mix
 // of symbols (for example "$" on the cards against "€" on the board totals) that
 // a version bump alone cannot clear once the data is already on disk.
-const STORAGE_KEY = `custotal-db-v5-${env.defaultCurrency}`;
+const STORAGE_KEY = `custotal-db-v6-${env.defaultCurrency}`;
 
 let db: DB | null = null;
 
@@ -46,6 +47,7 @@ export function getDB(): DB {
     db = JSON.parse(raw) as DB;
     // Backfill fields added after a version was already persisted.
     if (!Array.isArray(db.importMappings)) db.importMappings = [];
+    if (!Array.isArray(db.auditEvents)) db.auditEvents = [];
     return db;
   }
 

@@ -145,6 +145,7 @@ describe('Sidebar', () => {
       'Pipeline stages',
       'CSV import',
       'Recovery',
+      'Custody export',
     ].map((name) => screen.getByRole('link', { name }));
     expect(adminLinks.map((l) => l.getAttribute('href'))).toEqual([
       '/admin',
@@ -152,6 +153,7 @@ describe('Sidebar', () => {
       '/admin/stages',
       '/admin/import',
       '/admin/recover',
+      '/admin/export',
     ]);
   });
 

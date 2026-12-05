@@ -7,13 +7,13 @@ and its copyright holder. It ships in both images at
 
 | Image               | Third-party content                                                                                  |
 | ------------------- | ---------------------------------------------------------------------------------------------------- |
-| `custotal-backend`  | 109 npm packages (§1), Node.js 24.19.0 and Debian bookworm (§3)                                      |
+| `custotal-backend`  | 108 npm packages (§1), Node.js 24.19.0 and Debian bookworm (§3)                                      |
 | `custotal-frontend` | 10 npm packages bundled into the SPA, including the IBM Plex webfonts (§2), and nginx on Alpine (§3) |
 
 Build and test tooling is not in either image and is not itemised here; §4 records the
 only build-time licenses that are not plain permissive.
 
-## 1. `custotal-backend` — 109 npm packages
+## 1. `custotal-backend` — 108 npm packages
 
 Installed under `/app/node_modules` and `/app/apps/api/node_modules`. Versions are
 exact, as resolved by `pnpm-lock.yaml`. License is stated once per group; an asterisk
@@ -55,7 +55,7 @@ marks a holder taken from package metadata because the package ships no copyrigh
 | ------------ | ------- | ------------------------ |
 | `nodemailer` | 10.6.1  | 2011-2023 Andris Reinman |
 
-### MIT (93) — [license text](https://spdx.org/licenses/MIT.html)
+### MIT (92) — [license text](https://spdx.org/licenses/MIT.html)
 
 | Package                   | Version | Copyright holder                                                                                            |
 | ------------------------- | ------- | ----------------------------------------------------------------------------------------------------------- |
@@ -113,7 +113,6 @@ marks a holder taken from package metadata because the package ships no copyrigh
 | `parseurl`                | 1.3.3   | 2014 Jonathan Ong<br>2014-2017 Douglas Christopher Wilson                                                   |
 | `path-to-regexp`          | 8.4.2   | 2014 Blake Embrey                                                                                           |
 | `pg`                      | 8.23.1  | 2010 - 2021 Brian Carlson                                                                                   |
-| `pg-cloudflare`           | 1.4.1   | 2010 - 2021 Brian Carlson                                                                                   |
 | `pg-connection-string`    | 2.14.1  | 2014 Iced Development                                                                                       |
 | `pg-pool`                 | 3.14.0  | 2017 Brian M. Carlson                                                                                       |
 | `pg-protocol`             | 1.16.1  | 2010 - 2021 Brian Carlson                                                                                   |
@@ -154,7 +153,10 @@ marks a holder taken from package metadata because the package ships no copyrigh
 | `xtend`                   | 4.0.2   | 2012-2014 Raynos                                                                                            |
 
 `@types/node`, `@types/pg` and `undici-types` are TypeScript declarations: they hold
-no shipped code and are present only because Prisma declares them.
+no shipped code and are present only because Prisma declares them. The image installs
+with `--prod --no-optional` (`apps/api/Dockerfile`), so optional edges resolved in
+`pnpm-lock.yaml` are absent from the tree and from this inventory: `pg-cloudflare`
+(optional for `pg`) and the optional `prisma` and `typescript` peers of `@prisma/client`.
 
 ## 2. `custotal-frontend` — 10 npm packages and webfonts
 
@@ -178,7 +180,7 @@ unmodified; the OFL-1.1 text that must travel with them is reproduced in Appendi
 | `cookie-es`                | 3.1.1   | 2012-2014 Roman Shtylman<br>2015 Douglas Christopher Wilson<br>2015 Nathan Friedly http://nfriedly.com/ |
 | `react`                    | 19.3.1  | Meta Platforms, Inc. and affiliates                                                                     |
 | `react-dom`                | 19.3.1  | Meta Platforms, Inc. and affiliates                                                                     |
-| `react-router`             | 8.5.2   | React Training LLC 2015-2019<br>Remix Software Inc. 2020-2021<br>Shopify Inc. 2022-2023                 |
+| `react-router`             | 8.5.3   | React Training LLC 2015-2019<br>Remix Software Inc. 2020-2021<br>Shopify Inc. 2022-2023                 |
 | `scheduler`                | 0.28.0  | Meta Platforms, Inc. and affiliates                                                                     |
 | `tailwind-merge`           | 3.7.1   | 2021 Dany Castillo                                                                                      |
 
@@ -205,17 +207,17 @@ both runtime images, so no attribution obligation reaches their recipients; and 
 notice files where the package is installed. What does need recording is the handful of
 build-time licenses that are not plain permissive:
 
-| License                                                       | Packages                                                                                                    | Why it raises no obligation                                                                                  |
-| ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| [MIT OR CC0-1.0](https://spdx.org/licenses/MIT.html)          | `type-fest@5.9.0`                                                                                           | Dual-licensed, recipient may choose. Custotal takes it under MIT.                                            |
-| [0BSD](https://spdx.org/licenses/0BSD.html)                   | `tslib@2.8.1`                                                                                               | Permissive with no attribution requirement.                                                                  |
-| [BlueOak-1.0.0](https://spdx.org/licenses/BlueOak-1.0.0.html) | `@isaacs/nonrecursive-glob-match@1.1.0`<br>`graceful-fs@4.2.12`<br>`lru-cache@11.5.3`<br>`minimatch@11.0.9` | Permissive, but the license text must travel with the software. Not redistributed.                           |
-| [CC-BY-4.0](https://spdx.org/licenses/CC-BY-4.0.html)         | `caniuse-lite@1.0.30001810`                                                                                 | Attribution binds redistribution of the data; Custotal ships none of it.                                     |
-| [CC0-1.0](https://spdx.org/licenses/CC0-1.0.html)             | `mdn-data@2.27.1`                                                                                           | Public-domain dedication, no conditions.                                                                     |
-| [EPL-2.0](https://spdx.org/licenses/EPL-2.0.html)             | `elkjs@0.11.1`                                                                                              | Weak copyleft on the EPL module only. Not shipped.                                                           |
-| [MIT AND ISC](https://spdx.org/licenses/MIT.html)             | `@visx/vendor@4.0.0-alpha.0`                                                                                | Compound: both texts apply; reproduced in Appendices A and B.                                                |
-| [MPL-2.0](https://spdx.org/licenses/MPL-2.0.html)             | `lightningcss@1.33.0`<br>`lightningcss-win32-x64-msvc@1.33.0`                                               | File-level copyleft: reaches only MPL-licensed files. Custotal modifies none and ships none of their source. |
-| [PSF-2.0](https://spdx.org/licenses/PSF-2.0.html)             | `argparse@3.0.4`                                                                                            | Python Foundation license for a build-only argument parser.                                                  |
+| License                                                       | Packages                                                                                                     | Why it raises no obligation                                                                                  |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| [MIT OR CC0-1.0](https://spdx.org/licenses/MIT.html)          | `type-fest@5.9.0`                                                                                            | Dual-licensed, recipient may choose. Custotal takes it under MIT.                                            |
+| [0BSD](https://spdx.org/licenses/0BSD.html)                   | `tslib@2.8.1`                                                                                                | Permissive with no attribution requirement.                                                                  |
+| [BlueOak-1.0.0](https://spdx.org/licenses/BlueOak-1.0.0.html) | `@isaacs/nonrecursive-glob-match@1.1.0`<br>`graceful-fs@4.2.12`<br>`lru-cache@11.5.3`<br>`minimatch@11.0.10` | Permissive, but the license text must travel with the software. Not redistributed.                           |
+| [CC-BY-4.0](https://spdx.org/licenses/CC-BY-4.0.html)         | `caniuse-lite@1.0.30001810`                                                                                  | Attribution binds redistribution of the data; Custotal ships none of it.                                     |
+| [CC0-1.0](https://spdx.org/licenses/CC0-1.0.html)             | `mdn-data@2.27.1`                                                                                            | Public-domain dedication, no conditions.                                                                     |
+| [EPL-2.0](https://spdx.org/licenses/EPL-2.0.html)             | `elkjs@0.11.1`                                                                                               | Weak copyleft on the EPL module only. Not shipped.                                                           |
+| [MIT AND ISC](https://spdx.org/licenses/MIT.html)             | `@visx/vendor@4.0.0-alpha.0`                                                                                 | Compound: both texts apply; reproduced in Appendices A and B.                                                |
+| [MPL-2.0](https://spdx.org/licenses/MPL-2.0.html)             | `lightningcss@1.33.0`<br>`lightningcss-win32-x64-msvc@1.33.0`                                                | File-level copyleft: reaches only MPL-licensed files. Custotal modifies none and ships none of their source. |
+| [PSF-2.0](https://spdx.org/licenses/PSF-2.0.html)             | `argparse@3.0.4`                                                                                             | Python Foundation license for a build-only argument parser.                                                  |
 
 **Apache-2.0 components.** `@prisma/client`, `@prisma/adapter-pg`,
 `@prisma/driver-adapter-utils`, `@prisma/debug` and `@prisma/client-runtime-utils`

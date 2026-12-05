@@ -11,6 +11,51 @@ on people who run and use Custotal, not the internal commit history. An entry th
 interface existing installations or scripts depend on is prefixed with **BREAKING**; read those
 before upgrading.
 
+## [Unreleased]
+
+### Added
+
+- **Every change leaves a record** — the workspace now keeps its own audit trail. Creating, editing,
+  deleting, restoring or purging a record, moving a deal's stage, completing or reopening a task,
+  linking a contact to an account, reordering stages, importing a spreadsheet, and every
+  administrator and sign-in action — a successful sign-in, a refused one, a sign-out, a password
+  change or reset, accepting an invitation — append one entry naming who did it, when, from which
+  address, to which record, and what that record looked like before and after.
+- **A record that cannot be rewritten** — an entry is written in the same database transaction as the
+  change it describes, so a saved change never exists without its record, and a record that cannot be
+  written stops the change from being saved. Nothing in the application can edit or delete an entry,
+  and the database itself refuses to update or delete one.
+- **Reviewing and exporting the trail** — the new **Audit trail** page under **Admin** lists the record
+  newest first, grouped under the day it happened, and narrows it by actor, record type, action and a
+  date range. A row opens to show the stored before and after side by side, with the fields that
+  actually changed marked and the pair copyable as JSON. **Export CSV** or **Export JSON**
+  downloads every matching entry — the whole filtered trail.
+- **A complete copy you can take with you** — the new **Custody export** page under **Admin**
+  downloads the whole workspace as one ZIP: every entity as a JSON file and as a CSV, a `schema.json`
+  describing each table and the order to restore it in, and a manifest of what the file contains.
+  Every record is included, including soft-deleted rows still in the trash, and the page shows the
+  per-entity counts — and what is deliberately left out — before you download.
+- **The archive proves itself** — `manifest.json` records each file's row count, byte size and
+  SHA-256, and `SHA256SUMS` verifies the whole archive with `sha256sum -c`, so a copy that was
+  truncated or edited in transit fails instead of passing quietly. A test exports a seeded
+  workspace, wipes the database, rebuilds it from the archive alone and compares every row, so the
+  file is known to be a restorable copy rather than a pile of exports.
+- **Honest about its limits** — live sessions and password-reset tokens are never exported, while
+  the users table is included with its bcrypt password hashes, so the archive is as sensitive as the
+  database. It is documented as a custody artifact, not a backup: scheduled dumps and restore drills
+  still use `pg_dump`. Exports are streamed rather than written to disk, are not added to the audit
+  trail, and are capped at 4 GiB.
+
+### Security
+
+- `minimatch` 11.0.9 → 11.0.10 (dev-only, via ESLint and its TypeScript parser) — fixes a
+  `__proto__` key in the options object being counted as weightless, so a matcher compiled from
+  attacker-supplied options is filed under the same cache key as an option-less one and a later
+  trusted call with that pattern can return the wrong answer
+  ([GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)). The package is reached
+  only by `eslint`, `@eslint/config-array` and `@typescript-eslint/typescript-estree` on the lint
+  path and is never imported by the API or the web app at runtime.
+
 ## [2.0.0] - 2026-12-04
 
 ### Added
@@ -251,6 +296,7 @@ control.
   attestation, and the dependency-review workflow blocks newly introduced high-severity advisories
   and copyleft licenses.
 
+[Unreleased]: https://github.com/orbivort/custotal/compare/v2.0.0...HEAD
 [2.0.0]: https://github.com/orbivort/custotal/releases/tag/v2.0.0
 [1.0.4]: https://github.com/orbivort/custotal/releases/tag/v1.0.4
 [1.0.3]: https://github.com/orbivort/custotal/releases/tag/v1.0.3

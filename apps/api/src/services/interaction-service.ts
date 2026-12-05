@@ -2,6 +2,7 @@
 // soft delete, owner-scoped reads (FR-IT-01..04), and author/manager/admin edits.
 import { prisma } from '../db.ts';
 import { errors } from '../lib/errors.ts';
+import { recordAudit } from '../lib/audit.ts';
 import {
   assertNoConflict,
   INTERACTION_DIRECTIONS,
@@ -95,23 +96,32 @@ export async function createInteraction(
   await assertLinkedRecords(accountId, opportunityId, taskId);
 
   const now = body.dateTime ? new Date(body.dateTime) : new Date();
-  const row = await prisma.interaction.create({
-    data: {
-      type,
-      dateTime: now,
-      channel: optionalString(body.channel) ?? null,
-      direction,
-      summary: summary!,
-      contactId,
-      accountId,
-      opportunityId,
-      taskId,
-      responsibleUserId: optionalString(body.responsibleUserId) ?? user.id,
-      createdBy: user.id,
-      updatedBy: user.id,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    },
+  const row = await prisma.$transaction(async (tx) => {
+    const created = await tx.interaction.create({
+      data: {
+        type,
+        dateTime: now,
+        channel: optionalString(body.channel) ?? null,
+        direction,
+        summary: summary!,
+        contactId,
+        accountId,
+        opportunityId,
+        taskId,
+        responsibleUserId: optionalString(body.responsibleUserId) ?? user.id,
+        createdBy: user.id,
+        updatedBy: user.id,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+    await recordAudit(tx, {
+      action: 'create',
+      entity: 'interaction',
+      entityId: created.id,
+      after: toInteraction(created),
+    });
+    return created;
   });
   return toInteraction(row);
 }
@@ -177,21 +187,31 @@ export async function updateInteraction(id: string, body: Partial<Interaction>, 
         ? (body.direction as string)
         : (existing.direction ?? 'outbound');
 
-  const row = await prisma.interaction.update({
-    where: { id },
-    data: {
-      type,
-      direction,
-      summary: optionalString(body.summary) ?? existing.summary,
-      dateTime: body.dateTime ? new Date(body.dateTime) : existing.dateTime,
-      channel: optionalString(body.channel) ?? existing.channel,
-      accountId: optionalString(body.accountId) ?? existing.accountId,
-      opportunityId: optionalString(body.opportunityId) ?? existing.opportunityId,
-      taskId: optionalString(body.taskId) ?? existing.taskId,
-      responsibleUserId: optionalString(body.responsibleUserId) ?? existing.responsibleUserId,
-      updatedAt: new Date(),
-      updatedBy: user.id,
-    },
+  const row = await prisma.$transaction(async (tx) => {
+    const updated = await tx.interaction.update({
+      where: { id },
+      data: {
+        type,
+        direction,
+        summary: optionalString(body.summary) ?? existing.summary,
+        dateTime: body.dateTime ? new Date(body.dateTime) : existing.dateTime,
+        channel: optionalString(body.channel) ?? existing.channel,
+        accountId: optionalString(body.accountId) ?? existing.accountId,
+        opportunityId: optionalString(body.opportunityId) ?? existing.opportunityId,
+        taskId: optionalString(body.taskId) ?? existing.taskId,
+        responsibleUserId: optionalString(body.responsibleUserId) ?? existing.responsibleUserId,
+        updatedAt: new Date(),
+        updatedBy: user.id,
+      },
+    });
+    await recordAudit(tx, {
+      action: 'update',
+      entity: 'interaction',
+      entityId: id,
+      before: toInteraction(existing),
+      after: toInteraction(updated),
+    });
+    return updated;
   });
   return toInteraction(row);
 }
@@ -200,8 +220,18 @@ export async function softDeleteInteraction(id: string, user: User): Promise<voi
   const existing = await prisma.interaction.findFirst({ where: { id, deletedAt: null } });
   if (!existing) throw errors.notFound('not_found', 'Interaction not found.');
   assertCanMutate(user, existing);
-  await prisma.interaction.update({
-    where: { id },
-    data: { deletedAt: new Date(), updatedAt: new Date(), updatedBy: user.id },
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.interaction.update({
+      where: { id },
+      data: { deletedAt: now, updatedAt: now, updatedBy: user.id },
+    });
+    await recordAudit(tx, {
+      action: 'delete',
+      entity: 'interaction',
+      entityId: id,
+      before: toInteraction(existing),
+      after: toInteraction(updated),
+    });
   });
 }

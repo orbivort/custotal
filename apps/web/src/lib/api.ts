@@ -61,53 +61,81 @@ export function toQueryString<P extends object>(params: P): string {
   return serialized ? `?${serialized}` : '';
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = new Headers(init?.headers);
-  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+/** Decodes the error envelope and throws; shared by JSON and file downloads. */
+async function fail(res: Response): Promise<never> {
+  const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
+  const err = payload?.error;
+  const apiError = new ApiError(
+    err?.code ?? 'unknown',
+    // Prefer the backend's own message (already user-facing). Only when there
+    // is no envelope — e.g. a proxy's bare 502 — fall back to readable copy
+    // for the status instead of showing the raw code.
+    err?.message ?? describeHttpStatus(res.status),
+    err?.details,
+    err?.current,
+  );
+  apiError.status = res.status;
+  // A 401 that is not a failed credential check means the session is gone
+  // (expired or revoked): notify the session layer so the app redirects to
+  // sign-in instead of stranding the user on an error banner. A failed login
+  // keeps its own inline handling.
+  if (res.status === 401 && apiError.code !== 'invalid_credentials') {
+    notifyUnauthorized();
+  }
+  throw apiError;
+}
 
-  let res: Response;
+async function send(path: string, init?: RequestInit): Promise<Response> {
   try {
-    res = await fetch(withBaseUrl(path), {
+    return await fetch(withBaseUrl(path), {
       ...init,
       // Always send cookies: harmless for same-origin requests and required for
       // cross-origin deployments using VITE_API_BASE_URL (the HttpOnly ct_session
       // cookie authenticates every API call).
       credentials: 'include',
-      headers,
     });
   } catch {
     // fetch only rejects on transport failures (DNS, refused connection, CORS,
-    // offline). HTTP error responses reach the branch below as normal responses.
+    // offline). HTTP error responses reach the caller as normal responses.
     throw new ApiError('unreachable', UNREACHABLE_MESSAGE);
   }
+}
 
-  if (!res.ok) {
-    const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
-    const err = payload?.error;
-    const apiError = new ApiError(
-      err?.code ?? 'unknown',
-      // Prefer the backend's own message (already user-facing). Only when there
-      // is no envelope — e.g. a proxy's bare 502 — fall back to readable copy
-      // for the status instead of showing the raw code.
-      err?.message ?? describeHttpStatus(res.status),
-      err?.details,
-      err?.current,
-    );
-    apiError.status = res.status;
-    // A 401 that is not a failed credential check means the session is gone
-    // (expired or revoked): notify the session layer so the app redirects to
-    // sign-in instead of stranding the user on an error banner. A failed login
-    // keeps its own inline handling.
-    if (res.status === 401 && apiError.code !== 'invalid_credentials') {
-      notifyUnauthorized();
-    }
-    throw apiError;
-  }
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+
+  const res = await send(path, { ...init, headers });
+  if (!res.ok) await fail(res);
 
   if (res.status === 204) {
     return undefined as T;
   }
   return (await res.json()) as T;
+}
+
+/**
+ * Fetches a server-generated file and hands it to the browser's download
+ * flow. Filename comes from `Content-Disposition` when present, so an export
+ * is named by the server that produced it rather than by the caller guessing.
+ */
+async function downloadFile(path: string, fallbackName: string): Promise<void> {
+  const res = await send(path);
+  if (!res.ok) await fail(res);
+
+  const blob = await res.blob();
+  const disposition = res.headers.get('Content-Disposition') ?? '';
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  const filename = match?.[1] ?? fallbackName;
+
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
 }
 
 export const api = {
@@ -125,4 +153,6 @@ export const api = {
       body: body === undefined ? undefined : JSON.stringify(body),
     }),
   del: <T>(path: string, opts?: RequestInit) => request<T>(path, { ...opts, method: 'DELETE' }),
+  /** Streams a file response to the browser as a download. */
+  download: (path: string, fallbackName: string) => downloadFile(path, fallbackName),
 };

@@ -341,3 +341,153 @@ export interface WinLossReportPayload {
   winRate: number;
   lossReasons: LossReasonBreakdown[];
 }
+
+// ---------------------------------------------------------------------------
+// Audit trail (custody P0). One append-only row per mutation, written from the
+// API service layer inside the same transaction as the change it records.
+// ---------------------------------------------------------------------------
+
+/** Verb of an audited change. */
+export type AuditAction =
+  | 'create'
+  | 'update'
+  | 'delete'
+  | 'restore'
+  | 'purge'
+  | 'stage_move'
+  | 'complete'
+  | 'reopen'
+  | 'link_add'
+  | 'link_remove'
+  | 'reorder'
+  | 'import'
+  | 'login'
+  | 'login_failed'
+  | 'logout'
+  | 'password_change'
+  | 'password_reset_request'
+  | 'password_reset'
+  | 'invite_accept';
+
+/** Record type an audited change applies to. */
+export type AuditEntity =
+  | 'account'
+  | 'contact'
+  | 'interaction'
+  | 'opportunity'
+  | 'task'
+  | 'stage'
+  | 'user'
+  | 'import'
+  | 'auth'
+  | 'system';
+
+/**
+ * One immutable audit row (GET /api/admin/audit).
+ *
+ * `before`/`after` are the record as the API serializes it — never the raw
+ * database row, so credentials and token digests cannot appear. Auth and system
+ * events carry no snapshot.
+ */
+export interface AuditEvent {
+  id: string;
+  timestamp: string;
+  actorId?: string;
+  /** Snapshot of the actor's name, kept so a deleted user stays attributable. */
+  actorName?: string;
+  /** Snapshot of the actor's email. For a failed sign-in this is the attempted address. */
+  actorEmail?: string;
+  action: AuditAction;
+  entity: AuditEntity;
+  entityId?: string;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+  requestId?: string;
+  ip?: string;
+}
+
+/** Filters accepted by the admin audit list and export endpoints. */
+export interface AuditFilter {
+  actorId?: string;
+  entity?: AuditEntity;
+  action?: AuditAction;
+  /** Inclusive lower bound (ISO date or date-time). */
+  from?: string;
+  /** Inclusive upper bound (ISO date or date-time). */
+  to?: string;
+}
+
+/** Paginated audit list (GET /api/admin/audit). */
+export type AuditTrailPayload = PaginatedResult<AuditEvent>;
+
+/** Serialisation of an audit export (GET /api/admin/audit/export). */
+export type AuditExportFormat = 'csv' | 'json';
+
+/** Archive layout version of the custody export (gateway for future changes). */
+export type CustodyExportFormatVersion = 1;
+
+/**
+ * One entity inside the custody archive (GET /api/admin/export).
+ *
+ * `rows` includes soft-deleted records on purpose: a custody export that hid the
+ * trash would not be an honest copy of the database. `deletedRows` says how many
+ * of them there are.
+ */
+export interface CustodyExportEntitySummary {
+  /** Stable machine key, also the file stem (`entities/<key>.json`). */
+  key: string;
+  /** Prisma model / quoted table name. */
+  table: string;
+  /** Human label for the admin page. */
+  label: string;
+  rows: number;
+  deletedRows: number;
+  /** Position in the foreign-key-safe restore order (1-based). */
+  restoreOrder: number;
+}
+
+/** A table the archive deliberately leaves out, with the reason shown in the UI. */
+export interface CustodyExportExclusion {
+  table: string;
+  reason: string;
+}
+
+/** Snapshot shown on the admin page before the archive is assembled. */
+export interface CustodyExportSummary {
+  formatVersion: CustodyExportFormatVersion;
+  custotalVersion: string;
+  generatedAt: string;
+  entities: CustodyExportEntitySummary[];
+  excluded: CustodyExportExclusion[];
+  totals: {
+    entities: number;
+    rows: number;
+    deletedRows: number;
+  };
+}
+
+/** Kind of file an archive entry represents. */
+export type CustodyExportFileKind = 'schema' | 'json' | 'csv' | 'manifest' | 'checksums';
+
+/**
+ * One entry in `manifest.json`. `bytes` and `sha256` describe the *uncompressed*
+ * content, so they can be verified with `sha256sum -c` after unzipping.
+ */
+export interface CustodyExportFile {
+  path: string;
+  kind: CustodyExportFileKind;
+  bytes: number;
+  sha256: string;
+  /** Data rows for JSON/CSV entries; absent for schema, manifest and checksums. */
+  rows?: number;
+}
+
+/** `manifest.json` — the archive's table of contents. Last data entry, so hashes are known. */
+export interface CustodyExportManifest extends CustodyExportSummary {
+  exportedBy: { id: string; name: string; email: string };
+  /**
+   * Every entry except `manifest.json` itself and `SHA256SUMS`. `SHA256SUMS`
+   * carries the hash of `manifest.json`; the manifest cannot contain its own.
+   */
+  files: CustodyExportFile[];
+}

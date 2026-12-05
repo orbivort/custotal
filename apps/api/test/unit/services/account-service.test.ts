@@ -27,6 +27,8 @@ vi.mock('../../../src/db.ts', () => ({
       create: vi.fn(),
       deleteMany: vi.fn(),
     },
+    auditEvent: { create: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
 
@@ -64,6 +66,8 @@ interface PrismaMock {
     create: ReturnType<typeof vi.fn>;
     deleteMany: ReturnType<typeof vi.fn>;
   };
+  auditEvent: { create: ReturnType<typeof vi.fn> };
+  $transaction: ReturnType<typeof vi.fn>;
 }
 
 const db = prisma as unknown as PrismaMock;
@@ -149,6 +153,9 @@ function opportunityRow(overrides: Partial<OpportunityRow> = {}): OpportunityRow
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Run callbacks with the mock itself as the transaction client, so the audit
+  // delegate and the domain delegates are the same spies.
+  db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
   now = new Date('2026-01-15T10:00:00.000Z');
   db.account.count.mockResolvedValue(0);
   db.account.findMany.mockResolvedValue([]);

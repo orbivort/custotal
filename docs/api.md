@@ -208,6 +208,79 @@ All routes require **Admin** (anonymous callers get `401`; signed-in non-admins 
 
 `{entity}` is one of `contacts`, `accounts`, `opportunities`, `tasks`, `interactions`.
 
+### Audit trail
+
+| Method | Path                      | Purpose                                       |
+| ------ | ------------------------- | --------------------------------------------- |
+| GET    | `/api/admin/audit`        | Filtered, paginated trail, newest first.      |
+| GET    | `/api/admin/audit/export` | Download the _filtered_ trail as CSV or JSON. |
+
+Both accept `actorId`, `entity`, `action`, `from`, `to`. The list also accepts `page` (default `1`)
+and `pageSize` (default `25`, maximum `100`); the export ignores pagination and streams every
+matching row.
+
+- `entity` must be one of `account`, `contact`, `interaction`, `opportunity`, `task`, `stage`,
+  `user`, `import`, `auth`, `system`; `action` must be one of the values in
+  `packages/contracts/src/validation.ts`. An unknown value, an unparsable date, or
+  `format` other than `csv`/`json` is a `400` naming the query parameter.
+- `from` is inclusive, `to` is inclusive. A date-only `to` (`2026-03-31`) means the whole day
+  (exclusive bound on the next midnight); a full date-time is applied literally.
+- The list returns
+  `{ items, total, page, pageSize }`; each item is an `AuditEvent` from
+  `@custotal/contracts/domain`.
+- `before`/`after` are the serialized record (the same DTO the API returns), not raw rows:
+  `passwordHash` and token digests never appear. Auth and system events have no snapshot.
+- CSV columns, in order: `timestamp, actorName, actorEmail, actorId, action, entity, entityId,
+requestId, ip, before, after`. Cells are RFC 4180 quoted; a cell starting with `=`, `+`, `-`, `@`,
+  tab or carriage return is prefixed with `'` so a spreadsheet cannot execute it. The response
+  carries `Content-Disposition: attachment; filename="custotal-audit-<timestamp>.<format>"`.
+- Reads and exports are not themselves audited.
+
+### Custody export
+
+All routes require **Admin**.
+
+| Method | Path                        | Purpose                                                |
+| ------ | --------------------------- | ------------------------------------------------------ |
+| GET    | `/api/admin/export`         | Preview: per-entity row counts and the exclusion list. |
+| GET    | `/api/admin/export/archive` | Stream the whole workspace as a ZIP archive.           |
+
+The preview returns a `CustodyExportSummary` from `@custotal/contracts/domain`:
+`{ formatVersion, custotalVersion, generatedAt, entities, excluded, totals }`. Each entity carries
+`{ key, table, label, rows, deletedRows, restoreOrder }`. Counts are a snapshot taken at request
+time and include soft-deleted rows; `deletedRows` says how many of them there are.
+
+The archive response carries `Content-Type: application/zip`,
+`Content-Disposition: attachment; filename="custotal-custody-<timestamp>-v1.zip"` and
+`Cache-Control: no-store`. There is no `Content-Length`: the ZIP is streamed and chunked.
+
+Archive layout, in write order:
+
+| Entry                 | Contents                                                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `schema.json`         | Format version, table definitions, column types, restore order.                                                     |
+| `entities/<key>.json` | Authoritative copy: ISO-8601 UTC timestamps, `YYYY-MM-DD` date-only columns, JSON columns inline, `null` preserved. |
+| `entities/<key>.csv`  | Spreadsheet copy, RFC 4180, same formula guard as the audit export. Not byte-faithful; never used for a restore.    |
+| `manifest.json`       | `CustodyExportManifest`: counts, byte sizes and SHA-256 of every entry above.                                       |
+| `SHA256SUMS`          | One `<sha256>  <path>` line per file, including `manifest.json`; verifies with `sha256sum -c`.                      |
+
+- Entities, in restore order: `Stage`, `User`, `Account`, `Contact`, `ContactAccountLink`,
+  `Opportunity`, `Task`, `TaskCompletion`, `Interaction`, `StageHistory`, `ImportMappingTemplate`,
+  `AuditEvent`. JSON is emitted for every entity, so the archive can be replayed without guessing
+  foreign-key order.
+- `Session` and `PasswordResetToken` are excluded: they are live credentials, not customer data.
+  `User` **is** included with its `passwordHash`, so the archive must be handled like a database
+  dump.
+- `SHA256SUMS` covers `manifest.json` but the manifest cannot contain its own hash; it lists every
+  other entry. Both hashes describe the uncompressed bytes.
+- The archive is not written to disk on the server and the export itself is not audited; a single
+  structured log line (`custody_export`) records actor, entity/row counts, bytes and duration, never
+  row contents.
+- The supported archive dialect is 32-bit ZIP without ZIP64. Exceeding 4 GiB produces
+  `400 export_too_large` before the first byte, or an incomplete ZIP (missing central directory,
+  therefore failing checksum verification) if the limit is hit mid-stream. For a full backup, use
+  `pg_dump`; this archive is the exit artifact.
+
 ## CSV import
 
 All routes require **Admin**. `/api/import/*` accepts request bodies up to 12 MB.
