@@ -9,6 +9,8 @@ vi.mock('../../../src/db.ts', () => ({
     user: { findMany: vi.fn() },
     stage: { findMany: vi.fn(), createMany: vi.fn() },
     account: { findMany: vi.fn() },
+    auditEvent: { create: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
 
@@ -35,6 +37,8 @@ const db = prisma as unknown as {
   user: { findMany: Mock };
   stage: { findMany: Mock; createMany: Mock };
   account: { findMany: Mock };
+  auditEvent: { create: Mock };
+  $transaction: Mock;
 };
 
 const userRow = { id: 'u1', name: 'Ada', email: 'ada@example.com', role: 'admin' };
@@ -57,8 +61,10 @@ const expectedStage = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
   db.user.findMany.mockResolvedValue([userRow]);
   db.stage.findMany.mockResolvedValue([stageRow]);
+  db.stage.createMany.mockResolvedValue({ count: DEFAULT_STAGES.length });
   db.account.findMany.mockResolvedValue(accountRows);
 });
 

@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '../db.ts';
 import { env } from '../config.ts';
 import { logger } from '../logger.ts';
+import { recordAudit } from '../lib/audit.ts';
 import { errors, type FieldError } from '../lib/errors.ts';
 import { hashToken, generateToken } from '../lib/tokens.ts';
 import { isValidEmail } from '../lib/validation.ts';
@@ -28,33 +29,70 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
   return bcrypt.compare(password, hash);
 }
 
-/** Creates a session row and returns the raw opaque token (the route sets the cookie). */
-async function createSession(userId: string): Promise<string> {
-  const token = generateToken();
-  await prisma.session.create({
-    data: {
-      tokenHash: hashToken(token),
-      userId,
-      expiresAt: new Date(Date.now() + env.sessionTtlHours * 3_600_000),
-    },
-  });
-  return token;
-}
-
 export interface LoginResult {
   user: User;
   /** Raw one-time session token; the caller sets it as the session cookie. */
   sessionToken: string;
 }
 
+type LoginFailureReason = 'invalid_email' | 'invalid_credentials' | 'expired_credential';
+
+/**
+ * Records a refused sign-in. The actor has no id — that is the point of the
+ * event — so the attempted address is snapshotted on `actorEmail` and the
+ * reason on `after`. Never includes the submitted password.
+ */
+async function recordLoginFailure(
+  attemptedEmail: string,
+  reason: LoginFailureReason,
+): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await recordAudit(tx, {
+      action: 'login_failed',
+      entity: 'auth',
+      actor: attemptedEmail ? { email: attemptedEmail } : null,
+      after: { reason },
+    });
+  });
+}
+
 export async function login(email: string, password: string): Promise<LoginResult> {
-  if (!isValidEmail(email.trim())) throw errors.invalidCredentials();
-  const user = await findUserByEmail(email);
-  if (!user || !(await verifyPassword(password, user.passwordHash))) {
+  const attempted = email.trim().toLowerCase();
+  if (!isValidEmail(email.trim())) {
+    await recordLoginFailure(attempted, 'invalid_email');
     throw errors.invalidCredentials();
   }
-  assertTempCredentialUsable(user);
-  const sessionToken = await createSession(user.id);
+  const user = await findUserByEmail(email);
+  if (!user || !(await verifyPassword(password, user.passwordHash))) {
+    await recordLoginFailure(attempted, 'invalid_credentials');
+    throw errors.invalidCredentials();
+  }
+  try {
+    assertTempCredentialUsable(user);
+  } catch (error) {
+    await recordLoginFailure(attempted, 'expired_credential');
+    throw error;
+  }
+  // The session row and its `login` event commit together: a session that exists
+  // without a record of who opened it would be the wrong kind of trail.
+  const sessionToken = await prisma.$transaction(async (tx) => {
+    const token = generateToken();
+    await tx.session.create({
+      data: {
+        tokenHash: hashToken(token),
+        userId: user.id,
+        expiresAt: new Date(Date.now() + env.sessionTtlHours * 3_600_000),
+      },
+    });
+    await recordAudit(tx, {
+      action: 'login',
+      entity: 'auth',
+      entityId: user.id,
+      actor: { id: user.id, name: user.name, email: user.email },
+      after: toUser(user),
+    });
+    return token;
+  });
   return { user: toUser(user), sessionToken };
 }
 
@@ -77,9 +115,24 @@ function assertTempCredentialUsable(user: {
 }
 
 export async function logout(sessionId: string | undefined): Promise<void> {
-  if (sessionId) {
-    await prisma.session.deleteMany({ where: { id: sessionId } }).catch(() => undefined);
-  }
+  if (!sessionId) return;
+  const session = await prisma.session.findUnique({ where: { id: sessionId } });
+  // Signing out is best-effort and must never fail the browser: a vanished
+  // session is already the desired end state.
+  await prisma
+    .$transaction(async (tx) => {
+      await tx.session.deleteMany({ where: { id: sessionId } });
+      if (session) {
+        // The actor comes from the request context (the session was loaded before
+        // this call); the session row supplies the user id for the record.
+        await recordAudit(tx, {
+          action: 'logout',
+          entity: 'auth',
+          entityId: session.userId,
+        });
+      }
+    })
+    .catch(() => undefined);
 }
 
 export type TokenPurpose = 'invite' | 'reset';
@@ -95,16 +148,26 @@ export async function requestPasswordReset(email: string): Promise<void> {
   const user = await findUserByEmail(email);
   // Always succeed to avoid account enumeration.
   if (!user) return;
-  // Revoke outstanding tokens for this user.
-  await prisma.passwordResetToken.deleteMany({ where: { userId: user.id } });
   const token = generateToken();
-  await prisma.passwordResetToken.create({
-    data: {
-      tokenHash: hashToken(token),
-      purpose: 'reset',
-      userId: user.id,
-      expiresAt: new Date(Date.now() + env.resetTokenTtlMinutes * 60_000),
-    },
+  await prisma.$transaction(async (tx) => {
+    // Revoke outstanding tokens for this user.
+    await tx.passwordResetToken.deleteMany({ where: { userId: user.id } });
+    await tx.passwordResetToken.create({
+      data: {
+        tokenHash: hashToken(token),
+        purpose: 'reset',
+        userId: user.id,
+        expiresAt: new Date(Date.now() + env.resetTokenTtlMinutes * 60_000),
+      },
+    });
+    // The endpoint is anonymous ("Forgot password?"), so there is no actor to
+    // attribute: the event records that a reset was requested *for* this user.
+    await recordAudit(tx, {
+      action: 'password_reset_request',
+      entity: 'user',
+      entityId: user.id,
+      actor: null,
+    });
   });
   logger.info({ userId: user.id, action: 'password_reset.requested' }, 'Password reset requested');
   // The mailer logs the link itself only when SMTP is unconfigured; with SMTP
@@ -136,15 +199,24 @@ export async function resetPassword(
   }
   const passwordHash = await hashPassword(newPassword);
   const now = new Date();
-  await prisma.$transaction([
-    prisma.passwordResetToken.update({ where: { id: record.id }, data: { usedAt: now } }),
-    prisma.user.update({
+  await prisma.$transaction(async (tx) => {
+    await tx.passwordResetToken.update({ where: { id: record.id }, data: { usedAt: now } });
+    const updated = await tx.user.update({
       where: { id: record.userId },
       data: { passwordHash, passwordChangedAt: now, mustChangePassword: false },
-    }),
+    });
     // FR-CC-09: a password change revokes every existing session.
-    prisma.session.deleteMany({ where: { userId: record.userId } }),
-  ]);
+    await tx.session.deleteMany({ where: { userId: record.userId } });
+    // Both flows are anonymous (the token is the credential), so the actor is
+    // null and the affected user is the entity.
+    await recordAudit(tx, {
+      action: expectedPurpose === 'invite' ? 'invite_accept' : 'password_reset',
+      entity: 'user',
+      entityId: record.userId,
+      actor: null,
+      after: toUser(updated),
+    });
+  });
   logger.info(
     { userId: record.userId, action: `password_${expectedPurpose}.confirmed` },
     expectedPurpose === 'invite' ? 'Invitation accepted' : 'Password reset completed',
@@ -174,13 +246,21 @@ export async function changePassword(
     ]);
   }
   const passwordHash = await hashPassword(newPassword);
-  await prisma.$transaction([
-    prisma.user.update({
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.user.update({
       where: { id: user.id },
       data: { passwordHash, passwordChangedAt: new Date(), mustChangePassword: false },
-    }),
-    prisma.session.deleteMany({ where: { userId: user.id } }),
-  ]);
+    });
+    await tx.session.deleteMany({ where: { userId: user.id } });
+    // Actor comes from the request context: this is the one password event made
+    // by an authenticated user about their own account.
+    await recordAudit(tx, {
+      action: 'password_change',
+      entity: 'user',
+      entityId: user.id,
+      after: toUser(updated),
+    });
+  });
   logger.info({ userId: user.id, action: 'password.changed' }, 'Password changed');
 }
 

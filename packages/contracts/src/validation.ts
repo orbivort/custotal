@@ -6,6 +6,8 @@
 // optimistic-concurrency guard, which needs the API's error factories) live in
 // the API; nothing here imports anything but this package.
 import type {
+  AuditAction,
+  AuditEntity,
   ContactStatus,
   InteractionDirection,
   InteractionType,
@@ -95,6 +97,51 @@ export const ACCOUNT_IMPORT_FIELDS = [
   'notes',
   'ownerEmail',
 ] as const;
+
+/** Every audit action, in the order the admin filter lists them. */
+export const AUDIT_ACTIONS = [
+  'create',
+  'update',
+  'delete',
+  'restore',
+  'purge',
+  'stage_move',
+  'complete',
+  'reopen',
+  'link_add',
+  'link_remove',
+  'reorder',
+  'import',
+  'login',
+  'login_failed',
+  'logout',
+  'password_change',
+  'password_reset_request',
+  'password_reset',
+  'invite_accept',
+] as const satisfies readonly AuditAction[];
+
+/** Every audited entity type, in the order the admin filter lists them. */
+export const AUDIT_ENTITIES = [
+  'account',
+  'contact',
+  'interaction',
+  'opportunity',
+  'task',
+  'stage',
+  'user',
+  'import',
+  'auth',
+  'system',
+] as const satisfies readonly AuditEntity[];
+
+export function isAuditAction(value: unknown): value is AuditAction {
+  return typeof value === 'string' && (AUDIT_ACTIONS as readonly string[]).includes(value);
+}
+
+export function isAuditEntity(value: unknown): value is AuditEntity {
+  return typeof value === 'string' && (AUDIT_ENTITIES as readonly string[]).includes(value);
+}
 
 /** Trimmed non-empty string, or undefined for anything else (including non-strings). */
 export function optionalString(value: unknown): string | undefined {

@@ -1,4 +1,5 @@
 import { http } from 'msw';
+import { recordAudit } from '../db/audit';
 import { getDB, persist } from '../db/store';
 import { err, json } from './helpers';
 
@@ -16,15 +17,31 @@ export const authHandlers = [
     // Identity is strict: credentials must match a real account. Never fall back
     // to another user, otherwise an unknown "admin" login silently becomes a rep.
     if (!user || body.password !== MOCK_PASSWORD) {
+      recordAudit({
+        action: 'login_failed',
+        entity: 'auth',
+        actor: { email },
+        after: { reason: 'invalid_credentials' },
+      });
       return err(401, 'invalid_credentials', 'Invalid email or password.');
     }
     db.sessionUserId = user.id;
+    recordAudit({
+      action: 'login',
+      entity: 'auth',
+      entityId: user.id,
+      after: user,
+    });
     persist();
     return json({ user });
   }),
 
   http.post('/api/auth/logout', () => {
     const db = getDB();
+    const user = db.users.find((u) => u.id === db.sessionUserId);
+    if (user) {
+      recordAudit({ action: 'logout', entity: 'auth', entityId: user.id });
+    }
     db.sessionUserId = null;
     persist();
     return json({ ok: true });
@@ -41,7 +58,19 @@ export const authHandlers = [
   // The mock has no token store, so it accepts any well-formed request. Real
   // token validation (single-use, purpose-scoped, TTL) lives in the backend.
 
-  http.post('/api/auth/password-reset/request', () => {
+  http.post('/api/auth/password-reset/request', async ({ request }) => {
+    const body = (await request.json()) as { email?: string };
+    const email = (body.email ?? '').trim().toLowerCase();
+    const user = getDB().users.find((u) => u.email.toLowerCase() === email);
+    if (user) {
+      // Anonymous flow: no actor, the affected account is the entity.
+      recordAudit({
+        action: 'password_reset_request',
+        entity: 'user',
+        entityId: user.id,
+        actor: null,
+      });
+    }
     // Always OK to avoid account enumeration, mirroring the backend.
     return json({ ok: true }, 202);
   }),
@@ -55,6 +84,9 @@ export const authHandlers = [
         { field: 'password', message: 'Password must be at least 8 characters.' },
       ]);
     }
+    // The mock keeps no token table, so the affected user cannot be identified;
+    // the event still records that a reset was completed.
+    recordAudit({ action: 'password_reset', entity: 'auth', actor: null });
     return json({ ok: true });
   }),
 
@@ -67,6 +99,7 @@ export const authHandlers = [
         { field: 'password', message: 'Password must be at least 8 characters.' },
       ]);
     }
+    recordAudit({ action: 'invite_accept', entity: 'auth', actor: null });
     return json({ ok: true });
   }),
 
@@ -88,6 +121,7 @@ export const authHandlers = [
         { field: 'newPassword', message: 'Password must be at least 8 characters.' },
       ]);
     }
+    recordAudit({ action: 'password_change', entity: 'user', entityId: user.id, after: user });
     return json({ ok: true });
   }),
 ];

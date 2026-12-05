@@ -232,6 +232,24 @@ export const RestoreIcon = (p: IconProps) => (
   </svg>
 );
 
+// Two offset sheets: the second is a copy of the first, not a new document.
+export const CopyIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="9" y="9" width="12" height="12" rx="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </svg>
+);
+
+// Ledger lines plus a timestamped entry: the audit trail is a record of events,
+// not a restore point (that is RestoreIcon, above).
+export const HistoryIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M4 6h10M4 12h10M4 18h6" />
+    <circle cx="18" cy="16" r="3" />
+    <path d="M18 14.5V16l1 1" />
+  </svg>
+);
+
 export const ArrowUpIcon = (p: IconProps) => (
   <svg {...base(p)}>
     <path d="M12 19V5M5 12l7-7 7 7" />

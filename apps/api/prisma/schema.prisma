@@ -316,3 +316,36 @@ model ImportMappingTemplate {
 
   @@unique([entity, name])
 }
+
+// Append-only audit trail (custody P0). Every mutating route writes exactly one
+// row, from the service layer, inside the same transaction as the change it
+// records. There is no updatedAt and no deletedAt by design, and the migration
+// installs a BEFORE UPDATE OR DELETE trigger that raises, so nothing in the
+// application or an ad-hoc query can rewrite history.
+//
+// before/after are the *serialized* record (the same DTO the API returns), never
+// a raw row: passwordHash and token digests are structurally absent.
+// actorId/entityId are plain scalars, not foreign keys, so deleting a user or a
+// record never orphans or cascades away its trail.
+model AuditEvent {
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  timestamp  DateTime @default(now())
+  actorId    String?  @db.Uuid
+  // Denormalized actor identity: a deleted user must stay attributable.
+  actorName  String?
+  actorEmail String?
+  action     String
+  entity     String
+  // Polymorphic, so deliberately not @db.Uuid: a malformed id must never be
+  // able to abort a user's mutation with a database error.
+  entityId   String?
+  before     Json?
+  after      Json?
+  requestId  String?
+  ip         String?
+
+  @@index([timestamp])
+  @@index([actorId, timestamp])
+  @@index([entity, action, timestamp])
+  @@index([entityId])
+}

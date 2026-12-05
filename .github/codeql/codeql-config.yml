@@ -28,3 +28,16 @@ query-filters:
   # state-changing routes.
   - exclude:
       id: js/missing-token-validation
+  # js/insufficient-password-hash models every fast digest whose input reaches a
+  # password-shaped parameter as password hashing. In Custotal the only input to
+  # `hashToken` (src/lib/tokens.ts) is a 32-byte random opaque token, and the
+  # digest is a unique lookup index (`Session.tokenHash`,
+  # `PasswordResetToken.tokenHash`) rather than a secret to be brute-forced;
+  # passwords proper are hashed with bcrypt. A bcrypt digest cannot be indexed
+  # and would be paid on every authenticated request, so "satisfying" the query
+  # would mean breaking the session design. The mitigation is pinned by
+  # test/unit/services/auth-service.test.ts and test/unit/middleware/auth.test.ts
+  # -- re-enable this rule (delete this filter) if hashToken is ever fed a
+  # low-entropy, human-chosen value.
+  - exclude:
+      id: js/insufficient-password-hash

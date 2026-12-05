@@ -26,6 +26,8 @@ vi.mock('../../../src/db.ts', () => ({
       create: vi.fn(),
       delete: vi.fn(),
     },
+    auditEvent: { create: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
 
@@ -63,6 +65,8 @@ interface PrismaMock {
     create: Mock;
     delete: Mock;
   };
+  auditEvent: { create: Mock };
+  $transaction: ReturnType<typeof vi.fn>;
 }
 
 const db = prisma as unknown as PrismaMock;
@@ -95,6 +99,7 @@ function primeDefaults(): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
   now = new Date('2026-01-15T10:00:00.000Z');
   primeDefaults();
 });

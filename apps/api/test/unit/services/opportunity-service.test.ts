@@ -28,6 +28,7 @@ vi.mock('../../../src/db.ts', () => ({
     stage: { findFirst: vi.fn(), findUnique: vi.fn() },
     account: { findFirst: vi.fn() },
     contact: { findFirst: vi.fn() },
+    auditEvent: { create: vi.fn() },
     $transaction: vi.fn(),
   },
 }));

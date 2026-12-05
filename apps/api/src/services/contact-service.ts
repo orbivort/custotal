@@ -2,6 +2,7 @@
 // account-link replacement, and the single-contact data export (FR-CC-16).
 import { prisma } from '../db.ts';
 import { errors, FIELD_MESSAGES, type FieldError } from '../lib/errors.ts';
+import { recordAudit } from '../lib/audit.ts';
 import {
   assertNoConflict,
   CONTACT_STATUSES,
@@ -151,26 +152,34 @@ export async function createContact(body: ContactInput, actor: User): Promise<Co
   if (details.length) throw errors.validation(details);
 
   const now = new Date();
-  const row = await prisma.contact.create({
-    data: {
-      firstName,
-      lastName,
-      email: optionalString(body.email) ?? null,
-      phone: optionalString(body.phone) ?? null,
-      jobTitle: optionalString(body.jobTitle) ?? null,
-      company: optionalString(body.company) ?? null,
-      address: optionalString(body.address) ?? null,
-      notes: optionalString(body.notes) ?? null,
-      status: body.status === 'inactive' ? 'inactive' : 'active',
-      createdBy: actor.id,
-      updatedBy: actor.id,
-      createdAt: now,
-      updatedAt: now,
-      ...(body.accountLinks
-        ? { accountLinks: { create: await validateLinks(body.accountLinks) } }
-        : {}),
-    },
-    include: { accountLinks: true },
+  const links = body.accountLinks ? await validateLinks(body.accountLinks) : null;
+  const row = await prisma.$transaction(async (tx) => {
+    const created = await tx.contact.create({
+      data: {
+        firstName,
+        lastName,
+        email: optionalString(body.email) ?? null,
+        phone: optionalString(body.phone) ?? null,
+        jobTitle: optionalString(body.jobTitle) ?? null,
+        company: optionalString(body.company) ?? null,
+        address: optionalString(body.address) ?? null,
+        notes: optionalString(body.notes) ?? null,
+        status: body.status === 'inactive' ? 'inactive' : 'active',
+        createdBy: actor.id,
+        updatedBy: actor.id,
+        createdAt: now,
+        updatedAt: now,
+        ...(links ? { accountLinks: { create: links } } : {}),
+      },
+      include: { accountLinks: true },
+    });
+    await recordAudit(tx, {
+      action: 'create',
+      entity: 'contact',
+      entityId: created.id,
+      after: toContact(created),
+    });
+    return created;
   });
   return toContact(row);
 }
@@ -236,9 +245,9 @@ export async function updateContact(
   const now = new Date();
   const data = { ...next, updatedBy: actor.id, updatedAt: now };
 
+  const links = body.accountLinks ? await validateLinks(body.accountLinks) : null;
   const row = await prisma.$transaction(async (tx) => {
-    if (body.accountLinks) {
-      const links = await validateLinks(body.accountLinks);
+    if (links) {
       await tx.contactAccountLink.deleteMany({ where: { contactId: id } });
       await tx.contact.update({ where: { id }, data });
       if (links.length) {
@@ -249,10 +258,18 @@ export async function updateContact(
     } else {
       await tx.contact.update({ where: { id }, data });
     }
-    return tx.contact.findUniqueOrThrow({
+    const updated = await tx.contact.findUniqueOrThrow({
       where: { id },
       include: { accountLinks: true },
     });
+    await recordAudit(tx, {
+      action: 'update',
+      entity: 'contact',
+      entityId: id,
+      before: toContact(existing),
+      after: toContact(updated),
+    });
+    return updated;
   });
   return toContact(row);
 }
@@ -266,9 +283,20 @@ export async function softDeleteContact(id: string, actor: User): Promise<void> 
   });
   if (!existing) throw errors.notFound('not_found', 'Contact not found.');
   assertCanMutateContact(actor, existing);
-  await prisma.contact.update({
-    where: { id },
-    data: { deletedAt: new Date(), updatedAt: new Date(), updatedBy: actor.id },
+  const now = new Date();
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.contact.update({
+      where: { id },
+      data: { deletedAt: now, updatedAt: now, updatedBy: actor.id },
+      include: { accountLinks: true },
+    });
+    await recordAudit(tx, {
+      action: 'delete',
+      entity: 'contact',
+      entityId: id,
+      before: toContact(existing),
+      after: toContact(updated),
+    });
   });
 }
 

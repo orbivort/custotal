@@ -32,6 +32,8 @@ const AdminUsersPage = lazy(() => import('./features/admin/AdminUsersPage'));
 const AdminStagesPage = lazy(() => import('./features/admin/AdminStagesPage'));
 const ImportWizardPage = lazy(() => import('./features/admin/ImportWizardPage'));
 const RecoveryPage = lazy(() => import('./features/admin/RecoveryPage'));
+const AuditPage = lazy(() => import('./features/admin/AuditPage'));
+const CustodyExportPage = lazy(() => import('./features/admin/CustodyExportPage'));
 
 // The bundle is not always served from the origin root: the GitHub Pages demo
 // lives under /<repo>/. Vite injects the configured `base` as BASE_URL, and the
@@ -133,6 +135,22 @@ const routes: RouteObject[] = [
         element: (
           <RequireRole role="admin">
             <RecoveryPage />
+          </RequireRole>
+        ),
+      },
+      {
+        path: 'admin/audit',
+        element: (
+          <RequireRole role="admin">
+            <AuditPage />
+          </RequireRole>
+        ),
+      },
+      {
+        path: 'admin/export',
+        element: (
+          <RequireRole role="admin">
+            <CustodyExportPage />
           </RequireRole>
         ),
       },

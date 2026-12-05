@@ -12,6 +12,7 @@ import { corsAllowList } from './middleware/cors.ts';
 import { csrfProtection } from './middleware/csrf.ts';
 import { securityHeaders } from './middleware/security-headers.ts';
 import { requestId } from './middleware/request-id.ts';
+import { bindActor, requestContext } from './middleware/request-context.ts';
 import { sessionLoader } from './middleware/auth.ts';
 import { generalLimiter } from './middleware/rate-limit.ts';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.ts';
@@ -40,6 +41,9 @@ export function createApp(): express.Express {
   app.use(corsAllowList);
   app.use(csrfProtection);
   app.use(requestId);
+  // Request context must follow requestId: the audit trail stamps every mutation
+  // with the correlation id (and the client address) established here.
+  app.use(requestContext);
   app.use(
     pinoHttp({
       logger,
@@ -71,6 +75,9 @@ export function createApp(): express.Express {
   });
 
   app.use('/api', sessionLoader);
+  // The actor is known only after sessionLoader; audit rows written downstream
+  // take their identity from the context bound here.
+  app.use('/api', bindActor);
   app.use('/api', generalLimiter);
   const api = Router();
   api.use('/auth', authRouter);

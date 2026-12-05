@@ -2,6 +2,7 @@
 // and the account detail payload (account + linked contacts + opportunities).
 import { prisma } from '../db.ts';
 import { errors } from '../lib/errors.ts';
+import { recordAudit } from '../lib/audit.ts';
 import { assertNoConflict, optionalString } from '../lib/validation.ts';
 import { toAccount, toContact, toOpportunity } from '../serializers.ts';
 import {
@@ -113,20 +114,29 @@ export async function createAccount(
   const ownerId = optionalString(body.ownerId) ?? actor.id;
   assertCanAssignOwner(actor, ownerId);
   const now = new Date();
-  const row = await prisma.account.create({
-    data: {
-      name,
-      industry: optionalString(body.industry) ?? null,
-      website: optionalString(body.website) ?? null,
-      phone: optionalString(body.phone) ?? null,
-      billingAddress: optionalString(body.billingAddress) ?? null,
-      notes: optionalString(body.notes) ?? null,
-      ownerId,
-      createdBy: actor.id,
-      updatedBy: actor.id,
-      createdAt: now,
-      updatedAt: now,
-    },
+  const row = await prisma.$transaction(async (tx) => {
+    const created = await tx.account.create({
+      data: {
+        name,
+        industry: optionalString(body.industry) ?? null,
+        website: optionalString(body.website) ?? null,
+        phone: optionalString(body.phone) ?? null,
+        billingAddress: optionalString(body.billingAddress) ?? null,
+        notes: optionalString(body.notes) ?? null,
+        ownerId,
+        createdBy: actor.id,
+        updatedBy: actor.id,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    await recordAudit(tx, {
+      action: 'create',
+      entity: 'account',
+      entityId: created.id,
+      after: toAccount(created),
+    });
+    return created;
   });
   return toAccount(row);
 }
@@ -145,19 +155,29 @@ export async function updateAccount(
   assertCanAssignOwner(actor, ownerId);
 
   const now = new Date();
-  const row = await prisma.account.update({
-    where: { id },
-    data: {
-      name: optionalString(body.name) ?? existing.name,
-      industry: optionalString(body.industry) ?? existing.industry,
-      website: optionalString(body.website) ?? existing.website,
-      phone: optionalString(body.phone) ?? existing.phone,
-      billingAddress: optionalString(body.billingAddress) ?? existing.billingAddress,
-      notes: optionalString(body.notes) ?? existing.notes,
-      ownerId,
-      updatedBy: actor.id,
-      updatedAt: now,
-    },
+  const row = await prisma.$transaction(async (tx) => {
+    const updated = await tx.account.update({
+      where: { id },
+      data: {
+        name: optionalString(body.name) ?? existing.name,
+        industry: optionalString(body.industry) ?? existing.industry,
+        website: optionalString(body.website) ?? existing.website,
+        phone: optionalString(body.phone) ?? existing.phone,
+        billingAddress: optionalString(body.billingAddress) ?? existing.billingAddress,
+        notes: optionalString(body.notes) ?? existing.notes,
+        ownerId,
+        updatedBy: actor.id,
+        updatedAt: now,
+      },
+    });
+    await recordAudit(tx, {
+      action: 'update',
+      entity: 'account',
+      entityId: id,
+      before: toAccount(existing),
+      after: toAccount(updated),
+    });
+    return updated;
   });
   return toAccount(row);
 }
@@ -165,7 +185,17 @@ export async function updateAccount(
 export async function softDeleteAccount(id: string, actor: User): Promise<void> {
   const existing = await getAccountRow(id);
   assertCanMutateOwned(actor, [existing.ownerId], ACCOUNT_FORBIDDEN);
-  await prisma.account.update({ where: { id }, data: { deletedAt: new Date() } });
+  const deletedAt = new Date();
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.account.update({ where: { id }, data: { deletedAt } });
+    await recordAudit(tx, {
+      action: 'delete',
+      entity: 'account',
+      entityId: id,
+      before: toAccount(existing),
+      after: toAccount(updated),
+    });
+  });
 }
 
 async function getLiveContact(contactId: string) {
@@ -195,30 +225,45 @@ export async function addAccountLink(
   const contact = await getLiveContact(contactId);
   assertCanMutateContact(actor, contact);
 
-  const existing = contact.accountLinks.find((l) => l.accountId === accountId);
+  const existingLink = contact.accountLinks.find((l) => l.accountId === accountId);
   const now = new Date();
-  if (existing) {
-    existing.primary = typeof body.primary === 'boolean' ? body.primary : existing.primary;
-    existing.role = optionalString(body.role) ?? existing.role;
-    await prisma.contactAccountLink.update({
-      where: { contactId_accountId: { contactId, accountId } },
-      data: { primary: existing.primary, role: existing.role },
+  const updated = await prisma.$transaction(async (tx) => {
+    if (existingLink) {
+      await tx.contactAccountLink.update({
+        where: { contactId_accountId: { contactId, accountId } },
+        data: {
+          primary: typeof body.primary === 'boolean' ? body.primary : existingLink.primary,
+          role: optionalString(body.role) ?? existingLink.role,
+        },
+      });
+    } else {
+      await tx.contactAccountLink.create({
+        data: {
+          contactId,
+          accountId,
+          primary: body.primary === true,
+          role: optionalString(body.role) ?? '',
+        },
+      });
+    }
+    await tx.contact.update({
+      where: { id: contactId },
+      data: { updatedAt: now, updatedBy: actor.id },
     });
-  } else {
-    await prisma.contactAccountLink.create({
-      data: {
-        contactId,
-        accountId,
-        primary: body.primary === true,
-        role: optionalString(body.role) ?? '',
-      },
+    const row = await tx.contact.findFirst({
+      where: { id: contactId, deletedAt: null },
+      include: { accountLinks: true },
     });
-  }
-  await prisma.contact.update({
-    where: { id: contactId },
-    data: { updatedAt: now, updatedBy: actor.id },
+    if (!row) throw errors.notFound('not_found', 'Contact not found.');
+    await recordAudit(tx, {
+      action: 'link_add',
+      entity: 'contact',
+      entityId: contactId,
+      before: toContact(contact),
+      after: toContact(row),
+    });
+    return row;
   });
-  const updated = await getLiveContact(contactId);
   return toContact(updated);
 }
 
@@ -228,11 +273,25 @@ export async function removeAccountLink(accountId: string, contactId: string, ac
   const contact = await getLiveContact(contactId);
   assertCanMutateContact(actor, contact);
   const now = new Date();
-  await prisma.contactAccountLink.deleteMany({ where: { contactId, accountId } });
-  await prisma.contact.update({
-    where: { id: contact.id },
-    data: { updatedAt: now, updatedBy: actor.id },
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.contactAccountLink.deleteMany({ where: { contactId, accountId } });
+    await tx.contact.update({
+      where: { id: contact.id },
+      data: { updatedAt: now, updatedBy: actor.id },
+    });
+    const row = await tx.contact.findFirst({
+      where: { id: contactId, deletedAt: null },
+      include: { accountLinks: true },
+    });
+    if (!row) throw errors.notFound('not_found', 'Contact not found.');
+    await recordAudit(tx, {
+      action: 'link_remove',
+      entity: 'contact',
+      entityId: contactId,
+      before: toContact(contact),
+      after: toContact(row),
+    });
+    return row;
   });
-  const updated = await getLiveContact(contactId);
   return toContact(updated);
 }

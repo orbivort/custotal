@@ -19,7 +19,8 @@ If you run the server, deploy the stack, or manage backups, use
   [table of contents](#table-of-contents) or the
   [quick reference](#15-quick-reference).
 - **An administrator?** [§11 Administrator tasks](#11-administrator-tasks)
-  covers users, the pipeline, spreadsheet import, and recovery.
+  covers users, the pipeline, spreadsheet import, recovery, the audit trail, and
+  the custody export.
 
 > **One thing to know up front.** Custotal is deliberately small. It tracks
 > customers, conversations, deals, and tasks for one sales team in one
@@ -751,6 +752,115 @@ need before the window closes. A record that is still referenced by other data
 (a contact with linked deals or tasks, for example) cannot be purged until those
 references are cleared; Custotal tells you what is in the way.
 
+### 11.5 Audit trail
+
+**Admin → Audit trail** is the workspace's own record of what happened: one row
+for every change, newest first, grouped under the day it happened. Only
+administrators can open it.
+
+Each row shows:
+
+- **Time** — when the change was made, on the wall clock of the browser reading
+  the page. Hover the time to see the exact UTC timestamp.
+- **Actor** — who made it, with the name and email captured at that moment, so a
+  change stays attributable even after the user is deleted.
+- **Action** and **Record** — what was done and to which record. Where the
+  record has its own page (accounts, contacts, deals), the short id is a link.
+- **Request** and **IP** — the request correlation id and the address the change
+  came from. Quote the request id when asking for support.
+
+Click the chevron at the end of a row to open the stored **before** and
+**after** version of the record. Changed fields are marked with a brass tick;
+fields that only exist on one side were added or removed. Sign-in, sign-out and
+system events have no record snapshot and say so instead. Long values are folded
+to three lines; **Show more** opens them, and **Copy JSON** puts the whole pair on
+the clipboard for a ticket or an email.
+
+**Filtering.** Use Actor, Record, Action and the From/To dates, then **Apply
+filters**. The summary line tells you how many events the current selection
+contains. **Reset** clears everything. The applied filters are kept in the page
+address, so a filtered trail can be bookmarked, reloaded or sent to a colleague
+as a link; opening that link shows the same selection.
+
+**Exporting.** **Export CSV** and **Export JSON** download the _filtered_ trail —
+every matching event, not just the page you are looking at. Treat an exported
+file as sensitive: it contains the same customer data you can see in the app.
+
+Things worth knowing:
+
+- The trail is **append-only**. Nothing in the app — and nothing at the database
+  level — can edit or delete a recorded event.
+- Every change is written **together with** the change itself: if a change is
+  saved, its audit row exists; if the audit row cannot be written, the change is
+  not saved either.
+- The trail starts when this version was installed. Changes made before that are
+  not reconstructed, and reading or exporting the trail is not itself recorded.
+- Deleted records are purged from the trash after 30 days, but their audit
+  history stays — the trail is not subject to that window.
+
+### 11.6 Custody export
+
+**Admin → Custody export** produces the file that answers "can we leave with our
+data?". One button, one archive, everything in it. Only administrators can open
+the page or download the archive.
+
+The page shows exactly what the archive will contain before you download it: one
+row per entity with its record count, how many of those records are in the trash,
+and the order in which the tables must be restored (foreign keys depend on it).
+Counts are a snapshot; a colleague saving a record while the archive is assembled
+can make the file differ by a row. The manifest inside the file is authoritative.
+**Refresh counts** on the At a glance card takes a fresh snapshot without
+reloading the page.
+
+The downloaded file is named
+`custotal-custody-<UTC timestamp>-v1.zip` and contains:
+
+| File                     | What it is                                                                                     |
+| ------------------------ | ---------------------------------------------------------------------------------------------- |
+| `schema.json`            | The format version, every table, its columns and types, and the restore order.                 |
+| `entities/<entity>.json` | The authoritative copy of every row — the one to restore from.                                 |
+| `entities/<entity>.csv`  | The same rows as CSV, for a spreadsheet. Convenience only: not byte-faithful.                  |
+| `manifest.json`          | Format version, export time, who exported, per-file row counts, byte sizes and SHA-256 hashes. |
+| `SHA256SUMS`             | One checksum line per file, including `manifest.json`.                                         |
+
+Every record is included, including soft-deleted rows still inside the 30-day
+trash window, because a copy that silently dropped them would not be a copy.
+
+**What is never in the archive.** Sign-in sessions and password-reset tokens are
+live credentials, not customer data, so they are left out — a restored instance
+asks everyone to sign in again. Everything else is there, and that includes the
+users table with its bcrypt password hashes: **the archive is as sensitive as the
+database itself.** Store it encrypted, share it on a need-to-know basis, and
+delete it when the purpose is served.
+
+**Verify before you trust it.** After unzipping:
+
+```bash
+sha256sum -c SHA256SUMS
+```
+
+On Windows PowerShell, compare the hashes directly:
+
+```powershell
+Get-FileHash manifest.json -Algorithm SHA256
+```
+
+Every line in `SHA256SUMS` should report `OK`. If a file was truncated or edited
+in transit, its hash will not match — do not restore from it.
+
+**This is not a backup.** The custody export is proof of exit: an open, documented
+copy that a third party could load without Custotal. It is not a scheduled
+backup, it cannot be uploaded back through the app, and it is not a substitute
+for the backup and restore drill in `docs/self-hosting.md`. For an operational
+restore, use `pg_dump`/`pg_restore` as described there.
+
+**Limits.** The archive is a single streamed ZIP with 32-bit sizes, so it is
+capped at 4 GiB; a larger workspace is told so and should use `pg_dump`. If the
+connection drops mid-download, the ZIP is intentionally left incomplete (no
+central directory) and will fail checksum verification rather than pass as a
+truncated copy. Downloading an export does not add a row to the audit trail;
+the server logs the actor, size and duration, never the contents.
+
 ---
 
 ## 12. Common business workflows
@@ -980,6 +1090,8 @@ every account.
 | **Admin → Pipeline stages**     | Add, rename, reorder, and configure stages.                    |
 | **Admin → CSV import**          | Import contacts and accounts from a spreadsheet.               |
 | **Admin → Recovery**            | Restore or purge soft-deleted records (30 days).               |
+| **Admin → Audit trail**         | Append-only record of every change; filter and export it.      |
+| **Admin → Custody export**      | Download every record as one verifiable ZIP archive.           |
 
 **Roles at a glance**
 
@@ -1004,6 +1116,7 @@ every account.
 | List pages            | 25 rows per page (contacts and accounts).                                          |
 | Soft-delete retention | 30 days before automatic purge.                                                    |
 | Session               | Signs out after about 8 hours of inactivity.                                       |
+| Custody archive       | 4 GiB per archive; excludes sessions/reset tokens; contains password hashes.       |
 
 **Default pipeline**
 

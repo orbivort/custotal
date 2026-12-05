@@ -1,5 +1,6 @@
 import { http } from 'msw';
 import type { Account } from '@custotal/contracts/domain';
+import { recordAudit } from '../db/audit';
 import { getDB, persist } from '../db/store';
 import { canEdit, err, genId, json, nowISO, requireUser } from './helpers';
 
@@ -75,6 +76,7 @@ export const accountHandlers = [
     const db = getDB();
     const account = buildAccount(body);
     db.accounts.push(account);
+    recordAudit({ action: 'create', entity: 'account', entityId: account.id, after: account });
     persist();
     return json(account, 201);
   }),
@@ -99,8 +101,16 @@ export const accountHandlers = [
         existing,
       );
     }
+    const before = { ...existing };
     const updated = buildAccount({ ...existing, ...body }, existing);
     db.accounts[index] = updated;
+    recordAudit({
+      action: 'update',
+      entity: 'account',
+      entityId: updated.id,
+      before,
+      after: updated,
+    });
     persist();
     return json(updated);
   }),
@@ -113,7 +123,15 @@ export const accountHandlers = [
     const db = getDB();
     const account = db.accounts.find((a) => a.id === params.id && !a.deletedAt);
     if (!account) return err(404, 'not_found', 'Account not found.');
+    const before = { ...account };
     account.deletedAt = nowISO();
+    recordAudit({
+      action: 'delete',
+      entity: 'account',
+      entityId: account.id,
+      before,
+      after: account,
+    });
     persist();
     return json({ ok: true });
   }),
@@ -129,6 +147,7 @@ export const accountHandlers = [
     const contact = db.contacts.find((c) => c.id === body.contactId && !c.deletedAt);
     if (!contact) return err(404, 'not_found', 'Contact not found.');
 
+    const before = { ...contact, accountLinks: contact.accountLinks.map((l) => ({ ...l })) };
     const existing = contact.accountLinks.find((l) => l.accountId === account.id);
     if (existing) {
       existing.primary = body.primary ?? existing.primary;
@@ -142,6 +161,13 @@ export const accountHandlers = [
     }
     contact.updatedAt = nowISO();
     contact.updatedBy = user.id;
+    recordAudit({
+      action: 'link_add',
+      entity: 'contact',
+      entityId: contact.id,
+      before,
+      after: contact,
+    });
     persist();
     return json(contact);
   }),
@@ -153,9 +179,17 @@ export const accountHandlers = [
     const db = getDB();
     const contact = db.contacts.find((c) => c.id === params.contactId && !c.deletedAt);
     if (!contact) return err(404, 'not_found', 'Contact not found.');
+    const before = { ...contact, accountLinks: contact.accountLinks.map((l) => ({ ...l })) };
     contact.accountLinks = contact.accountLinks.filter((l) => l.accountId !== params.id);
     contact.updatedAt = nowISO();
     contact.updatedBy = user.id;
+    recordAudit({
+      action: 'link_remove',
+      entity: 'contact',
+      entityId: contact.id,
+      before,
+      after: contact,
+    });
     persist();
     return json(contact);
   }),

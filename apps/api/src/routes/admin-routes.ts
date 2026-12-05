@@ -2,10 +2,20 @@ import { Router } from 'express';
 import * as adminService from '../services/admin-service.ts';
 import { requireAdmin, authedUser } from '../middleware/auth.ts';
 import { pstr } from '../lib/query.ts';
+import { auditRouter } from './audit-routes.ts';
+import { exportRouter } from './export-routes.ts';
 
 export const adminRouter = Router();
 
 adminRouter.use(requireAdmin);
+
+// ---- Audit trail ---------------------------------------------------------
+// Mounted here so reads inherit `requireAdmin` and the 401-vs-403 distinction.
+adminRouter.use('/audit', auditRouter);
+
+// ---- Custody export ------------------------------------------------------
+// Same reason: a full copy of the workspace is admin-only by policy.
+adminRouter.use('/export', exportRouter);
 
 // ---- Users ---------------------------------------------------------------
 adminRouter.get('/users', async (_req, res) => {

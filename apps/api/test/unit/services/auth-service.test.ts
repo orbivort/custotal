@@ -49,6 +49,7 @@ vi.mock('../../../src/db.ts', () => ({
     session: {
       create: vi.fn(),
       deleteMany: vi.fn(),
+      findUnique: vi.fn(),
     },
     passwordResetToken: {
       create: vi.fn(),
@@ -56,6 +57,7 @@ vi.mock('../../../src/db.ts', () => ({
       findUnique: vi.fn(),
       update: vi.fn(),
     },
+    auditEvent: { create: vi.fn() },
     $transaction: vi.fn(),
   },
 }));
@@ -84,6 +86,8 @@ const userFindUniqueOrThrow = prisma.user.findUniqueOrThrow as unknown as Mock;
 const userUpdate = prisma.user.update as unknown as Mock;
 const sessionCreate = prisma.session.create as unknown as Mock;
 const sessionDeleteMany = prisma.session.deleteMany as unknown as Mock;
+const sessionFindUnique = prisma.session.findUnique as unknown as Mock;
+const auditEventCreate = prisma.auditEvent.create as unknown as Mock;
 const resetTokenCreate = prisma.passwordResetToken.create as unknown as Mock;
 const resetTokenDeleteMany = prisma.passwordResetToken.deleteMany as unknown as Mock;
 const resetTokenFindUnique = prisma.passwordResetToken.findUnique as unknown as Mock;
@@ -126,6 +130,20 @@ const wireUser: User = {
 beforeEach(async () => {
   vi.clearAllMocks();
   vi.useFakeTimers({ now: BASE_TIME });
+  // Interactive transactions receive the same spies as the top-level client, so
+  // the audit insert is observable through `auditEventCreate`.
+  transaction.mockImplementation(async (arg: unknown) => {
+    if (typeof arg === 'function') {
+      return (arg as (tx: unknown) => Promise<unknown>)({
+        user: prisma.user,
+        session: prisma.session,
+        passwordResetToken: prisma.passwordResetToken,
+        auditEvent: prisma.auditEvent,
+      });
+    }
+    return Promise.all(arg as Promise<unknown>[]);
+  });
+  sessionFindUnique.mockResolvedValue(null);
   passwordHash = await hashPassword(PASSWORD);
   // Silence pino output while still allowing call assertions.
   vi.spyOn(logger, 'info').mockImplementation(() => undefined);
@@ -226,6 +244,25 @@ describe('login', () => {
     expect(data.tokenHash).toBe(hashToken(result.sessionToken));
     expect(data.userId).toBe('u1');
     expect(data.expiresAt.getTime()).toBe(BASE_TIME.getTime() + SESSION_TTL_MS);
+    // The session row and its audit event commit together.
+    expect(auditEventCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'login', entity: 'auth', entityId: 'u1' }),
+    });
+  });
+
+  it('records a refused sign-in with the attempted address and no session', async () => {
+    userFindUnique.mockResolvedValue(userRow());
+    await expect(login('ada@example.com', 'wrong-pass')).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(auditEventCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'login_failed',
+        entity: 'auth',
+        actorEmail: 'ada@example.com',
+      }),
+    });
+    expect(sessionCreate).not.toHaveBeenCalled();
   });
 
   it('normalizes the email before lookup', async () => {
@@ -289,9 +326,13 @@ describe('login', () => {
 
 describe('logout', () => {
   it('deletes the server-side session when a session id is provided', async () => {
+    sessionFindUnique.mockResolvedValue({ id: 's1', userId: 'u1' });
     sessionDeleteMany.mockResolvedValue({ count: 1 });
     await logout('s1');
     expect(sessionDeleteMany).toHaveBeenCalledWith({ where: { id: 's1' } });
+    expect(auditEventCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'logout', entity: 'auth', entityId: 'u1' }),
+    });
   });
 
   it('skips the database delete when there is no session id', async () => {
@@ -461,22 +502,18 @@ describe('resetPassword', () => {
     userUpdate.mockResolvedValue(userRow());
     resetTokenUpdate.mockResolvedValue(record);
     sessionDeleteMany.mockResolvedValue({ count: 2 });
-    transaction.mockResolvedValue([]);
 
     await resetPassword(GOOD_TOKEN, 'new-password-1');
 
     expect(transaction).toHaveBeenCalledTimes(1);
-    const ops = transaction.mock.calls[0][0];
-    expect(ops).toHaveLength(3);
 
-    // Op 1: the reset token is marked used exactly once, right now.
+    // Step 1: the reset token is marked used exactly once, right now.
     expect(resetTokenUpdate).toHaveBeenCalledWith({
       where: { id: 'rt1' },
       data: { usedAt: BASE_TIME },
     });
-    expect(ops[0]).toBe(resetTokenUpdate.mock.results[0].value);
 
-    // Op 2: the user's password hash and passwordChangedAt are updated, and the
+    // Step 2: the user's password hash and passwordChangedAt are updated, and the
     // temporary-credential flag is cleared.
     expect(userUpdate).toHaveBeenCalledWith({
       where: { id: 'u1' },
@@ -488,11 +525,19 @@ describe('resetPassword', () => {
     const updateData = userUpdate.mock.calls[0][0].data;
     await expect(verifyPassword('new-password-1', updateData.passwordHash)).resolves.toBe(true);
     await expect(verifyPassword(PASSWORD, updateData.passwordHash)).resolves.toBe(false);
-    expect(ops[1]).toBe(userUpdate.mock.results[0].value);
 
-    // Op 3 (FR-CC-09): all sessions for the user are revoked.
+    // Step 3 (FR-CC-09): all sessions for the user are revoked.
     expect(sessionDeleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
-    expect(ops[2]).toBe(sessionDeleteMany.mock.results[0].value);
+
+    // Step 4: one audit row, inside the same transaction, with no password data.
+    expect(auditEventCreate).toHaveBeenCalledTimes(1);
+    const auditData = auditEventCreate.mock.calls[0][0].data;
+    expect(auditData).toMatchObject({
+      action: 'password_reset',
+      entity: 'user',
+      entityId: 'u1',
+    });
+    expect(JSON.stringify(auditData)).not.toContain(updateData.passwordHash);
 
     expect(logger.info).toHaveBeenCalledWith(
       { userId: 'u1', action: 'password_reset.confirmed' },
@@ -526,7 +571,6 @@ describe('acceptInvite', () => {
     userUpdate.mockResolvedValue(userRow());
     resetTokenUpdate.mockResolvedValue(record);
     sessionDeleteMany.mockResolvedValue({ count: 0 });
-    transaction.mockResolvedValue([]);
 
     await acceptInvite(INVITE_TOKEN, 'first-password-1');
 
@@ -586,13 +630,10 @@ describe('changePassword', () => {
     userFindUniqueOrThrow.mockResolvedValue(userRow());
     userUpdate.mockResolvedValue(userRow());
     sessionDeleteMany.mockResolvedValue({ count: 1 });
-    transaction.mockResolvedValue([]);
 
     await changePassword(wireUser, PASSWORD, 'new-password-1');
 
     expect(transaction).toHaveBeenCalledTimes(1);
-    const ops = transaction.mock.calls[0][0];
-    expect(ops).toHaveLength(2);
 
     expect(userUpdate).toHaveBeenCalledWith({
       where: { id: 'u1' },
@@ -600,11 +641,17 @@ describe('changePassword', () => {
     });
     const updateData = userUpdate.mock.calls[0][0].data;
     await expect(verifyPassword('new-password-1', updateData.passwordHash)).resolves.toBe(true);
-    expect(ops[0]).toBe(userUpdate.mock.results[0].value);
 
     // FR-CC-09: a password change revokes every existing session.
     expect(sessionDeleteMany).toHaveBeenCalledWith({ where: { userId: 'u1' } });
-    expect(ops[1]).toBe(sessionDeleteMany.mock.results[0].value);
+
+    // The change and its audit row commit together.
+    expect(auditEventCreate).toHaveBeenCalledTimes(1);
+    expect(auditEventCreate.mock.calls[0][0].data).toMatchObject({
+      action: 'password_change',
+      entity: 'user',
+      entityId: 'u1',
+    });
 
     expect(logger.info).toHaveBeenCalledWith(
       { userId: 'u1', action: 'password.changed' },
@@ -616,7 +663,6 @@ describe('changePassword', () => {
     userFindUniqueOrThrow.mockResolvedValue(userRow());
     userUpdate.mockResolvedValue(userRow());
     sessionDeleteMany.mockResolvedValue({ count: 0 });
-    transaction.mockResolvedValue([]);
 
     await expect(changePassword(wireUser, PASSWORD, '12345678')).resolves.toBeUndefined();
     expect(transaction).toHaveBeenCalledTimes(1);

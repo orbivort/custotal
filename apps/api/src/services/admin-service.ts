@@ -5,6 +5,7 @@ import { prisma } from '../db.ts';
 import { env } from '../config.ts';
 import { logger } from '../logger.ts';
 import { errors, type FieldError } from '../lib/errors.ts';
+import { recordAudit } from '../lib/audit.ts';
 import { ALL_ROLES } from '../lib/rbac.ts';
 import { isValidEmail, optionalString, STAGE_CLASSIFICATIONS } from '../lib/validation.ts';
 import { hashToken, generateToken } from '../lib/tokens.ts';
@@ -86,27 +87,41 @@ export async function createUser(input: {
   });
   const inviteSent = await sendInvitation(email, name, authLinkUrl('invite', token));
 
-  if (!inviteSent) {
-    // Fallback: the admin gets the temp password once and must hand it over
-    // out-of-band; the user is forced to rotate it on first login.
-    const flagged = await prisma.user.update({
-      where: { id: user.id },
-      data: { mustChangePassword: true },
+  // Invitation delivery is network I/O, so it cannot live inside the audit
+  // transaction without holding a database transaction open across SMTP. The
+  // event is therefore written immediately after the final user state is known
+  // (the documented exception to "same transaction" for this flow).
+  const finalUser = inviteSent
+    ? user
+    : await prisma.user.update({
+        where: { id: user.id },
+        data: { mustChangePassword: true },
+      });
+
+  await prisma.$transaction(async (tx) => {
+    await recordAudit(tx, {
+      action: 'create',
+      entity: 'user',
+      entityId: user.id,
+      after: { ...toUser(finalUser), inviteSent },
     });
+  });
+
+  if (!inviteSent) {
     logger.warn(
       { action: 'admin.user.created', userId: user.id, inviteSent: false },
       // The temporary credential itself is only ever returned once, in the
       // HTTP response to the requesting admin — never written to logs.
       'Invitation email could not be delivered — a one-time temporary password was returned to the admin',
     );
-    return { user: toUser(flagged), inviteSent: false, tempPassword };
+    return { user: toUser(finalUser), inviteSent: false, tempPassword };
   }
 
   logger.info(
     { action: 'admin.user.created', userId: user.id, inviteSent: true },
     'User created; invitation sent.',
   );
-  return { user: toUser(user), inviteSent: true };
+  return { user: toUser(finalUser), inviteSent: true };
 }
 
 export async function updateUser(
@@ -142,7 +157,17 @@ export async function updateUser(
   }
   if (details.length) throw errors.validation(details);
 
-  const updated = await prisma.user.update({ where: { id }, data: next });
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.user.update({ where: { id }, data: next });
+    await recordAudit(tx, {
+      action: 'update',
+      entity: 'user',
+      entityId: id,
+      before: toUser(existing),
+      after: toUser(row),
+    });
+    return row;
+  });
   return toUser(updated);
 }
 
@@ -171,7 +196,15 @@ export async function deleteUser(id: string, actor: User): Promise<void> {
       'This user still owns accounts, deals, or tasks. Reassign their records before deleting them.',
     );
   }
-  await prisma.user.delete({ where: { id } });
+  await prisma.$transaction(async (tx) => {
+    await tx.user.delete({ where: { id } });
+    await recordAudit(tx, {
+      action: 'delete',
+      entity: 'user',
+      entityId: id,
+      before: toUser(existing),
+    });
+  });
 }
 
 // ---- Pipeline stages ------------------------------------------------------
@@ -206,13 +239,18 @@ export async function createStage(input: {
   if (details.length) throw errors.validation(details);
 
   const maxOrder = await prisma.stage.aggregate({ _max: { order: true } });
-  const stage = await prisma.stage.create({
-    data: {
-      name,
-      order: (maxOrder._max.order ?? -1) + 1,
-      winProbability: probability,
-      classification,
-    },
+  const order = (maxOrder._max.order ?? -1) + 1;
+  const stage = await prisma.$transaction(async (tx) => {
+    const created = await tx.stage.create({
+      data: { name, order, winProbability: probability, classification },
+    });
+    await recordAudit(tx, {
+      action: 'create',
+      entity: 'stage',
+      entityId: created.id,
+      after: toStage(created),
+    });
+    return created;
   });
   return toStage(stage);
 }
@@ -253,7 +291,17 @@ export async function updateStage(
   }
   if (details.length) throw errors.validation(details);
 
-  const updated = await prisma.stage.update({ where: { id }, data: next });
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.stage.update({ where: { id }, data: next });
+    await recordAudit(tx, {
+      action: 'update',
+      entity: 'stage',
+      entityId: id,
+      before: toStage(existing),
+      after: toStage(row),
+    });
+    return row;
+  });
   return toStage(updated);
 }
 
@@ -266,11 +314,19 @@ export async function deleteStage(id: string): Promise<void> {
       `Stage "${existing.name}" still contains ${occupied} deal${occupied === 1 ? '' : 's'}. Move or close them before deleting.`,
     );
   }
-  await prisma.stage.delete({ where: { id } });
+  await prisma.$transaction(async (tx) => {
+    await tx.stage.delete({ where: { id } });
+    await recordAudit(tx, {
+      action: 'delete',
+      entity: 'stage',
+      entityId: id,
+      before: toStage(existing),
+    });
+  });
 }
 
 export async function reorderStages(orderedIds: string[]): Promise<Stage[]> {
-  const existing = await prisma.stage.findMany({ select: { id: true } });
+  const existing = await prisma.stage.findMany({ orderBy: { order: 'asc' } });
   const current = existing
     .map((s) => s.id)
     .sort()
@@ -279,10 +335,19 @@ export async function reorderStages(orderedIds: string[]): Promise<Stage[]> {
   if (current !== next) {
     throw errors.badRequest('validation', 'Stage list does not match the current pipeline.');
   }
-  await prisma.$transaction(
-    orderedIds.map((id, index) => prisma.stage.update({ where: { id }, data: { order: index } })),
-  );
-  const stages = await prisma.stage.findMany({ orderBy: { order: 'asc' } });
+  const stages = await prisma.$transaction(async (tx) => {
+    for (const [index, id] of orderedIds.entries()) {
+      await tx.stage.update({ where: { id }, data: { order: index } });
+    }
+    const rows = await tx.stage.findMany({ orderBy: { order: 'asc' } });
+    await recordAudit(tx, {
+      action: 'reorder',
+      entity: 'stage',
+      before: { stages: existing.map(toStage) },
+      after: { stages: rows.map(toStage) },
+    });
+    return rows;
+  });
   return stages.map(toStage);
 }
 
@@ -324,12 +389,25 @@ export async function listTrash() {
 }
 
 export async function restoreTrashContact(id: string, actor: User) {
-  const contact = await prisma.contact.findFirst({ where: { id, deletedAt: { not: null } } });
-  if (!contact) throw errors.notFound('not_found', 'Deleted contact not found.');
-  const updated = await prisma.contact.update({
-    where: { id },
-    data: { deletedAt: null, updatedAt: new Date(), updatedBy: actor.id },
+  const contact = await prisma.contact.findFirst({
+    where: { id, deletedAt: { not: null } },
     include: { accountLinks: true },
+  });
+  if (!contact) throw errors.notFound('not_found', 'Deleted contact not found.');
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.contact.update({
+      where: { id },
+      data: { deletedAt: null, updatedAt: new Date(), updatedBy: actor.id },
+      include: { accountLinks: true },
+    });
+    await recordAudit(tx, {
+      action: 'restore',
+      entity: 'contact',
+      entityId: id,
+      before: toContact(contact),
+      after: toContact(row),
+    });
+    return row;
   });
   return toContact(updated);
 }
@@ -337,15 +415,28 @@ export async function restoreTrashContact(id: string, actor: User) {
 export async function restoreTrashAccount(id: string, actor: User) {
   const account = await prisma.account.findFirst({ where: { id, deletedAt: { not: null } } });
   if (!account) throw errors.notFound('not_found', 'Deleted account not found.');
-  const updated = await prisma.account.update({
-    where: { id },
-    data: { deletedAt: null, updatedAt: new Date(), updatedBy: actor.id },
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.account.update({
+      where: { id },
+      data: { deletedAt: null, updatedAt: new Date(), updatedBy: actor.id },
+    });
+    await recordAudit(tx, {
+      action: 'restore',
+      entity: 'account',
+      entityId: id,
+      before: toAccount(account),
+      after: toAccount(row),
+    });
+    return row;
   });
   return toAccount(updated);
 }
 
 export async function purgeTrashContact(id: string): Promise<void> {
-  const contact = await prisma.contact.findFirst({ where: { id, deletedAt: { not: null } } });
+  const contact = await prisma.contact.findFirst({
+    where: { id, deletedAt: { not: null } },
+    include: { accountLinks: true },
+  });
   if (!contact) throw errors.notFound('not_found', 'Deleted contact not found.');
   const [interactions, opportunities, tasks] = await Promise.all([
     prisma.interaction.count({ where: { contactId: id } }),
@@ -357,7 +448,15 @@ export async function purgeTrashContact(id: string): Promise<void> {
       'This contact still has linked interactions, deals, or tasks. Permanently delete or reassign those records first.',
     );
   }
-  await prisma.contact.delete({ where: { id } });
+  await prisma.$transaction(async (tx) => {
+    await tx.contact.delete({ where: { id } });
+    await recordAudit(tx, {
+      action: 'purge',
+      entity: 'contact',
+      entityId: id,
+      before: toContact(contact),
+    });
+  });
 }
 
 export async function purgeTrashAccount(id: string): Promise<void> {
@@ -374,7 +473,15 @@ export async function purgeTrashAccount(id: string): Promise<void> {
       'This account still has linked contacts, deals, interactions, or tasks. Permanently delete or reassign those records first.',
     );
   }
-  await prisma.account.delete({ where: { id } });
+  await prisma.$transaction(async (tx) => {
+    await tx.account.delete({ where: { id } });
+    await recordAudit(tx, {
+      action: 'purge',
+      entity: 'account',
+      entityId: id,
+      before: toAccount(account),
+    });
+  });
 }
 
 // ---- Trash / recovery: opportunities, tasks, interactions (FR-CC-05) -------
@@ -398,34 +505,64 @@ async function getDeletedInteraction(id: string) {
 }
 
 export async function restoreTrashOpportunity(id: string, actor: User) {
-  await getDeletedOpportunity(id);
-  const updated = await prisma.opportunity.update({
-    where: { id },
-    data: { deletedAt: null, updatedAt: new Date(), updatedBy: actor.id },
+  const existing = await getDeletedOpportunity(id);
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.opportunity.update({
+      where: { id },
+      data: { deletedAt: null, updatedAt: new Date(), updatedBy: actor.id },
+    });
+    await recordAudit(tx, {
+      action: 'restore',
+      entity: 'opportunity',
+      entityId: id,
+      before: toOpportunity(existing),
+      after: toOpportunity(row),
+    });
+    return row;
   });
   return toOpportunity(updated);
 }
 
 export async function restoreTrashTask(id: string, actor: User) {
-  await getDeletedTask(id);
-  const updated = await prisma.task.update({
-    where: { id },
-    data: { deletedAt: null, updatedAt: new Date(), updatedBy: actor.id },
+  const existing = await getDeletedTask(id);
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.task.update({
+      where: { id },
+      data: { deletedAt: null, updatedAt: new Date(), updatedBy: actor.id },
+    });
+    await recordAudit(tx, {
+      action: 'restore',
+      entity: 'task',
+      entityId: id,
+      before: toTask(existing),
+      after: toTask(row),
+    });
+    return row;
   });
   return toTask(updated);
 }
 
 export async function restoreTrashInteraction(id: string, actor: User) {
-  await getDeletedInteraction(id);
-  const updated = await prisma.interaction.update({
-    where: { id },
-    data: { deletedAt: null, updatedAt: new Date(), updatedBy: actor.id },
+  const existing = await getDeletedInteraction(id);
+  const updated = await prisma.$transaction(async (tx) => {
+    const row = await tx.interaction.update({
+      where: { id },
+      data: { deletedAt: null, updatedAt: new Date(), updatedBy: actor.id },
+    });
+    await recordAudit(tx, {
+      action: 'restore',
+      entity: 'interaction',
+      entityId: id,
+      before: toInteraction(existing),
+      after: toInteraction(row),
+    });
+    return row;
   });
   return toInteraction(updated);
 }
 
 export async function purgeTrashOpportunity(id: string): Promise<void> {
-  await getDeletedOpportunity(id);
+  const existing = await getDeletedOpportunity(id);
   const [interactions, tasks] = await Promise.all([
     prisma.interaction.count({ where: { opportunityId: id } }),
     prisma.task.count({ where: { opportunityId: id } }),
@@ -435,21 +572,45 @@ export async function purgeTrashOpportunity(id: string): Promise<void> {
       'This deal still has linked interactions or tasks. Permanently delete or reassign those records first.',
     );
   }
-  await prisma.opportunity.delete({ where: { id } });
+  await prisma.$transaction(async (tx) => {
+    await tx.opportunity.delete({ where: { id } });
+    await recordAudit(tx, {
+      action: 'purge',
+      entity: 'opportunity',
+      entityId: id,
+      before: toOpportunity(existing),
+    });
+  });
 }
 
 export async function purgeTrashTask(id: string): Promise<void> {
-  await getDeletedTask(id);
+  const existing = await getDeletedTask(id);
   const interactions = await prisma.interaction.count({ where: { taskId: id } });
   if (interactions) {
     throw errors.inUse(
       'This task still has linked interactions. Permanently delete or reassign those records first.',
     );
   }
-  await prisma.task.delete({ where: { id } });
+  await prisma.$transaction(async (tx) => {
+    await tx.task.delete({ where: { id } });
+    await recordAudit(tx, {
+      action: 'purge',
+      entity: 'task',
+      entityId: id,
+      before: toTask(existing),
+    });
+  });
 }
 
 export async function purgeTrashInteraction(id: string): Promise<void> {
-  await getDeletedInteraction(id);
-  await prisma.interaction.delete({ where: { id } });
+  const existing = await getDeletedInteraction(id);
+  await prisma.$transaction(async (tx) => {
+    await tx.interaction.delete({ where: { id } });
+    await recordAudit(tx, {
+      action: 'purge',
+      entity: 'interaction',
+      entityId: id,
+      before: toInteraction(existing),
+    });
+  });
 }

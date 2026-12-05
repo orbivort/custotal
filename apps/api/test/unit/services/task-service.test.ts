@@ -23,6 +23,7 @@ vi.mock('../../../src/db.ts', () => ({
       findMany: vi.fn(),
       create: vi.fn(),
     },
+    auditEvent: { create: vi.fn() },
     $transaction: vi.fn(),
   },
 }));
@@ -56,6 +57,7 @@ interface PrismaMock {
     findMany: ReturnType<typeof vi.fn>;
     create: ReturnType<typeof vi.fn>;
   };
+  auditEvent: { create: ReturnType<typeof vi.fn> };
   $transaction: ReturnType<typeof vi.fn>;
 }
 
@@ -110,12 +112,13 @@ beforeEach(() => {
   );
   db.taskCompletion.findMany.mockResolvedValue([]);
   db.taskCompletion.create.mockResolvedValue({ id: 'tc-1' });
-  // Support both transaction shapes: callback (updateTask) and array (completeTask).
+  // Support both transaction shapes: callback and array.
   db.$transaction.mockImplementation(async (arg: unknown) => {
     if (typeof arg === 'function') {
       return (arg as (tx: unknown) => Promise<unknown>)({
         task: db.task,
         taskCompletion: db.taskCompletion,
+        auditEvent: db.auditEvent,
       });
     }
     return Promise.all(arg as Promise<unknown>[]);

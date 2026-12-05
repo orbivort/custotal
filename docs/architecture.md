@@ -27,10 +27,15 @@ src/index.ts   bootstrap + graceful shutdown (SIGTERM/SIGINT, 10 s grace)
 
 Middleware order is fixed in `src/app.ts` and matters:
 
-security headers → CORS allow-list → request-id → pino-http → scoped JSON body parser
-(`/api/import` gets 12 MB, everything else 1 MB, and the scoped parser runs first) → cookie-parser →
-`/health` → `sessionLoader` → `generalLimiter` (both only under `/api`) → routers → 404 →
-centralized error handler.
+security headers → CORS allow-list → request-id → request-context → pino-http → scoped JSON body
+parser (`/api/import` gets 12 MB, everything else 1 MB, and the scoped parser runs first) →
+cookie-parser → `/health` → `sessionLoader` → bindActor → `generalLimiter` (all three only under
+`/api`) → routers → 404 → centralized error handler.
+
+`request-context` opens an `AsyncLocalStorage` store holding the correlation id and the client
+address; `bindActor` copies the session user onto it. The audit trail reads that store, which is why
+no service signature had to grow a request argument. Outside an HTTP request the store is simply
+absent and the audit row carries nulls.
 
 ### Configuration
 
@@ -81,6 +86,69 @@ never owner-scoped for contacts and accounts: both lists stay visible team-wide.
 
 Prisma 7 requires a driver adapter — `src/db.ts` uses `@prisma/adapter-pg`, and datasource URLs live
 in `prisma.config.ts` rather than `schema.prisma`.
+
+### Audit trail
+
+`AuditEvent` is an append-only record of every mutation: actor (id plus a name/email snapshot, so a
+deleted user stays attributable), action, entity, entity id, a before/after snapshot, the request
+correlation id, the client IP and the timestamp.
+
+- **One writer.** `src/lib/audit.ts` exposes `recordAudit(tx, entry)`, and it is the only code that
+  inserts. It requires a Prisma transaction client, so atomicity is a type-level rule rather than a
+  convention: every mutating service composes its domain write and the audit insert inside one
+  `$transaction`, and a failed audit write rolls the mutation back.
+- **Snapshots are serializer output.** `before`/`after` are produced by the same
+  `toAccount`/`toContact`/`toOpportunity`/… mappers the API returns. Those already omit
+  `passwordHash` and token digests, so redaction is structural — a future field cannot leak by being
+  forgotten in a scrub list.
+- **Append-only in two places.** No application code updates or deletes a row, and the migration
+  installs a `BEFORE UPDATE OR DELETE` trigger that raises. The honest limit: the owning database
+  role can still disable the trigger or `TRUNCATE` (the test harness truncates between suites), so
+  this guards against application bugs and ad-hoc operator mistakes, not a hostile superuser.
+- **Coverage.** Domain records, admin users/stages/trash, import templates and commits, sign-in,
+  refused sign-in, sign-out and password flows. A mutation that writes nothing (idempotent
+  re-complete, reorder of an unchanged list) records nothing; a multi-row operation (CSV import,
+  stage reorder, purge run) records one summary event.
+- **No retention.** The 30-day soft-delete purge never touches `AuditEvent`; growth is linear in
+  mutation count. Reads and exports are not audited (that would be recursive and unbounded).
+- **Delivery exceptions.** Invitation email is SMTP I/O, so `createUser` writes its event after the
+  final user state is known; import commit keeps its existing per-row partial-success semantics and
+  writes one event after the batch.
+
+### Custody export
+
+`GET /api/admin/export/archive` streams one ZIP of the whole workspace. The design is deliberately
+small — one registry, one serializer, one container writer.
+
+- **The registry is the only source of truth.** `src/services/custody-export-registry.ts` names each
+  table, its columns (in CSV order, derived from the Prisma `select`), its column types, the
+  soft-delete column and the foreign-key-safe restore order. `schema.json`, the CSV headers, the
+  manifest and the round-trip loader all derive from it; a drift test asserts that the registry
+  covers every table in `test/support/schema-tables.ts` minus the two exclusions.
+- **JSON is the restore format, CSV is the human format.** JSON preserves exact values (ISO-8601 UTC
+  timestamps with milliseconds, `YYYY-MM-DD` date-only columns, inline JSON objects, explicit
+  `null`). CSV reuses the audit export's RFC 4180 writer and its formula-injection guard, and is
+  documented as not byte-faithful.
+- **Manifest last, schema first.** A SHA-256 is only known once an entry has been written, so the
+  manifest is the final data entry; `SHA256SUMS` follows it and also covers `manifest.json`. A
+  manifest-first layout would need a second database pass for no benefit.
+- **Streaming, keyset, sequential.** Each entity is read twice — once for JSON, once for CSV — in
+  500-row `id` batches (`cursor`/`skip: 1`, never `OFFSET`), and written through a deflate stream with
+  back-pressure on both the compressor and the socket. Nothing is materialised per table and nothing
+  is buffered to hash it; a cancelled download stops the reads at the next batch.
+- **No ZIP64.** The in-repo writer (`src/lib/zip.ts`, `node:zlib` only) emits deflated entries with
+  data descriptors and rejects archives beyond the 32-bit limits. That is the honest boundary for a
+  3–15 person instance; a larger workspace is told to use `pg_dump`.
+- **Test-only restore.** Production restore remains the `pg_dump` runbook; P0 item 2's acceptance
+  criterion is proven by an integration suite that exports a seeded workspace, truncates the
+  database, rebuilds it from the archive alone (`test/support/custody-restore.ts`, driven by
+  `schema.json` rather than by API code) and compares every table row for row.
+- **Exclusions are structural.** `Session` and `PasswordResetToken` are absent from the registry, so
+  they cannot be exported by accident; `User.passwordHash` is included on purpose, which the API
+  docs, the user guide and the admin page all state plainly.
+- **Exports are not audited.** Recording an export would make the archive's row count depend on
+  itself and grow the trail on every read. A single structured log line records actor, counts, bytes
+  and duration — never row contents.
 
 ### Module system
 

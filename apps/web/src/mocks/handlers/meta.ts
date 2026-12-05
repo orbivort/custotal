@@ -22,12 +22,17 @@ const DEFAULT_STAGES: Stage[] = [
 ];
 
 export const metaHandlers = [
+  // Stands in for a development instance: mock mode only ever runs under the dev
+  // server or in the backend-free demo build. The release version is injected at
+  // build time from the workspace-root manifest — the same file a real
+  // /api/health reads — so the sidebar imprint cannot report a stale version or
+  // claim a production environment that does not exist here.
   http.get('/api/health', () =>
     json({
       orgName: 'Custotal',
-      version: '0.1.0',
-      environment: 'production',
-      hostname: 'crm.custotal.local',
+      version: __APP_VERSION__,
+      environment: 'development',
+      hostname: 'localhost',
       allowPasswordReset: true,
       setupRequired: false,
     }),

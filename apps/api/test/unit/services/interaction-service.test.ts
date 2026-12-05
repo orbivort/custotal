@@ -26,6 +26,8 @@ vi.mock('../../../src/db.ts', () => ({
     task: {
       findFirst: vi.fn(),
     },
+    auditEvent: { create: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
 
@@ -53,6 +55,8 @@ interface PrismaMock {
   account: { findFirst: ReturnType<typeof vi.fn> };
   opportunity: { findFirst: ReturnType<typeof vi.fn> };
   task: { findFirst: ReturnType<typeof vi.fn> };
+  auditEvent: { create: ReturnType<typeof vi.fn> };
+  $transaction: ReturnType<typeof vi.fn>;
 }
 
 const db = prisma as unknown as PrismaMock;
@@ -87,6 +91,7 @@ function interactionRow(overrides: Partial<InteractionRow> = {}): InteractionRow
 
 beforeEach(() => {
   vi.clearAllMocks();
+  db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
   db.interaction.count.mockResolvedValue(0);
   db.interaction.findMany.mockResolvedValue([]);
   db.interaction.findFirst.mockResolvedValue(null);

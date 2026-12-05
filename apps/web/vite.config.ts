@@ -15,7 +15,9 @@ const envDir = fileURLToPath(new URL('../..', import.meta.url));
 
 // The workspace root manifest is the single source of truth for the app version
 // (the same file the API's /api/health payload reads). It is read at config time
-// and injected into index.html so the <title> can never drift from a release.
+// and injected into index.html so the <title> can never drift from a release,
+// and defined as `__APP_VERSION__` for the modules that cannot read the manifest
+// at runtime — the MSW /api/health handler behind mock mode.
 const { version: appVersion } = JSON.parse(
   readFileSync(new URL('../../package.json', import.meta.url), 'utf-8'),
 ) as { version: string };
@@ -63,6 +65,11 @@ export default defineConfig(({ mode }) => {
     // keys are inlined into the bundle (the default `envPrefix`); everything else
     // in that file belongs to the API and stays out of the client.
     envDir,
+
+    // Statically inlined wherever it is referenced. Point-query modules (the
+    // mock /api/health handler) get the release version from here rather than a
+    // hand-maintained literal, which is how the imprint drifted before.
+    define: { __APP_VERSION__: JSON.stringify(appVersion) },
 
     plugins: [appVersionPlugin(), react(), tailwindcss()],
 

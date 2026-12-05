@@ -1,7 +1,17 @@
 import { http } from 'msw';
-import type { Role, Stage, StageClassification, User } from '@custotal/contracts/domain';
+import type {
+  AuditEvent,
+  AuditTrailPayload,
+  Role,
+  Stage,
+  StageClassification,
+  User,
+} from '@custotal/contracts/domain';
+import { isAuditAction, isAuditEntity } from '@custotal/contracts/validation';
 import { ALL_ROLES } from '../../lib/rbac';
 import { isValidEmail } from '../../lib/validation';
+import { custodyArchive, custodySummary } from '../custodyExport';
+import { recordAudit } from '../db/audit';
 import { getDB, persist } from '../db/store';
 import { adminGate, err, genId, json, nowISO } from './helpers';
 
@@ -55,6 +65,12 @@ export const adminHandlers = [
 
     const user: User = { id: genId('u'), name, email, role };
     db.users.push(user);
+    recordAudit({
+      action: 'create',
+      entity: 'user',
+      entityId: user.id,
+      after: { ...user, inviteSent: true },
+    });
     persist();
     // The real backend emails a set-password invitation; the mock always
     // reports a successful send (no SMTP concept in the browser mock).
@@ -99,6 +115,13 @@ export const adminHandlers = [
     if (details.length)
       return err(400, 'validation', 'Please correct the highlighted fields.', details);
 
+    recordAudit({
+      action: 'update',
+      entity: 'user',
+      entityId: next.id,
+      before: { ...existing },
+      after: next,
+    });
     db.users[index] = next;
     persist();
     return json(next);
@@ -125,6 +148,7 @@ export const adminHandlers = [
       );
     }
     db.users.splice(index, 1);
+    recordAudit({ action: 'delete', entity: 'user', entityId: target.id, before: target });
     persist();
     return json({ ok: true });
   }),
@@ -171,6 +195,7 @@ export const adminHandlers = [
       classification,
     };
     db.stages.push(stage);
+    recordAudit({ action: 'create', entity: 'stage', entityId: stage.id, after: stage });
     persist();
     return json(stage, 201);
   }),
@@ -213,6 +238,13 @@ export const adminHandlers = [
     if (details.length)
       return err(400, 'validation', 'Please correct the highlighted fields.', details);
 
+    recordAudit({
+      action: 'update',
+      entity: 'stage',
+      entityId: next.id,
+      before: { ...existing },
+      after: next,
+    });
     db.stages[index] = next;
     persist();
     return json(next);
@@ -235,6 +267,7 @@ export const adminHandlers = [
     }
     db.stages.splice(index, 1);
     reindexStages(db);
+    recordAudit({ action: 'delete', entity: 'stage', entityId: stage.id, before: stage });
     persist();
     return json({ ok: true });
   }),
@@ -252,9 +285,16 @@ export const adminHandlers = [
     const nextIds = [...orderedIds].sort().join('|');
     if (currentIds !== nextIds)
       return err(400, 'validation', 'Stage list does not match the current pipeline.');
+    const before = db.stages.map((s) => ({ ...s }));
     orderedIds.forEach((id, index) => {
       const stage = db.stages.find((s) => s.id === id);
       if (stage) stage.order = index;
+    });
+    recordAudit({
+      action: 'reorder',
+      entity: 'stage',
+      before: { stages: before },
+      after: { stages: [...db.stages].sort((a, b) => a.order - b.order) },
     });
     persist();
     return json({ items: [...db.stages].sort((a, b) => a.order - b.order) });
@@ -281,9 +321,17 @@ export const adminHandlers = [
     const db = getDB();
     const contact = db.contacts.find((c) => c.id === params.id);
     if (!contact || !contact.deletedAt) return err(404, 'not_found', 'Deleted contact not found.');
+    const before = { ...contact, accountLinks: contact.accountLinks.map((l) => ({ ...l })) };
     contact.deletedAt = undefined;
     contact.updatedAt = nowISO();
     contact.updatedBy = admin.id;
+    recordAudit({
+      action: 'restore',
+      entity: 'contact',
+      entityId: contact.id,
+      before,
+      after: contact,
+    });
     persist();
     return json(contact);
   }),
@@ -294,9 +342,17 @@ export const adminHandlers = [
     const db = getDB();
     const account = db.accounts.find((a) => a.id === params.id);
     if (!account || !account.deletedAt) return err(404, 'not_found', 'Deleted account not found.');
+    const before = { ...account };
     account.deletedAt = undefined;
     account.updatedAt = nowISO();
     account.updatedBy = admin.id;
+    recordAudit({
+      action: 'restore',
+      entity: 'account',
+      entityId: account.id,
+      before,
+      after: account,
+    });
     persist();
     return json(account);
   }),
@@ -321,6 +377,7 @@ export const adminHandlers = [
       );
     }
     db.contacts.splice(index, 1);
+    recordAudit({ action: 'purge', entity: 'contact', entityId: contact.id, before: contact });
     persist();
     return json({ ok: true });
   }),
@@ -346,7 +403,187 @@ export const adminHandlers = [
       );
     }
     db.accounts.splice(index, 1);
+    recordAudit({ action: 'purge', entity: 'account', entityId: account.id, before: account });
     persist();
     return json({ ok: true });
   }),
+
+  // ---- Audit trail ------------------------------------------------------
+  http.get('/api/admin/audit', ({ request }) => {
+    const admin = adminGate();
+    if (admin instanceof Response) return admin;
+    const filtered = readAuditFilters(request);
+    if (filtered instanceof Response) return filtered;
+
+    const params = new URL(request.url).searchParams;
+    const page = Math.max(1, Number(params.get('page') ?? 1) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(params.get('pageSize') ?? 25) || 25));
+    const total = filtered.events.length;
+    const start = (page - 1) * pageSize;
+    const payload: AuditTrailPayload = {
+      items: filtered.events.slice(start, start + pageSize),
+      total,
+      page,
+      pageSize,
+    };
+    return json(payload);
+  }),
+
+  http.get('/api/admin/audit/export', ({ request }) => {
+    const admin = adminGate();
+    if (admin instanceof Response) return admin;
+    const filtered = readAuditFilters(request);
+    if (filtered instanceof Response) return filtered;
+
+    const format = new URL(request.url).searchParams.get('format') ?? 'json';
+    if (format !== 'csv' && format !== 'json') {
+      return err(400, 'validation', 'Format must be "csv" or "json".', [
+        { field: 'format', message: 'Format must be "csv" or "json".' },
+      ]);
+    }
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const body =
+      format === 'csv'
+        ? auditCsv(filtered.events)
+        : JSON.stringify({ exportedAt: new Date().toISOString(), events: filtered.events });
+    return new Response(body, {
+      status: 200,
+      headers: {
+        'Content-Type':
+          format === 'csv' ? 'text/csv; charset=utf-8' : 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="custotal-audit-${stamp}.${format}"`,
+      },
+    });
+  }),
+
+  // ---- Custody export ---------------------------------------------------
+  http.get('/api/admin/export', () => {
+    const admin = adminGate();
+    if (admin instanceof Response) return admin;
+    return json(custodySummary(getDB()));
+  }),
+
+  http.get('/api/admin/export/archive', async () => {
+    const admin = adminGate();
+    if (admin instanceof Response) return admin;
+    const archive = await custodyArchive(getDB(), admin);
+    return new Response(archive.blob, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/zip',
+        'Content-Disposition': `attachment; filename="${archive.filename}"`,
+        'Cache-Control': 'no-store',
+      },
+    });
+  }),
 ];
+
+const AUDIT_CSV_HEADERS = [
+  'timestamp',
+  'actorName',
+  'actorEmail',
+  'actorId',
+  'action',
+  'entity',
+  'entityId',
+  'requestId',
+  'ip',
+  'before',
+  'after',
+] as const;
+
+const CSV_FORMULA_PREFIX = /^[=+\-@\t\r]/;
+
+function csvCell(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const raw =
+    typeof value === 'string'
+      ? value
+      : typeof value === 'object'
+        ? JSON.stringify(value)
+        : String(value);
+  const guarded = CSV_FORMULA_PREFIX.test(raw) ? `'${raw}` : raw;
+  return /[",\r\n]/.test(guarded) ? `"${guarded.replace(/"/g, '""')}"` : guarded;
+}
+
+function auditCsv(events: AuditEvent[]): string {
+  const lines = [AUDIT_CSV_HEADERS.map(csvCell).join(',')];
+  for (const event of events) {
+    lines.push(
+      [
+        event.timestamp,
+        event.actorName,
+        event.actorEmail,
+        event.actorId,
+        event.action,
+        event.entity,
+        event.entityId,
+        event.requestId,
+        event.ip,
+        event.before,
+        event.after,
+      ]
+        .map(csvCell)
+        .join(','),
+    );
+  }
+  return `${lines.join('\r\n')}\r\n`;
+}
+
+interface AuditBound {
+  at: number;
+  /** Date-only upper bound: "through the end of that day". */
+  exclusive: boolean;
+}
+
+function parseAuditBound(raw: string | null, end: boolean): AuditBound | null | undefined {
+  if (!raw) return undefined;
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+  const at = new Date(dateOnly ? `${raw}T00:00:00.000Z` : raw).getTime();
+  if (Number.isNaN(at)) return null;
+  return { at: dateOnly && end ? at + 86_400_000 : at, exclusive: dateOnly && end };
+}
+
+/** Mirrors the API: unknown filters are a 400, never silently ignored. */
+function readAuditFilters(request: Request): { events: AuditEvent[] } | Response {
+  const params = new URL(request.url).searchParams;
+  const entity = params.get('entity');
+  if (entity && !isAuditEntity(entity)) {
+    return err(400, 'validation', 'Unknown audit entity.', [
+      { field: 'entity', message: 'Unknown audit entity.' },
+    ]);
+  }
+  const action = params.get('action');
+  if (action && !isAuditAction(action)) {
+    return err(400, 'validation', 'Unknown audit action.', [
+      { field: 'action', message: 'Unknown audit action.' },
+    ]);
+  }
+  const from = parseAuditBound(params.get('from'), false);
+  if (from === null) {
+    return err(400, 'validation', 'From must be an ISO date or date-time.', [
+      { field: 'from', message: 'From must be an ISO date or date-time.' },
+    ]);
+  }
+  const to = parseAuditBound(params.get('to'), true);
+  if (to === null) {
+    return err(400, 'validation', 'To must be an ISO date or date-time.', [
+      { field: 'to', message: 'To must be an ISO date or date-time.' },
+    ]);
+  }
+  const actorId = params.get('actorId');
+
+  const events = getDB()
+    .auditEvents.filter((event) => {
+      if (entity && event.entity !== entity) return false;
+      if (action && event.action !== action) return false;
+      if (actorId && event.actorId !== actorId) return false;
+      const at = new Date(event.timestamp).getTime();
+      if (from && at < from.at) return false;
+      if (to && (to.exclusive ? at >= to.at : at > to.at)) return false;
+      return true;
+    })
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp) || b.id.localeCompare(a.id));
+
+  return { events };
+}

@@ -18,6 +18,8 @@
 // - Each batch scans the referencing tables once with a set-based `groupBy` over
 //   the page's ids.
 import type { PrismaClient } from '../generated/prisma/client.ts';
+import { recordAudit } from '../lib/audit.ts';
+import { runWithRequestContext } from '../lib/request-context.ts';
 
 /** Soft-deleted records are kept for this many days before the purge removes them. */
 export const SOFT_DELETE_RETENTION_DAYS = 30;
@@ -244,6 +246,24 @@ export async function purgeExpiredRecords(
     async (ids) => (await prisma.interaction.deleteMany({ where: { id: { in: ids } } })).count,
     batchSize,
   );
+
+  // One system event per run that actually removed something; a run that found
+  // nothing to purge writes nothing, so the trail stays a record of changes.
+  if (purged > 0) {
+    await runWithRequestContext({ requestId: 'maintenance:purge', ip: null, actor: null }, () =>
+      prisma.$transaction(async (tx) => {
+        await recordAudit(tx, {
+          action: 'purge',
+          entity: 'system',
+          after: {
+            purged,
+            retentionDays,
+            cutoff: cutoff.toISOString(),
+          },
+        });
+      }),
+    );
+  }
 
   return purged;
 }

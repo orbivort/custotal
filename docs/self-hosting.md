@@ -546,6 +546,12 @@ Then sign in and confirm that:
 
 ## Backups
 
+**Custody export is not a backup.** Admin → Custody export is an on-demand, admin-only ZIP of every
+table in open formats, with `schema.json`, a manifest and `SHA256SUMS`; it is the exit artifact (and
+can be replayed into an empty database), not an operational backup. It cannot be scheduled, is never
+written to `BACKUP_DIR`, and does not replace the restore drill below. Keep the daily dump as the
+recovery path and the export as the proof that leaving is possible.
+
 The backend image deliberately does not ship `pg_dump`, so the dump is produced **inside** the `db`
 container and copied out. `pnpm docker:backup` wraps both steps and prunes dumps older than
 `BACKUP_RETENTION_DAYS`:
@@ -577,6 +583,16 @@ own environment before relying on these backups in production.
 
 Soft-deleted records are purged after 30 days. The backend schedules this in-process; to use an
 external scheduler instead, set `MAINTENANCE_PURGE_ENABLED=false` and run `pnpm purge` on a timer.
+That purge never touches `AuditEvent`.
+
+**Audit trail growth.** Every mutation appends one `AuditEvent` row (about 0.5–2 KB, depending on
+the size of the before/after snapshots). The table is append-only and has no retention: it is not
+pruned by the 30-day purge and there is no supported command to truncate it. Size it with the
+mutation rate — a 10-person team making a few hundred changes a day adds a few hundred megabytes a
+year — and treat it like any other customer data in the backup and restore procedure. Because the
+migration installs a `BEFORE UPDATE OR DELETE` trigger, deleting rows requires disabling the
+trigger; do not do this to "clean up" the trail, and never ship a dump that lacks it (verify the
+trigger exists after a restore with `\d+ "AuditEvent"`).
 
 For a from-source install, run `pg_dump` against the database container directly and keep the dump on
 the host, then follow the same
