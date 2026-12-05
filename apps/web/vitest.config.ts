@@ -9,6 +9,12 @@
 // (`pnpm --filter @custotal/web test:coverage`). A `--project frontend` run
 // from the workspace root is reported through the root block instead — see
 // vitest.config.ts for why the two cannot share one pattern.
+//
+// CI therefore runs the ROOT script (`pnpm test:frontend:coverage`), not this
+// package's: paths here are package-relative, so the lcov would say
+// `SF:src/App.tsx` and Codecov would look for that file at the repository root.
+// The root run emits `SF:apps/web/src/App.tsx`, which is what codecov.yml's
+// `frontend` flag expects.
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 

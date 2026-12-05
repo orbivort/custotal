@@ -259,6 +259,13 @@ Integration files run sequentially because they share one database. Coverage is 
 `apps/api/test/support/vitest-shared.ts` and imported by each API tier config; the contracts project
 carries its own thresholds because it has no test database or setup to share.
 
+CI reports coverage for the two applications to Codecov as two flags over one commit — `backend`
+(`@custotal/api test:coverage`, all three API tiers, uploaded from the integration job) and
+`frontend` (`pnpm test:frontend:coverage`, uploaded from the unit job). Both runs start from the
+workspace root so the `SF:` entries are workspace-relative; `codecov.yml` declares the flags, merges
+them into one project status and waits for both uploads before posting. Contracts coverage is
+enforced locally by its own thresholds but is not uploaded.
+
 ## Deployment shape
 
 The API assumes a **single process instance** at this stage (in-memory rate limiting, in-process

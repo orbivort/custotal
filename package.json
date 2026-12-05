@@ -67,6 +67,7 @@
     "test:coverage": "vitest run --coverage",
     "test:contracts": "vitest run --project contracts",
     "test:frontend": "vitest run --project frontend",
+    "test:frontend:coverage": "vitest run --project frontend --coverage",
     "test:api": "vitest run --project api-unit --project api-integration --project api-e2e",
     "test:api:unit": "vitest run --project api-unit",
     "test:api:integration": "vitest run --project api-integration",
