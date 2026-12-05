@@ -51,7 +51,7 @@ catalog:
 
   # Build chain. Vite's major is pinned to the version the Vitest overrides and
   # the Rolldown config are written against.
-  vite: ^8.4.0
+  vite: ^8.4.1
   '@vitejs/plugin-react': ^6.3.0
   tailwindcss: ^4.3.5
   '@tailwindcss/vite': ^4.3.5
@@ -74,8 +74,8 @@ catalog:
   eslint-plugin-react-hooks: ^7.1.1
   eslint-plugin-react-refresh: ^0.5.8
   eslint-plugin-security: ^4.2.1
-  prettier: ^3.10.1
-  stylelint: ^18.1.0
+  prettier: ^3.10.2
+  stylelint: ^18.2.0
   stylelint-config-standard: ^41.1.0
 
 # Enforce the catalog: a dependency listed above must be referenced as
@@ -199,10 +199,15 @@ overrides:
   # postcss-selector-parser <7.1.6 copy in the tree; stylelint 18 requires
   # ^7.2.1 directly, so only the patched line is resolved now and no override is
   # needed.
-  # GHSA-g3hv-75wg-m249 (DoS via globparts amplification): eslint@10.14.0 and
-  # @eslint/config-array@0.23.5 pin minimatch ^10.2.x, which cannot reach the
-  # fix (there is no patched 10.x), so the whole vulnerable line moves to 11.
-  'minimatch@<11.0.1': 11.0.4
+  # GHSA-g3hv-75wg-m249 (DoS via globparts amplification) covered the whole
+  # vulnerable minimatch 10.x line, which has no patched release, so the override
+  # moved it to 11. eslint@10.16.0, @eslint/config-array@0.23.7 and
+  # @typescript-eslint/typescript-estree@8.74.0 now all allow ^11.0.5 and no
+  # 10.x copy is left, but GHSA-3924-r96c-gp9w / CVE-2026-141514 (cache-key
+  # poisoning via a `__proto__` options key) affects 11.0.6-11.0.9 and is fixed
+  # in 11.0.10. The selector keeps every copy below the patch on the patched
+  # 11.x head and leaves 11.0.11+ (and any future 12.x) alone.
+  'minimatch@<11.0.10': 11.0.10
   # GHSA-mrhx-c7xc-m3w5 (memory exhaustion on constrained collections):
   # eslint-plugin-react-hooks@7.1.1 allows zod ^3.25.0 || ^4.0.0. The selector
   # only rewrites the 4.x copies, leaving any future zod 3.x dependency alone.

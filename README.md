@@ -21,6 +21,8 @@ It is single-tenant by design — not a platform, not a marketing suite, and not
 - **Search** — one box, grouped results across contacts, accounts and opportunities.
 - **CSV import** — admin wizard with column mapping, duplicate handling and a dry run.
 - **Access control** — email/password auth, database-backed sessions, server-side roles (admin / manager / rep), owner-scoped visibility.
+- **Audit trail** — every write, sign-in and admin action appends a record written in the same transaction as the change it describes: who, when, from which address, to which record, and the before/after state.
+- **Custody export** — downloads the whole workspace as one ZIP: every entity as a JSON file and as a CSV
 - **Operations** — `/health` probes, rate limiting, backup and purge scripts, restore runbook.
 
 **Stack:** Node 24 · Express 5 · Prisma 7 · PostgreSQL 18 · pino / React 19 · Vite 8 · React Router 8 · Tailwind CSS 4 / TypeScript strict · Vitest · pnpm workspaces.

@@ -46,6 +46,16 @@ before upgrading.
   still use `pg_dump`. Exports are streamed rather than written to disk, are not added to the audit
   trail, and are capped at 4 GiB.
 
+### Security
+
+- `minimatch` 11.0.9 → 11.0.10 (dev-only, via ESLint and its TypeScript parser) — fixes a
+  `__proto__` key in the options object being counted as weightless, so a matcher compiled from
+  attacker-supplied options is filed under the same cache key as an option-less one and a later
+  trusted call with that pattern can return the wrong answer
+  ([GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w)). The package is reached
+  only by `eslint`, `@eslint/config-array` and `@typescript-eslint/typescript-estree` on the lint
+  path and is never imported by the API or the web app at runtime.
+
 ## [2.0.0] - 2026-12-04
 
 ### Added
