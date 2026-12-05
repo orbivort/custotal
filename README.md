@@ -63,16 +63,64 @@ Notes:
 
 ## Docker
 
-Docker is the only prerequisite — Node and pnpm are not needed on the host.
+Docker is the only prerequisite — it runs Custotal as a few containers: `db` (the database), `api` (the server), `web` (the site you open) and `migrate` (prepares the database, then stops). Node, pnpm and PostgreSQL are not needed on the host.
+
+**1. Configure.** Copy the settings template and give `POSTGRES_PASSWORD` a real, URL-safe value (letters, digits, `.`, `-`, `_`; the template `CHANGE_ME` is refused). This is the database password, not your sign-in password.
 
 ```bash
-cp .env.docker.example .env.docker    # set POSTGRES_PASSWORD at minimum
-pnpm docker:up                        # workspace served on http://localhost:8080
-
-docker compose -f docker/compose.yaml --env-file .env.docker exec -e ADMIN_EMAIL=you@example.com api node scripts/create-admin.ts
+cp .env.docker.example .env.docker    # PowerShell: Copy-Item .env.docker.example .env.docker
 ```
 
-A one-shot `migrate` service applies pending migrations before the API starts. The stack reads `.env.docker` only, never `.env`. Tagged builds publish `ghcr.io/orbivort/custotal-backend` and `ghcr.io/orbivort/custotal-frontend`; set `CUSTOTAL_TAG=v1.0.0` in `.env.docker` to pull a release instead of building. To use an external database, set `DATABASE_URL_OVERRIDE`. See [`docs/self-hosting.md`](docs/self-hosting.md) for configuration, backups and upgrades.
+The stack reads `.env.docker` only, never the developer `.env`.
+
+**2. Start.** From the repository root:
+
+```bash
+docker compose -f docker/compose.yaml --env-file .env.docker up -d --build
+```
+
+The first run builds the images and takes several minutes. `migrate` showing `exited (0)` is expected. Open <http://localhost:8083> (`CUSTOTAL_HTTP_PORT`; Docker's fallback is 8080).
+
+**3. Create the first administrator.** There is no sign-up page:
+
+```bash
+docker compose -f docker/compose.yaml --env-file .env.docker exec \
+  -e ADMIN_EMAIL=you@example.com api \
+  node scripts/create-admin.ts
+```
+
+The command prints a temporary password once; change it at first sign-in.
+
+**Manage the stack.** Each command below begins with `docker compose -f docker/compose.yaml --env-file .env.docker`; only the ending is shown.
+
+| Task                            | Ending    |
+| ------------------------------- | --------- |
+| Start or restart                | `up -d`   |
+| Status                          | `ps`      |
+| Follow logs                     | `logs -f` |
+| Stop, keeping data              | `stop`    |
+| Remove containers, keeping data | `down`    |
+| Erase containers and data       | `down -v` |
+
+`down -v` destroys the database. With Node and pnpm installed, `pnpm docker:up`, `docker:ps`, `docker:logs` and `docker:down` run the same commands.
+
+**Run a released build.** The stack builds locally by default (`CUSTOTAL_TAG=local`). To run an official release, set both lines in `.env.docker`, then pull and start:
+
+```dotenv
+CUSTOTAL_REGISTRY=ghcr.io/orbivort/
+CUSTOTAL_TAG=v1.0.0
+```
+
+```bash
+docker compose -f docker/compose.yaml --env-file .env.docker pull
+docker compose -f docker/compose.yaml --env-file .env.docker up -d
+```
+
+Keep the `v`: there is no `latest` tag, and an upgrade is a tag change plus these two commands. `migrate` applies database changes. Private registry packages may need `docker login ghcr.io` once.
+
+**Back up.** `docker compose -f docker/compose.yaml --env-file .env.docker --profile backup up -d` writes a verified daily dump to `backups/` (30-day retention); keep a copy off the machine. See [Backups](docs/self-hosting.md#backups).
+
+Before going live, complete the required deployment settings in [Configuration](#configuration). Builds, TLS, upgrades and troubleshooting: [`docs/self-hosting.md`](docs/self-hosting.md).
 
 ## Configuration
 
@@ -90,19 +138,24 @@ A deployment must set:
 
 ## Commands
 
-| Task                       | Command                                                            |
-| -------------------------- | ------------------------------------------------------------------ |
-| Both dev servers           | `pnpm dev`                                                         |
-| Production build           | `pnpm build`                                                       |
-| Quality gate               | `pnpm check` (see [CONTRIBUTING.md](CONTRIBUTING.md#quality-gate)) |
-| All tests                  | `pnpm test`                                                        |
-| Apply database migrations  | `pnpm db:migrate`                                                  |
-| Create the first admin     | `pnpm db:create-admin`                                             |
-| Back up the database       | `pnpm docker:backup`                                               |
-| Purge soft-deleted records | `pnpm purge`                                                       |
-| Docker start / stop / logs | `pnpm docker:up` · `pnpm docker:down` · `pnpm docker:logs`         |
+| Task                        | Command                                                            |
+| --------------------------- | ------------------------------------------------------------------ |
+| Both dev servers            | `pnpm dev`                                                         |
+| Production build            | `pnpm build`                                                       |
+| Quality gate                | `pnpm check` (see [CONTRIBUTING.md](CONTRIBUTING.md#quality-gate)) |
+| All tests                   | `pnpm test`                                                        |
+| Apply database migrations   | `pnpm db:migrate`                                                  |
+| Create the first admin      | `pnpm db:create-admin`                                             |
+| Preflight a deployment      | `pnpm run doctor` (`run` is required; pnpm has its own `doctor`)   |
+| Back up the database        | `pnpm docker:backup`                                               |
+| Schedule dumps in the stack | `pnpm docker:backup:up` · `logs` · `stop`                          |
+| Prove a dump restores       | `pnpm drill:restore --backup`                                      |
+| Purge soft-deleted records  | `pnpm purge`                                                       |
+| Docker start / stop / logs  | `pnpm docker:up` · `pnpm docker:down` · `pnpm docker:logs`         |
 
-See the [restore procedure](apps/api/docs/restore-procedure.md) before relying on backups.
+Read the [restore procedure](apps/api/docs/restore-procedure.md) before relying on backups, and the
+[upgrade & rollback runbook](apps/api/docs/upgrade-procedure.md) before changing an image tag. Drills
+are recorded in the [quarterly drill log](docs/restore-drill-log.md).
 
 ## Documentation
 
@@ -110,6 +163,8 @@ See the [restore procedure](apps/api/docs/restore-procedure.md) before relying o
 - [Architecture](docs/architecture.md) — middleware order, error envelope, data model.
 - [Self-hosting](docs/self-hosting.md) — configuration, deployment, backups, upgrades.
 - [API reference](docs/api.md) — REST endpoints and error envelope.
+- [Upgrade & rollback runbook](apps/api/docs/upgrade-procedure.md) — tag-keyed upgrade and rollback.
+- [Restore drill log](docs/restore-drill-log.md) — quarterly evidence that a backup restores.
 - [Known limitations](apps/api/docs/operations-notes.md) — deliberate constraints and deferred work.
 - [Changelog](CHANGELOG.md)
 

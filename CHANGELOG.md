@@ -11,6 +11,29 @@ on people who run and use Custotal, not the internal commit history. An entry th
 interface existing installations or scripts depend on is prefixed with **BREAKING**; read those
 before upgrading.
 
+## [Unreleased]
+
+### Added
+
+- **Backups that schedule themselves** — an optional Compose service (`backup` profile, started with
+  `pnpm docker:backup:up`) takes a full dump every `BACKUP_INTERVAL_HOURS`, verifies the archive before
+  it becomes visible, prunes by `BACKUP_RETENTION_DAYS`, retries a failed cycle after
+  `BACKUP_RETRY_SECONDS`, and reports unhealthy when the newest dump is older than
+  `BACKUP_MAX_AGE_HOURS`. Dumps land in the host `backups/` directory, outside the Docker volume, so
+  `docker compose down -v` cannot delete them. The default `pnpm docker:up` still starts four services,
+  and the existing host-cron path (`pnpm docker:backup`) is unchanged.
+- **`pnpm run doctor` preflight** — one read-only command that checks the toolchain versions, the
+  environment file, database password strength and URL safety, the secure-cookie/public-origin
+  agreement, the published port, database reachability and PostgreSQL 18+, disk headroom and the age of
+  the newest backup. Every finding names the fix; `--strict` turns warnings into a release-gate failure.
+- **A restore drill that produces evidence** — `pnpm drill:restore` restores a dump into a scratch
+  database, compares every table's row count and one Contact record against the live database, cleans
+  up after itself, and prints a sign-off row. Records live in `docs/restore-drill-log.md`; an empty
+  database fails the drill because a schema-only restore proves nothing.
+- **A tag-keyed upgrade and rollback runbook** — pre-upgrade gate, verification list, a rollback
+  decision table (tag revert for additive migrations, restore-then-revert otherwise) and a per-release
+  ledger that answers "were those migrations destructive?" before an incident.
+
 ## [2.1.0] - 2026-12-05
 
 ### Added

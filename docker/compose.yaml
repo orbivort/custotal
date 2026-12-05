@@ -20,6 +20,12 @@
 #   docker/compose.dev.yaml     fully containerized dev stack with Compose Watch
 #   docker/compose.parity.yaml  these production images, run with dev env defaults
 #
+# The optional `backup` service at the bottom is NOT part of the default stack:
+# it lives under the `backup` profile, so `pnpm docker:up` still starts the four
+# services above and `pnpm docker:backup:up` adds the scheduler. It writes
+# verified dumps into the host `backups/` directory and prunes them by
+# BACKUP_RETENTION_DAYS; see docs/self-hosting.md#backups.
+#
 # For a production deployment set COOKIE_SECURE=true, point APP_PUBLIC_URL and
 # CORS_ORIGINS at your public origin, and terminate TLS in front of `web`.
 #
@@ -199,6 +205,75 @@ services:
       - '${CUSTOTAL_HTTP_PORT:-8080}:8080'
     depends_on:
       api:
+        condition: service_healthy
+
+  # Optional scheduled backup (Compose profile `backup`; `pnpm docker:backup:up`
+  # adds it, a plain `pnpm docker:up` still runs the four services above).
+  #
+  # It reuses the pinned database image because that is the only place this
+  # project ships a PostgreSQL 18 `pg_dump`/`pg_restore`: the API image
+  # deliberately has none, and its `tools` target is Debian 12-based where no
+  # PostgreSQL 18 client exists (a v15 `pg_dump` refuses an 18 server). No new
+  # artifact, no new SBOM entry, the same pin as `db`.
+  #
+  # Dumps go to the HOST directory bound at /backups (`BACKUP_HOST_DIR`, default
+  # `../backups` = the repository-root `backups/` folder the host-side
+  # `pnpm docker:backup` already writes to). A bind, not a Docker volume, so
+  # `docker compose down -v` cannot delete the backups and `pnpm doctor` /
+  # `pnpm drill:restore` can read them without `docker cp`. On Linux Docker
+  # creates the directory root-owned if it does not exist yet: run
+  # `mkdir -p backups` first, or point BACKUP_HOST_DIR at a mounted disk. The
+  # dumps are still on the same host — copying them off-box remains the
+  # operator's job (docs/self-hosting.md#backups).
+  #
+  # The loop itself is scripts/backup-service.sh, bind-mounted read-only so the
+  # schedule, the dump verification and the retention window live in one
+  # reviewable file instead of a YAML string.
+  backup:
+    image: postgres:18-alpine
+    profiles: ['backup']
+    restart: unless-stopped
+    logging: *logging
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      # libpq variables, so no credential ever reaches argv (the same rule as
+      # scripts/docker-backup.ts). POSTGRES_PASSWORD is the one Compose already
+      # requires for `db`.
+      PGHOST: db
+      PGPORT: '5432'
+      PGUSER: ${POSTGRES_USER:-custotal}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.docker}
+      PGDATABASE: ${POSTGRES_DB:-custotal}
+      BACKUP_DIR: /backups
+      BACKUP_RETENTION_DAYS: '${BACKUP_RETENTION_DAYS:-30}'
+      BACKUP_INTERVAL_HOURS: '${BACKUP_INTERVAL_HOURS:-24}'
+      BACKUP_RETRY_SECONDS: '${BACKUP_RETRY_SECONDS:-300}'
+      # Healthcheck budget, not a loop setting: a dump older than this makes
+      # the container report unhealthy, which is how a wedged scheduler becomes
+      # visible in `docker compose ps` instead of only on the day it is needed.
+      BACKUP_MAX_AGE_HOURS: '${BACKUP_MAX_AGE_HOURS:-48}'
+    volumes:
+      - '${BACKUP_HOST_DIR:-../backups}:/backups'
+      - '../scripts/backup-service.sh:/usr/local/bin/custotal-backup:ro'
+    entrypoint: ['/bin/sh', '/usr/local/bin/custotal-backup']
+    healthcheck:
+      # `$$` keeps the arithmetic for the shell; the value comes from the
+      # container's own BACKUP_MAX_AGE_HOURS. A `.part` dump is never matched,
+      # so an in-progress or failed dump cannot masquerade as a fresh backup.
+      test:
+        - CMD-SHELL
+        - 'find /backups -maxdepth 1 -name "custotal-*.dump" -type f -mmin -$$((BACKUP_MAX_AGE_HOURS * 60)) -print -quit | grep -q .'
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      # A first dump of a large database must not fail the container's own
+      # start-up window; the healthcheck only has to be true before an operator
+      # relies on it. Kept at or below the wrapper's --wait-timeout so
+      # `pnpm docker:backup:up` waits long enough to report the first dump.
+      start_period: 300s
+    depends_on:
+      db:
         condition: service_healthy
 
 volumes:
