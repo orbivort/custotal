@@ -22,7 +22,7 @@
 #     the mock worker for no benefit.
 #
 # One-time setup, all of it outside this workflow:
-#   - `wrangler pages project create custotal-demo --production-branch main`
+#   - `wrangler pages project create custotal --production-branch main`
 #     (the project name is repeated in the deploy step below; change both at once)
 #   - repository secrets CLOUDFLARE_API_TOKEN (Pages: Edit permission) and
 #     CLOUDFLARE_ACCOUNT_ID
@@ -116,4 +116,4 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: pnpm dlx wrangler@4 pages deploy apps/web/dist --project-name custotal-demo --branch main
+        run: pnpm dlx wrangler@4 pages deploy apps/web/dist --project-name custotal --branch main
