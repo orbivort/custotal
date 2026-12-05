@@ -98,6 +98,19 @@ environment-specific value a released SPA carries. Dependabot watches both
 Dockerfiles (`apps/api`, `apps/web` in `.github/dependabot.yml`) and the compose
 images (`/docker`), so a pinned version does not go stale unnoticed.
 
+Two properties of that Node base are normalized at build time rather than inherited, because both
+otherwise outlive the pin:
+
+- `os-deps` in `apps/api/Dockerfile` runs `apt-get upgrade`. A version-pinned
+  `node:<x.y.z>-bookworm-slim` freezes its Debian packages at the day that Node patch was published,
+  and `pull: true` only re-resolves the manifest — it cannot pull a newer `perl-base`. Since the
+  release gate fails on CRITICAL findings that have a fix (see
+  [docs/self-hosting.md](../docs/self-hosting.md#verifying-a-published-image)), that staleness is a
+  failed release, and this layer is where it is absorbed.
+- The `runtime` and `tools` targets remove npm (`/usr/local/lib/node_modules/npm` plus its two bins).
+  Nothing in a published image runs it — installs use pnpm, migrations and operator scripts call the
+  Prisma CLI through `node` — so shipping it only widened the SBOM and the scan.
+
 The Node version is the one that must never drift: `pnpm check:toolchain` fails
 if `.nvmrc`, `engines.node`, `bake.hcl` and all three Dockerfile `ARG`s
 (`apps/api`, `apps/web`, `docker/dev.Dockerfile`) disagree.

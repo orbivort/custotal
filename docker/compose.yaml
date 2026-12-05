@@ -31,8 +31,9 @@
 # Only released tags are published — there is no `latest` — and one tag resolves
 # all three images, including the `<tag>-tools` variant below.
 #
-# Note on image names: the repositories are still `custotal-api` /
-# `custotal-web`. They are the *published* artifact names, and renaming them
+# Note on image names: the repositories are `custotal-backend` /
+# `custotal-frontend` (see docker/README.md → Image names). They are the
+# *published* artifact names, and renaming them
 # would break every existing self-hosted deployment's pinned CUSTOTAL_TAG, so
 # they intentionally do not follow the `apps/api` / `apps/web` source layout. The
 # compose SERVICE is named `api`, matching the app.

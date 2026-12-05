@@ -184,9 +184,11 @@ docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
 A failed `cosign verify` means the image is not the one this repository published — stop and
 investigate before deploying.
 
-The release job blocks on unfixed **CRITICAL** findings, so a published image is one that passed the
-scan before it was signed. Scanning the digest you are about to run is still worth doing: your own
-threat model and scanner database may be stricter than the pipeline's.
+The release job blocks on every **CRITICAL** finding that has a published fix — `--ignore-unfixed`
+only skips advisories upstream has not patched yet — so a published image is one that passed the scan
+before it was signed, and a failed scan means nothing was signed. Scanning the digest you are about to
+run is still worth doing: your own threat model and scanner database may be stricter than the
+pipeline's.
 
 ## Docker
 

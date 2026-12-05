@@ -7,6 +7,10 @@
 #                       (GPL-family) licenses on changed dependencies.
 #   audit             — weekly full-lockfile audit; scheduled so drift on main
 #                       (e.g. a newly disclosed CVE) is caught even without PRs.
+#   images            — weekly Trivy scan of the *published* release images.
+#                       `audit` covers the dependency tree; this covers what the
+#                       base images contribute (Debian packages, the bundled npm
+#                       tree), which is what goes stale between tags.
 #
 # Permissions follow least privilege: only CodeQL gets security-events: write.
 name: Security
@@ -89,3 +93,91 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Audit dependencies
         run: pnpm audit --audit-level=high
+
+  images:
+    name: Image scan (latest release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Weekly only. A published image cannot change, so what drifts is its
+    # content: a Debian package in the base image that has since received a
+    # security update, a bundled npm dependency with a new advisory. The release
+    # pipeline catches that at tag time — this job catches it while a patch
+    # release is still a choice rather than a surprise on release day.
+    if: github.event_name == 'schedule'
+    permissions:
+      contents: read
+      packages: read
+    env:
+      # Same floating scanner as release.yml, overridable with the same repository
+      # variable: a scan frozen at an old release cannot see this week's
+      # advisories, and the two gates must agree on what "CRITICAL" means.
+      TRIVY_IMAGE: ${{ vars.TRIVY_IMAGE || 'aquasec/trivy:latest' }}
+    steps:
+      - name: Resolve the latest release tag
+        id: latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # There is no floating tag to scan (release.yml publishes immutable
+          # tags only), so the newest Release is what identifies the artifact a
+          # self-hoster is most likely running.
+          tag="$(gh release view --json tagName --jq '.tagName')"
+          if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Latest release tag '${tag}' is not vX.Y.Z; refusing to scan an arbitrary ref."
+            exit 1
+          fi
+          echo "Scanning the images published for ${tag}."
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Scan the published images
+        env:
+          TAG: ${{ steps.latest.outputs.tag }}
+          REGISTRY: ghcr.io/${{ github.repository_owner }}
+        run: |
+          # Same gate and same mechanics as release.yml (tarball instead of the
+          # Docker socket, aggregate instead of abort on first failure), so a
+          # finding here means the next release would fail too.
+          set -uo pipefail
+
+          failed=0
+          scan() {
+            local ref="${1}" rc=0
+            echo "::group::${ref}"
+            if ! docker pull --quiet "${ref}" || ! docker save "${ref}" -o /tmp/image.tar; then
+              echo "::error::Could not resolve ${ref}; was the release published to this registry?"
+              echo "::endgroup::"
+              return 1
+            fi
+            docker run --rm -v /tmp/image.tar:/image.tar:ro "${TRIVY_IMAGE}" image \
+              --input /image.tar \
+              --scanners vuln \
+              --severity CRITICAL \
+              --ignore-unfixed \
+              --no-progress \
+              --exit-code 1 || rc=$?
+            rm -f /tmp/image.tar
+            echo "::endgroup::"
+            if [[ "${rc}" -ne 0 ]]; then
+              echo "::error::${ref} has CRITICAL findings with a fix available (scanner exit ${rc})."
+              return 1
+            fi
+          }
+
+          for ref in "${REGISTRY}/custotal-backend:${TAG}" \
+                     "${REGISTRY}/custotal-backend:${TAG}-tools" \
+                     "${REGISTRY}/custotal-frontend:${TAG}"; do
+            scan "${ref}" || failed=1
+          done
+
+          if [[ "${failed}" -ne 0 ]]; then
+            echo "::error::A published image no longer passes the CRITICAL scan; the next release would fail. Plan a patch release."
+            exit 1
+          fi
+          echo "The ${TAG} images still pass the CRITICAL scan."
