@@ -11,7 +11,7 @@ on people who run and use Custotal, not the internal commit history. An entry th
 interface existing installations or scripts depend on is prefixed with **BREAKING**; read those
 before upgrading.
 
-## [Unreleased]
+## [2.2.0] - 2026-12-06
 
 ### Added
 
@@ -319,6 +319,7 @@ control.
   attestation, and the dependency-review workflow blocks newly introduced high-severity advisories
   and copyleft licenses.
 
+[2.2.0]: https://github.com/orbivort/custotal/releases/tag/v2.2.0
 [2.1.0]: https://github.com/orbivort/custotal/releases/tag/v2.1.0
 [2.0.0]: https://github.com/orbivort/custotal/releases/tag/v2.0.0
 [1.0.4]: https://github.com/orbivort/custotal/releases/tag/v1.0.4
