@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from 'vite';
 import { defineConfig } from 'vite';
-import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -15,24 +14,11 @@ const envDir = fileURLToPath(new URL('../..', import.meta.url));
 
 // The workspace root manifest is the single source of truth for the app version
 // (the same file the API's /api/health payload reads). It is read at config time
-// and injected into index.html so the <title> can never drift from a release,
 // and defined as `__APP_VERSION__` for the modules that cannot read the manifest
 // at runtime — the MSW /api/health handler behind mock mode.
 const { version: appVersion } = JSON.parse(
   readFileSync(new URL('../../package.json', import.meta.url), 'utf-8'),
 ) as { version: string };
-
-// Replaces the __APP_VERSION__ placeholder in index.html. A non-percent token is
-// used deliberately: Vite's built-in HTML env replacement owns /%VAR%/ syntax.
-function appVersionPlugin(): Plugin {
-  return {
-    name: 'custotal:app-version',
-    transformIndexHtml: {
-      order: 'pre',
-      handler: (html) => html.replaceAll('__APP_VERSION__', appVersion),
-    },
-  };
-}
 
 // Deployment sub-path the bundle is served from. A root deployment (the
 // Cloudflare Pages demo, a custom domain, the self-hosted container) leaves
@@ -72,7 +58,7 @@ export default defineConfig(({ mode }) => {
     // hand-maintained literal, which is how the imprint drifted before.
     define: { __APP_VERSION__: JSON.stringify(appVersion) },
 
-    plugins: [appVersionPlugin(), react(), tailwindcss()],
+    plugins: [react(), tailwindcss()],
 
     server: {
       // Bind to 0.0.0.0 so the dev server is reachable from Docker and remote hosts.

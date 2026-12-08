@@ -33,6 +33,25 @@ vi.mock('../features/tasks/tasksApi', () => ({ getTaskSummary: h.getTaskSummary 
 
 const USER: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
 
+/** Tailwind's `xl`: the breakpoint where the rail becomes a column. */
+const DESKTOP_QUERY = '(min-width: 80rem)';
+
+/**
+ * jsdom ships no `matchMedia`, so the shell's rail mode is chosen by the stub:
+ * `true` renders the desktop column, `false` the tablet's icon rail with its
+ * temporary overlay.
+ */
+function stubDesktopRail(isColumn: boolean): void {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === DESKTOP_QUERY ? isColumn : false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  }));
+}
+
 const INSTANCE_INFO: InstanceInfo = {
   orgName: 'Custotal',
   version: '0.1.0',
@@ -74,6 +93,12 @@ describe('AppLayout', () => {
     vi.clearAllMocks();
     // The rail preference is persisted, so it must not leak between cases.
     window.localStorage.clear();
+    // Every case starts as the desktop column unless it says otherwise.
+    stubDesktopRail(true);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('renders the routed child inside a main landmark', () => {
@@ -162,6 +187,22 @@ describe('AppLayout', () => {
   it('renders the sidebar imprint from the instance probe', () => {
     renderLayout();
 
-    expect(screen.getByText('Custotal v0.1.0')).toBeInTheDocument();
+    expect(screen.getByText('v0.1.0')).toBeInTheDocument();
+  });
+
+  it('opens the labels in place on the tablet rail, without touching the preference', () => {
+    // Below `xl` the rail is drawn icon-only, so its foot control has to reveal
+    // the labels as a temporary overlay: the preference belongs to the desktop
+    // column, and a tablet must not remember a 240px plate over its content.
+    stubDesktopRail(false);
+    renderLayout();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }));
+
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(window.localStorage.getItem('custotal-sidebar-collapsed')).toBe('false');
   });
 });

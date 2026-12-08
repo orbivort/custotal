@@ -23,7 +23,7 @@ const h = vi.hoisted(() => ({
   location: { state: null as unknown },
   // Mirrors the production default (mocks off => empty fields); tests opt into
   // the demo prefill by flipping this before rendering.
-  env: { mocksEnabled: false },
+  env: { mocksEnabled: false, isDemoBuild: false },
 }));
 
 vi.mock('./SessionContext', () => ({ useSession: () => ({ login: h.login, logout: h.logout }) }));
@@ -75,6 +75,7 @@ describe('LoginPage', () => {
     h.useInstanceStatus.mockReturnValue(status.ok());
     h.login.mockResolvedValue(undefined);
     h.env.mocksEnabled = false;
+    h.env.isDemoBuild = false;
   });
 
   describe('instance status gates', () => {
@@ -160,6 +161,27 @@ describe('LoginPage', () => {
       expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
       expect(screen.getByText('Use your Custotal account to continue.')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Forgot password?' })).not.toBeInTheDocument();
+    });
+
+    it('places the category descriptor under the wordmark', () => {
+      render(<LoginPage />);
+
+      expect(screen.getByText('The chain-of-custody CRM')).toBeInTheDocument();
+    });
+
+    it('shows the server version as the footer imprint', () => {
+      render(<LoginPage />);
+
+      expect(screen.getByText('Custotal v0.1.0')).toBeInTheDocument();
+    });
+
+    it('describes the seeded workspace instead of an account in a demo build', () => {
+      h.env.isDemoBuild = true;
+
+      render(<LoginPage />);
+
+      expect(screen.getByText(/A seeded demo workspace/)).toBeInTheDocument();
+      expect(screen.queryByText(/Use your Custotal account/)).not.toBeInTheDocument();
     });
 
     it('names the administrator as the recovery path when reset is disallowed', () => {

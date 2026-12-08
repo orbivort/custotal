@@ -38,15 +38,16 @@ function renderSidebar(
   user: User | null = REP,
   path = '/',
   {
-    collapsed = false,
+    expanded = true,
+    mockData = false,
     instance = INSTANCE,
-  }: { collapsed?: boolean; instance?: InstanceStatus } = {},
+  }: { expanded?: boolean; mockData?: boolean; instance?: InstanceStatus } = {},
 ) {
   h.useSession.mockReturnValue({ user, loading: false });
   h.useInstance.mockReturnValue(instance);
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <Sidebar collapsed={collapsed} onToggleCollapsed={onToggle} />
+      <Sidebar expanded={expanded} onToggle={onToggle} mockData={mockData} />
     </MemoryRouter>,
   );
 }
@@ -62,6 +63,22 @@ describe('Sidebar', () => {
     renderSidebar();
 
     expect(screen.getByText('Custotal')).toBeInTheDocument();
+  });
+
+  it('sets the tagline under the wordmark and shows it on the expanded rail', () => {
+    renderSidebar();
+
+    const tagline = screen.getByText('The chain-of-custody CRM');
+    expect(tagline).not.toHaveClass('md:hidden');
+  });
+
+  it('folds the tagline away on the icon rail', () => {
+    // A caption left visible beside an absent wordmark would read as a stray
+    // line, so it folds with the name.
+    renderSidebar(REP, '/', { expanded: false });
+
+    const tagline = screen.getByText('The chain-of-custody CRM');
+    expect(tagline).toHaveClass('md:hidden');
   });
 
   it('renders every primary nav item with its target route', () => {
@@ -100,7 +117,7 @@ describe('Sidebar', () => {
   it('gives every nav entry an icon so the collapsed rail stays readable', () => {
     // Regression guard: an icon-less entry used to render as an empty 18px hit
     // area once the rail folded, i.e. seven unreachable-looking destinations.
-    renderSidebar(ADMIN, '/', { collapsed: true });
+    renderSidebar(ADMIN, '/', { expanded: false });
 
     const nav = screen.getByRole('navigation');
     for (const link of within(nav).getAllByRole('link')) {
@@ -167,13 +184,61 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: 'Overview' })).not.toHaveAttribute('aria-current');
   });
 
-  it('renders the release version on the footer line without repeating the brand', () => {
+  it('renders the release version on the rail foot without repeating the brand', () => {
     renderSidebar();
 
-    expect(screen.getByText('Custotal v0.1.0')).toHaveAttribute(
-      'title',
-      'Version 0.1.0 · production',
+    // The wordmark above already names the product; the imprint is a release
+    // stamp, not a second wordmark.
+    expect(screen.getByText('v0.1.0')).toHaveAttribute('title', 'Version 0.1.0 · production');
+  });
+
+  it("keeps the foot on the rail's typographic edge, at caption size", () => {
+    // Regression guard: the imprint used to sit at `px-3`, i.e. 8px outside the
+    // 20px edge the header padding, the eyebrows and the nav icon glyphs share,
+    // and at the same size as a nav label. The fold control is also asserted to
+    // precede it, because a control parked after the imprint is a control that
+    // jumps across the rail as the labels fold away.
+    renderSidebar();
+
+    const imprint = screen.getByText('v0.1.0');
+    const toggle = screen.getByRole('button', { name: 'Collapse sidebar' });
+    expect(imprint).toHaveClass('text-11');
+    expect(imprint.parentElement).toHaveClass('pl-2.5');
+    expect(toggle.compareDocumentPosition(imprint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows the foot from the icon rail up, so a folded rail can always be opened', () => {
+    // Regression guard: the foot used to exist only at `xl`, which left the
+    // tablet rail drawn icon-only with no control to reveal its labels.
+    renderSidebar(REP, '/', { expanded: false });
+
+    expect(screen.getByRole('button', { name: 'Expand sidebar' }).parentElement).toHaveClass(
+      'md:flex',
     );
+  });
+
+  it('stamps the rail while the workspace is running on mock data', () => {
+    renderSidebar(REP, '/', { mockData: true });
+
+    // Status, not a destination: the stamp sits outside the nav landmark.
+    expect(screen.getByText('Mock data')).toBeInTheDocument();
+    expect(within(screen.getByRole('navigation')).queryByText('Mock data')).not.toBeInTheDocument();
+  });
+
+  it('keeps the mock stamp legible once the rail is folded', () => {
+    // The label wraps onto two lines rather than dropping to a mark, so a folded
+    // rail still says what the strip means instead of leaving a tinted band.
+    renderSidebar(REP, '/', { expanded: false, mockData: true });
+
+    const label = screen.getByText('Mock data');
+    expect(label).not.toHaveClass('md:sr-only');
+    expect(label).toHaveClass('md:text-center');
+  });
+
+  it('leaves the rail unstamped when the API is real', () => {
+    renderSidebar();
+
+    expect(screen.queryByText('Mock data')).not.toBeInTheDocument();
   });
 
   it('omits the version imprint while the instance probe is unresolved', () => {
@@ -183,13 +248,13 @@ describe('Sidebar', () => {
   });
 
   it('keeps every nav label reachable by name when the rail is collapsed', () => {
-    renderSidebar(REP, '/contacts', { collapsed: true });
+    renderSidebar(REP, '/contacts', { expanded: false });
 
     expect(screen.getByRole('link', { name: 'Contacts' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('shows only the expand control, with no imprint, when the rail is collapsed', () => {
-    renderSidebar(REP, '/', { collapsed: true });
+    renderSidebar(REP, '/', { expanded: false });
 
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument();
     // The wordmark is now the only place the product name appears.
@@ -207,7 +272,7 @@ describe('Sidebar', () => {
   });
 
   it('reports the collapsed state and asks the shell to expand', () => {
-    renderSidebar(REP, '/', { collapsed: true });
+    renderSidebar(REP, '/', { expanded: false });
 
     const toggle = screen.getByRole('button', { name: 'Expand sidebar' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');

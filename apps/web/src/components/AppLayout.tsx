@@ -1,6 +1,8 @@
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet } from 'react-router';
 import { cn } from '../lib/cn';
+import { useMediaQuery } from '../lib/hooks';
+import { env } from '../config/env';
 import { InstanceProvider } from '../features/auth/InstanceContext';
 import { MetaProvider } from '../features/meta/MetaContext';
 import { LoadingBlock } from './ui/Feedback';
@@ -9,6 +11,9 @@ import { Topbar } from './Topbar';
 
 /** UI preference: whether the sidebar rail is collapsed to icons. */
 const SIDEBAR_COLLAPSED_KEY = 'custotal-sidebar-collapsed';
+
+/** Tailwind's `xl` breakpoint, where the rail stops being an overlay. */
+const DESKTOP_RAIL = '(min-width: 80rem)';
 
 /**
  * Reads the persisted rail preference on first paint. Storage can be
@@ -28,16 +33,37 @@ export default function AppLayout() {
   // padding must all move together, so the state lives here rather than inside
   // Sidebar.
   const [collapsed, setCollapsed] = useState(readStoredCollapsed);
-  const toggleSidebar = useCallback(() => setCollapsed((v) => !v), []);
+  // Below `xl` the same rail can be opened as a temporary overlay: the drawer on
+  // a phone, the label reveal on a tablet. It is not a preference and is never
+  // persisted — a tablet must not open onto a 240px plate covering the page it
+  // was asked to show, and the labels there are a lookup, not a layout.
+  const [navOpen, setNavOpen] = useState(false);
+  const isColumn = useMediaQuery(DESKTOP_RAIL);
+  // One answer for the whole shell: are the labels on screen? At `xl` that is
+  // the persisted preference; below it, the overlay. Everything else — the aside
+  // width, the label visibility, the header offset and the toggle's own state —
+  // derives from it, so the rail cannot describe itself two ways at once.
+  const expanded = isColumn ? !collapsed : navOpen;
+  // Where focus goes back to when the overlay closes: the header's menu button
+  // on a phone, the rail's own foot from `md` up, where that button is hidden.
+  const openedBy = useRef('mobile-nav-trigger');
 
-  // Below `md` there is no room for a permanent rail, so the same navigation
-  // becomes an off-canvas drawer driven by the topbar. From `md` up the rail is
-  // a permanent column — icon-only on a tablet, labelled on a desktop — so the
-  // two modes are mutually exclusive by breakpoint. That is also why `collapsed`
-  // (a desktop-only preference) only ever reaches the rail through `lg:`.
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const openMobileNav = useCallback(() => setMobileNavOpen(true), []);
-  const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
+  const openNav = useCallback(() => {
+    openedBy.current = 'mobile-nav-trigger';
+    setNavOpen(true);
+  }, []);
+  const closeNav = useCallback(() => setNavOpen(false), []);
+
+  const toggleRail = useCallback(() => {
+    // The same control drives both modes, so it never has to know which one is
+    // on screen: a column either reflows (and remembers) or an overlay opens.
+    if (isColumn) {
+      setCollapsed((v) => !v);
+      return;
+    }
+    openedBy.current = 'rail-toggle';
+    setNavOpen((v) => !v);
+  }, [isColumn]);
 
   useEffect(() => {
     try {
@@ -47,27 +73,36 @@ export default function AppLayout() {
     }
   }, [collapsed]);
 
-  // The drawer is a modal surface, so it owns the keyboard while it is open:
-  // focus moves into it, Tab cycles inside it, Escape closes it, and closing
-  // hands focus back to the header button that opened it. Without this the rail
-  // slides over the page while focus stays on content the scrim now covers.
+  // Crossing into the column drops the overlay: at `xl` the rail's width comes
+  // from the preference again, and an overlay left open would keep a hidden
+  // scrim and its focus trap around a rail that needs neither.
   useEffect(() => {
-    if (!mobileNavOpen) return;
+    if (!isColumn) return;
+    // Deferred: an effect body must not set state synchronously.
+    queueMicrotask(() => setNavOpen(false));
+  }, [isColumn]);
+
+  // The overlay is a modal surface, so it owns the keyboard while it is open:
+  // focus moves into it, Tab cycles inside it, Escape closes it, and closing
+  // hands focus back to the control that opened it. Without this the rail would
+  // slide over the page while focus stays on content the scrim now covers.
+  useEffect(() => {
+    if (!navOpen) return;
     const sidebar = document.getElementById('sidebar');
-    // `hidden` controls (the desktop-only collapse toggle) stay in the DOM but
+    // `hidden` controls (the desktop-only rail toggle) stay in the DOM but
     // have no client rect, so they are filtered out of the cycle.
     const focusables = () =>
       Array.from(
         sidebar?.querySelectorAll<HTMLElement>('a[href], button:not([disabled])') ?? [],
       ).filter((el) => el.getClientRects().length > 0);
 
-    // Land on the first destination, not on the close button: the drawer exists
+    // Land on the first destination, not on the close button: the rail exists
     // to navigate.
     (sidebar?.querySelector<HTMLElement>('#sidebar-nav a') ?? focusables()[0])?.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setMobileNavOpen(false);
+        setNavOpen(false);
         return;
       }
       if (e.key !== 'Tab') return;
@@ -86,19 +121,19 @@ export default function AppLayout() {
     window.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      document.getElementById('mobile-nav-trigger')?.focus();
+      document.getElementById(openedBy.current)?.focus();
     };
-  }, [mobileNavOpen]);
+  }, [navOpen]);
 
-  // The page behind the drawer must not scroll under the finger.
+  // The page behind the overlay must not scroll under the finger.
   useEffect(() => {
-    if (!mobileNavOpen) return;
+    if (!navOpen) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = previous;
     };
-  }, [mobileNavOpen]);
+  }, [navOpen]);
 
   return (
     <MetaProvider>
@@ -112,33 +147,33 @@ export default function AppLayout() {
             Skip to content
           </a>
           <Sidebar
-            collapsed={collapsed}
-            onToggleCollapsed={toggleSidebar}
-            mobileOpen={mobileNavOpen}
-            onCloseMobile={closeMobileNav}
+            expanded={expanded}
+            onToggle={toggleRail}
+            onCloseNav={closeNav}
+            // The rail says so while the workspace on screen is the seeded mock
+            // dataset (dev opt-in, or the backend-free demo build), not records.
+            mockData={env.mocksEnabled}
           />
-          {/* Scrim behind the drawer. Rendered only on small viewports, where
-              the rail is an overlay rather than a column. */}
-          {mobileNavOpen ? (
+          {/* Scrim behind the overlay. It is drawn from `md` up as well, where
+              the rail can be opened over content it does not push; at `xl` the
+              rail is a column, so there is nothing to dim. */}
+          {navOpen ? (
             <div
-              className="fixed inset-0 z-30 bg-scrim backdrop-blur-scrim animate-fade-in md:hidden"
-              onClick={closeMobileNav}
+              className="fixed inset-0 z-30 bg-scrim backdrop-blur-scrim animate-fade-in xl:hidden"
+              onClick={closeNav}
               aria-hidden="true"
             />
           ) : null}
-          <Topbar
-            collapsed={collapsed}
-            mobileNavOpen={mobileNavOpen}
-            onOpenMobileNav={openMobileNav}
-          />
-          {/* Below `md` the content owns the full viewport width; the rail
-              offset is applied only once the rail is a permanent column, and it
-              starts at the icon-rail width there. The offset is not
-              transitioned: folding the rail would otherwise reflow every row of
-              the page behind it for 150ms. */}
+          <Topbar expanded={expanded} navOpen={navOpen} onOpenNav={openNav} />
+          {/* Below `md` the content owns the full viewport width; from `md` the
+              offset is the icon rail, and only a desktop column moves it further.
+              An overlay below `xl` covers the content instead, so the offset
+              there stays at the rail's resting width. It is not transitioned:
+              folding the rail would otherwise reflow every row of the page
+              behind it for 150ms. */}
           <main
             id="main-content"
-            className={cn('pt-16', 'md:pl-16', collapsed ? 'xl:pl-16' : 'xl:pl-60')}
+            className={cn('pt-16', 'md:pl-16', expanded ? 'xl:pl-60' : 'xl:pl-16')}
           >
             {/* The column is centred in whatever is left after the rail and caps
                 at `max-w-page` (see "9b. PAGE MEASURES" in src/index.css).

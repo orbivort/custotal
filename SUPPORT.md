@@ -1,7 +1,7 @@
 # Support
 
-Custotal is a self-hosted CRM that keeps your customer data in your custody. Here is where to get
-help.
+Custotal is the chain-of-custody CRM: a self-hosted sales CRM where every change is recorded, and the
+whole workspace can be exported and restored without the vendor. Here is where to get help.
 
 ## Documentation first
 

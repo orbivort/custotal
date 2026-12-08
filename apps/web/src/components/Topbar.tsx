@@ -11,16 +11,16 @@ import { ChevronDownIcon, InboxIcon, LockIcon, LogOutIcon, MenuIcon, SearchIcon 
 import { SearchBox } from './SearchBox';
 
 export function Topbar({
-  collapsed,
-  mobileNavOpen = false,
-  onOpenMobileNav,
+  expanded,
+  navOpen = false,
+  onOpenNav,
 }: {
   /** Tracks the sidebar rail width so the header starts at the rail's edge. */
-  collapsed: boolean;
-  /** True while the off-canvas drawer is open below `lg`. */
-  mobileNavOpen?: boolean;
-  /** Opens the off-canvas drawer — the header's menu button, below `lg`. */
-  onOpenMobileNav?: () => void;
+  expanded: boolean;
+  /** True while the navigation overlay is open. */
+  navOpen?: boolean;
+  /** Opens the navigation overlay — the header's menu button, below `md`. */
+  onOpenNav?: () => void;
 }) {
   const { user, logout } = useSession();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -72,15 +72,15 @@ export function Topbar({
         // and the header band read as one continuous frame around the canvas
         // rather than as two surfaces meeting at a hard tonal step.
         'fixed left-0 right-0 top-0 z-20 flex h-16 items-center gap-2 border-b hairline bg-surface-tint px-4 sm:gap-4 sm:px-6 md:left-16',
-        collapsed ? 'xl:left-16' : 'xl:left-60',
+        expanded ? 'xl:left-60' : 'xl:left-16',
       )}
     >
       <button
         type="button"
         id="mobile-nav-trigger"
-        onClick={onOpenMobileNav}
+        onClick={onOpenNav}
         aria-label="Open navigation"
-        aria-expanded={mobileNavOpen}
+        aria-expanded={navOpen}
         aria-controls="sidebar"
         className="tap-target -ml-1 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-fill hover:text-ink active:bg-fill-strong md:hidden"
       >
