@@ -192,6 +192,20 @@ export interface BrandLockupProps extends Omit<BrandMarkProps, 'label'> {
   orientation?: BrandOrientation;
   /** Applied to the wordmark alone — the rail folds it away while collapsed. */
   wordmarkClassName?: string;
+  /**
+   * A one-line description set directly under the wordmark, in the same tracked
+   * uppercase micro-label the app uses for its meta lines. Omitted by default,
+   * because a lockup does not always need one — the sign-in plate draws its own
+   * so it can hide it with the mark on a short viewport.
+   */
+  tagline?: string;
+  /**
+   * Applied to the tagline alone, so a host can fold it with the wordmark.
+   * Hide it with display utilities (`md:hidden` / `xl:block`), not `sr-only`:
+   * Tailwind's `not-sr-only` resets `white-space`, which would let this one-line
+   * string wrap back onto two.
+   */
+  taglineClassName?: string;
 }
 
 export function BrandLockup({
@@ -199,6 +213,8 @@ export function BrandLockup({
   tone = 'light',
   orientation = 'horizontal',
   wordmarkClassName,
+  tagline,
+  taglineClassName,
   className,
   ...mark
 }: BrandLockupProps) {
@@ -215,15 +231,39 @@ export function BrandLockup({
       {/* Decorative here: the wordmark below is always in the tree, so the
           lockup announces the product name exactly once. */}
       <BrandMark size={size} tone={tone} {...mark} />
-      <span
-        className={cn(
-          'font-display font-semibold tracking-tight',
-          wordmarkSize(size),
-          tone === 'dark' ? 'text-paper' : tone === 'mono' ? 'text-current' : 'text-ink',
-          wordmarkClassName,
-        )}
-      >
-        Custotal
+      {/* Name and tagline share one column so the tagline starts on the
+          wordmark's own left edge, not on the mark's — the caption belongs to
+          the name, and only folds when the name does. */}
+      <span className={cn('flex min-w-0 flex-col', stacked && 'items-center')}>
+        <span
+          className={cn(
+            'font-display font-semibold tracking-tight',
+            wordmarkSize(size),
+            tone === 'dark' ? 'text-paper' : tone === 'mono' ? 'text-current' : 'text-ink',
+            wordmarkClassName,
+          )}
+        >
+          Custotal
+        </span>
+        {tagline ? (
+          // One line, always: the rail is 240px and this string is sized to fit
+          // it, so a wrap here would mean the lockup was used somewhere narrower
+          // than it was measured for. The 2px lead is what separates a caption
+          // from a second line of the name.
+          <span
+            className={cn(
+              'mt-0.5 whitespace-nowrap text-10 uppercase tracking-label',
+              tone === 'dark'
+                ? 'text-paper/70'
+                : tone === 'mono'
+                  ? 'text-current/70'
+                  : 'text-ink-faint',
+              taglineClassName,
+            )}
+          >
+            {tagline}
+          </span>
+        ) : null}
       </span>
     </div>
   );

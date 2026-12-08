@@ -162,4 +162,21 @@ describe('BrandLockup', () => {
     // The rail collapses to the plate alone, but the name stays queryable.
     expect(screen.getByText('Custotal')).toHaveClass('lg:sr-only');
   });
+
+  it('sets the tagline under the wordmark in the app’s tracked micro-label', () => {
+    render(<BrandLockup tagline="The chain-of-custody CRM" />);
+
+    const tagline = screen.getByText('The chain-of-custody CRM');
+    expect(tagline).toHaveClass('text-10', 'uppercase', 'tracking-label', 'text-ink-faint');
+    // The name is read first, so the pair announces as a title and its caption.
+    expect(screen.getByText('Custotal').compareDocumentPosition(tagline)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
+  it('omits the tagline unless the host asks for one', () => {
+    render(<BrandLockup />);
+
+    expect(screen.queryByText(/chain-of-custody/)).not.toBeInTheDocument();
+  });
 });

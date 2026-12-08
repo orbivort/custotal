@@ -1,9 +1,9 @@
 # Self-hosting Custotal
 
 This is the single guide to deploying Custotal: the container images and how to verify them, the
-Compose stack, every configuration variable, the first-run steps, and day-two operations. Custotal is
-single-tenant and self-hosted — you run one backend process and serve the built frontend, backed by
-your own PostgreSQL database.
+Compose stack, every configuration variable, the first-run steps, and day-two operations. Custotal —
+the chain-of-custody CRM — is single-tenant and self-hosted: you run one backend process, serve the
+built frontend, and keep the data in your own PostgreSQL database.
 
 Two installation paths are supported and they share one configuration contract:
 

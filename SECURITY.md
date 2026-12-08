@@ -7,7 +7,7 @@ the `main` branch.
 
 | Version | Supported |
 | ------- | --------- |
-| 1.x     | ✅        |
+| 2.x     | ✅        |
 
 ## Reporting a vulnerability
 

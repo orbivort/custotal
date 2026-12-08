@@ -35,7 +35,7 @@ function renderTopbar(
   h.getTaskSummary.mockResolvedValue(summary);
   return render(
     <MemoryRouter>
-      <Topbar collapsed={false} />
+      <Topbar expanded={false} />
     </MemoryRouter>,
   );
 }

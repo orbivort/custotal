@@ -2,7 +2,7 @@
   "name": "@custotal/api",
   "private": true,
   "version": "2.2.0",
-  "description": "Custotal API — Express 5 + Prisma 7 + PostgreSQL REST interface for the self-hosted CRM.",
+  "description": "Custotal API — Express 5 + Prisma 7 + PostgreSQL REST interface for the chain-of-custody CRM.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

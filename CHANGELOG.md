@@ -11,6 +11,24 @@ on people who run and use Custotal, not the internal commit history. An entry th
 interface existing installations or scripts depend on is prefixed with **BREAKING**; read those
 before upgrading.
 
+## [Unreleased]
+
+### Added
+
+- **Opening an icon-only sidebar** — on a tablet-sized window the sidebar was drawn as icons only,
+  with no control to open it, so a destination had to be guessed from its glyph. The chevron at its
+  foot now opens the labels in place: the rail widens over the page under a scrim, focus moves into
+  it, and it folds back on a destination, `Escape`, the scrim or the same chevron.
+- **Mock data is stated, not implied** — when the workspace is served by the built-in mock API
+  (development with `VITE_ENABLE_MOCKS=true`, or the hosted demo build, which has no backend), the
+  foot of the sidebar carries a **MOCK DATA** stamp.
+
+### Changed
+
+- **The sidebar's fold control holds still** — it sat at the far edge of the rail, opposite the
+  destination icons at its start, and moved across the rail the moment it was used. It now takes
+  the icon columns' width.
+
 ## [2.2.0] - 2026-12-06
 
 ### Added

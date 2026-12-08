@@ -16,7 +16,7 @@ For anything large, **open an issue first** so we can agree on the approach befo
 
 ## Development setup
 
-The [README quick start](README.md#quick-start) is the single source of truth for
+The [README source setup](README.md#run-from-source) is the single source of truth for
 setup, and has both a POSIX and a Windows PowerShell variant. The steps are
 repeated below with the contributor-specific notes; if the two ever diverge, the
 README wins.

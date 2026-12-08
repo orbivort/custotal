@@ -160,14 +160,20 @@ export default function LoginPage() {
   // screen, so the form opened below the fold — the only field visible was the
   // one the user could not yet reach the button to submit. The lockup is
   // dropped there and the page title carries the screen.
+  // The category line is the imprint under the letterhead: the people who see
+  // this screen are invited users and operators, and the subtitle below names
+  // *their* organization — on a self-hosted install that is usually the firm,
+  // not the product. It uses the same 11px tracked label as the app's meta
+  // lines, so it reads as part of the plate rather than as a fourth heading,
+  // and it sits inside the lockup group so the short-viewport rule above takes
+  // it away with the mark instead of leaving a stray line above the title.
   const wordmark = (
-    <BrandLockup
-      size={56}
-      tile
-      orientation="stacked"
-      wordmarkClassName="text-19"
-      className="[@media(max-height:34rem)]:hidden"
-    />
+    <div className="[@media(max-height:34rem)]:hidden">
+      <BrandLockup size={56} tile orientation="stacked" wordmarkClassName="text-19" />
+      <p className="mt-2 text-center text-11 uppercase tracking-label text-ink-faint">
+        The chain-of-custody CRM
+      </p>
+    </div>
   );
 
   if (status.state === 'loading') {
@@ -254,8 +260,13 @@ export default function LoginPage() {
           {/* "Sign in", not a greeting: this screen is opened by whoever is on
               shift, on an instance that may never have seen them before. */}
           <h1>Sign in</h1>
+          {/* The demo build has no accounts and no backend, so the standard
+              line would describe something that does not exist. Say what the
+              visitor is looking at: seeded data, in this tab only. */}
           <p className="mt-2 text-15 text-ink-muted">
-            Use your {instance.orgName} account to continue.
+            {env.isDemoBuild
+              ? 'A seeded demo workspace. Everything here runs in your browser.'
+              : `Use your ${instance.orgName} account to continue.`}
           </p>
         </div>
 
@@ -367,6 +378,11 @@ export default function LoginPage() {
             )}
           </form>
         </div>
+
+        {/* A support detail, not decoration: when sign-in fails or an upgrade
+            goes wrong, this page may be the only surface a user can reach, and
+            the version is the first thing a bug report asks for. */}
+        <p className="mt-6 text-center text-11 text-ink-faint">Custotal v{instance.version}</p>
 
         <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} />
       </div>

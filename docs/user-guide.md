@@ -53,11 +53,13 @@ If you run the server, deploy the stack, or manage backups, use
 
 ## 1. What Custotal is
 
-Custotal is a **self-hosted CRM** — a customer relationship manager that your
-organization runs on its own infrastructure. That means your customer data is
-stored in your own database, and no outside company holds your customer list.
+Custotal is the **chain-of-custody CRM**: a self-hosted sales CRM that records
+every change in the same transaction that makes it, and can hand the whole
+workspace back as an archive your team can restore without the vendor. Your
+organization runs it on its own infrastructure, so the customer list sits in your
+own PostgreSQL database and no outside company holds it.
 
-It covers the working surface of a small sales team:
+It covers a deliberately narrow working surface:
 
 | Area             | What it gives you                                                                                                        |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
@@ -71,15 +73,19 @@ It covers the working surface of a small sales team:
 
 ### 1.1 Is Custotal a good fit?
 
-Custotal is built for a **B2B sales team of roughly 3 to 15 people** that wants a
-CRM it can stand up quickly and keep for years, without a per-seat subscription.
+Custotal is built for 3 to 15 sellers in firms where client confidentiality is
+contractual — law, M&A and transaction advisory, executive search and recruiting,
+accountancy and tax, IP agencies, and wealth and insurance brokers — with an
+internal or fractional IT provider to run the stack. It is a CRM you stand up
+quickly and keep for years, without a per-seat subscription.
 
 **What it does well**
 
 - Keeps a single, reliable view of who your customers are and what has happened
   with them.
 - Makes the next action visible on every deal, so opportunities stop going quiet.
-- Gives managers a forecast they can trust without chasing status updates.
+- Gives managers stage and win/loss reporting built from the same records every
+  seller updates.
 - Gives administrators full control of the team, the pipeline, and recovery of
   deleted records.
 
@@ -169,6 +175,9 @@ database, behind the Custotal server your team runs. Practical consequences:
   and stays there for **30 days** before it is purged automatically.
 - **Activity is attributable.** Every record tracks who created it and when it
   was last modified, and the detail pages show this "record history".
+- **Every change can be evidenced.** Writes append an audit entry in the same
+  transaction as the change, and an administrator can export the trail as CSV or
+  JSON.
 
 ---
 
@@ -263,16 +272,23 @@ account:
   Stage**, **Win / Loss**), and — for administrators — an **Admin** group
   (**Overview**, **Users & roles**, **Pipeline stages**, **CSV import**,
   **Recovery**).
-- **Collapse the sidebar** with the chevron at its foot to gain screen space;
-  Custotal remembers your choice.
+- **Open or fold the sidebar** with the chevron at its foot. On a desktop the
+  rail widens to show labels and Custotal remembers your choice; on a tablet the
+  labels open over the page for as long as you need them, because the width
+  there belongs to the content.
 - **Top bar:** a global **Search** box (_"Search customers, deals, tasks…"_), a
   **tasks inbox icon** with a badge counting work due today plus overdue, and
   your name menu with **Change password** and **Sign out**.
 - **Small screens:** the sidebar becomes a menu you open from the top bar, and
   search collapses to an icon that opens the full search page.
 - **Tablets:** from a tablet width up the sidebar stays on screen as a narrow
-  icon rail — same destinations, no menu to open. On a phone it is a menu; on a
+  icon rail — same destinations, and the chevron at its foot opens the labels
+  over the page when you need to read them. On a phone it is a menu; on a
   desktop it is the full labelled sidebar.
+- **Mock data:** when the workspace on screen is the seeded demo dataset — the
+  hosted demo, or a development instance started with `VITE_ENABLE_MOCKS=true` —
+  a **MOCK DATA** stamp sits at the foot of the sidebar. Nothing here comes from
+  a real backend, and any edits stay in this browser.
 
 ---
 
@@ -566,9 +582,9 @@ Opening a deal shows:
 Click **Export** on the pipeline to download a CSV of the deals in view: Deal,
 Account, Value, Close date, Stage, Owner.
 
-> **Forecast tip:** because each stage carries a default win probability, the
-> **Weighted value** in the pipeline report reflects those probabilities. Keep
-> stage defaults realistic and the forecast looks after itself.
+> **Weighted value tip:** because each stage carries a default win probability,
+> the **Weighted value** in the pipeline report reflects those probabilities.
+> Keep stage defaults realistic and the weighted value stays meaningful.
 
 ### 10.2 Tasks
 
@@ -712,7 +728,7 @@ name.
 
 > **Why it matters:** stage defaults drive the deal probability and the
 > **Weighted value** in your reports. Adjust them to reflect your real win rates
-> so the forecast stays honest.
+> so the weighted value reflects how you actually sell.
 
 ### 11.3 CSV import
 
@@ -912,8 +928,8 @@ all exist in one place from day one.
 6. **Capture the next action every time.** After each stage move, add a task with
    a due date.
 
-**Outcome:** a complete, searchable history of the deal and a trustworthy
-forecast.
+**Outcome:** a complete, searchable history of the deal, and pipeline figures
+built from the same records.
 
 ### Workflow C — Run a weekly pipeline review (manager)
 
@@ -977,8 +993,8 @@ be recovered. If you need it gone for good, use **Purge** instead.
 
 **Pipeline discipline**
 
-- **Move deals as they really are.** The forecast is only as good as the stage
-  data. Update stages promptly, and do not park deals in optimistic stages.
+- **Move deals as they really are.** The weighted value is only as good as the
+  stage data. Update stages promptly, and do not park deals in optimistic stages.
 - **Always record a loss reason.** It costs ten seconds and turns every loss into
   something the team can learn from.
 - **Trust the stage defaults.** Only override a deal's probability (**Manually
