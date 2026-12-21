@@ -27,7 +27,7 @@ packages:
 # a plain range in that app's manifest — the catalog is not a dependency dump.
 catalog:
   typescript: ^6.0.3
-  '@types/node': ^24.19.4
+  '@types/node': ^24.19.5
   # Vitest and its satellite packages MUST share one version across the whole
   # workspace; the catalog guarantees that for root + every package. Bump both
   # entries in the SAME commit: @vitest/coverage-v8 declares an EXACT peer on
@@ -51,30 +51,30 @@ catalog:
 
   # Build chain. Vite's major is pinned to the version the Vitest overrides and
   # the Rolldown config are written against.
-  vite: ^8.4.1
+  vite: ^8.4.2
   '@vitejs/plugin-react': ^6.3.1
   tailwindcss: ^4.3.5
   '@tailwindcss/vite': ^4.3.5
 
   # Test tooling. Playwright's browser builds are downloaded per version, so a
   # split between @playwright/test and the installed browsers breaks CI.
-  '@playwright/test': ^1.65.2
-  jsdom: ^31.0.1
+  '@playwright/test': ^1.66.0
+  jsdom: ^31.3.0
   '@testing-library/jest-dom': ^8.0.0
   '@testing-library/react': ^16.3.0
-  '@testing-library/user-event': ^14.6.14
+  '@testing-library/user-event': ^14.6.15
   msw: ^2.7.0
 
   # Lint / format stack: the root owns these today, and any package that grows
   # its own lint step must use the same instances (ESLint resolves plugins from
   # the file's location, so two copies produce two rule sets).
-  eslint: ^10.16.0
+  eslint: ^10.17.0
   '@eslint/js': ^10.0.1
-  typescript-eslint: ^8.74.0
+  typescript-eslint: ^8.75.0
   eslint-plugin-react-hooks: ^7.1.1
   eslint-plugin-react-refresh: ^0.5.8
   eslint-plugin-security: ^4.2.1
-  prettier: ^3.10.2
+  prettier: ^3.10.3
   stylelint: ^18.2.0
   stylelint-config-standard: ^41.1.0
 
