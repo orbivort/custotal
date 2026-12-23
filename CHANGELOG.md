@@ -29,6 +29,14 @@ before upgrading.
   destination icons at its start, and moved across the rail the moment it was used. It now takes
   the icon columns' width.
 
+### Security
+
+- `mysql2` 3.24.4 → 3.27.0 (CLI-only, pinned by `prisma`) — fixes SQL injection under the server's
+  `NO_BACKSLASH_ESCAPES` SQL mode
+  ([GHSA-f763-mv98-7rv9](https://github.com/advisories/GHSA-f763-mv98-7rv9)). The package is reached
+  only through the Prisma CLI's unused MySQL provider and is never imported by the API at runtime;
+  this project uses PostgreSQL.
+
 ## [2.2.0] - 2026-12-06
 
 ### Added

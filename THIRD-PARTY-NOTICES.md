@@ -53,7 +53,7 @@ marks a holder taken from package metadata because the package ships no copyrigh
 
 | Package      | Version | Copyright holder         |
 | ------------ | ------- | ------------------------ |
-| `nodemailer` | 10.6.1  | 2011-2023 Andris Reinman |
+| `nodemailer` | 10.6.7  | 2011-2023 Andris Reinman |
 
 ### MIT (92) — [license text](https://spdx.org/licenses/MIT.html)
 
@@ -85,7 +85,7 @@ marks a holder taken from package metadata because the package ships no copyrigh
 | `escape-html`             | 1.0.3   | 2012-2013 TJ Holowaychuk<br>2015 Andreas Lubbe<br>2015 Tiancheng "Timothy" Gu                               |
 | `etag`                    | 1.8.1   | 2014-2016 Douglas Christopher Wilson                                                                        |
 | `express`                 | 5.3.0   | 2009-2014 TJ Holowaychuk<br>2013-2014 Roman Shtylman<br>2014-2015 Douglas Christopher Wilson                |
-| `express-rate-limit`      | 8.7.5   | 2023 Nathan Friedly, Vedant K                                                                               |
+| `express-rate-limit`      | 8.7.6   | 2023 Nathan Friedly, Vedant K                                                                               |
 | `finalhandler`            | 2.1.1   | 2014-2022 Douglas Christopher Wilson                                                                        |
 | `forwarded`               | 0.2.0   | 2014-2017 Douglas Christopher Wilson                                                                        |
 | `fresh`                   | 2.0.0   | 2012 TJ Holowaychuk<br>2016-2017 Douglas Christopher Wilson                                                 |
@@ -168,8 +168,8 @@ unmodified; the OFL-1.1 text that must travel with them is reproduced in Appendi
 
 | Package                     | Version | Copyright holder           |
 | --------------------------- | ------- | -------------------------- |
-| `@fontsource/ibm-plex-mono` | 5.3.0   | 2017 IBM Corp.<sup>*</sup> |
-| `@fontsource/ibm-plex-sans` | 5.3.0   | 2019 IBM Corp.<sup>*</sup> |
+| `@fontsource/ibm-plex-mono` | 5.3.2   | 2017 IBM Corp.<sup>*</sup> |
+| `@fontsource/ibm-plex-sans` | 5.3.1   | 2019 IBM Corp.<sup>*</sup> |
 
 ### MIT (8) — [license text](https://spdx.org/licenses/MIT.html)
 
@@ -180,9 +180,9 @@ unmodified; the OFL-1.1 text that must travel with them is reproduced in Appendi
 | `cookie-es`                | 3.1.1   | 2012-2014 Roman Shtylman<br>2015 Douglas Christopher Wilson<br>2015 Nathan Friedly http://nfriedly.com/ |
 | `react`                    | 19.3.1  | Meta Platforms, Inc. and affiliates                                                                     |
 | `react-dom`                | 19.3.1  | Meta Platforms, Inc. and affiliates                                                                     |
-| `react-router`             | 8.5.3   | React Training LLC 2015-2019<br>Remix Software Inc. 2020-2021<br>Shopify Inc. 2022-2023                 |
+| `react-router`             | 8.5.4   | React Training LLC 2015-2019<br>Remix Software Inc. 2020-2021<br>Shopify Inc. 2022-2023                 |
 | `scheduler`                | 0.28.0  | Meta Platforms, Inc. and affiliates                                                                     |
-| `tailwind-merge`           | 3.7.1   | 2021 Dany Castillo                                                                                      |
+| `tailwind-merge`           | 3.7.3   | 2021 Dany Castillo                                                                                      |
 
 ## 3. Container base software
 
@@ -211,7 +211,7 @@ build-time licenses that are not plain permissive:
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
 | [MIT OR CC0-1.0](https://spdx.org/licenses/MIT.html)          | `type-fest@5.9.0`                                                                                            | Dual-licensed, recipient may choose. Custotal takes it under MIT.                                            |
 | [0BSD](https://spdx.org/licenses/0BSD.html)                   | `tslib@2.8.1`                                                                                                | Permissive with no attribution requirement.                                                                  |
-| [BlueOak-1.0.0](https://spdx.org/licenses/BlueOak-1.0.0.html) | `@isaacs/nonrecursive-glob-match@1.1.0`<br>`graceful-fs@4.2.12`<br>`lru-cache@11.5.3`<br>`minimatch@11.0.10` | Permissive, but the license text must travel with the software. Not redistributed.                           |
+| [BlueOak-1.0.0](https://spdx.org/licenses/BlueOak-1.0.0.html) | `@isaacs/nonrecursive-glob-match@1.1.0`<br>`graceful-fs@4.2.12`<br>`lru-cache@11.6.0`<br>`minimatch@11.0.10` | Permissive, but the license text must travel with the software. Not redistributed.                           |
 | [CC-BY-4.0](https://spdx.org/licenses/CC-BY-4.0.html)         | `caniuse-lite@1.0.30001810`                                                                                  | Attribution binds redistribution of the data; Custotal ships none of it.                                     |
 | [CC0-1.0](https://spdx.org/licenses/CC0-1.0.html)             | `mdn-data@2.27.1`                                                                                            | Public-domain dedication, no conditions.                                                                     |
 | [EPL-2.0](https://spdx.org/licenses/EPL-2.0.html)             | `elkjs@0.11.1`                                                                                               | Weak copyleft on the EPL module only. Not shipped.                                                           |
