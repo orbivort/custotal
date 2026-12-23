@@ -1,8 +1,9 @@
 // Component tests for the custody export page.
 //
 // The API service and toast are mocked; the real useQuery hook drives the fetch
-// exactly as it does in the app. jsdom has no matchMedia, so the page renders its
-// stacked phone layout here — the same branch AuditPage tests cover.
+// exactly as it does in the app. `ContentsTable` picks its element tree from
+// `useMediaQuery`, so the stub pins it to the stacked phone layout — the same
+// branch AuditPage tests cover.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -52,6 +53,24 @@ const SUMMARY: CustodyExportSummary = {
   totals: { entities: 2, rows: 15, deletedRows: 1 },
 };
 
+/** The one query `ContentsTable` reads; everything else stays false. */
+const WIDE_QUERY = '(min-width: 1024px)';
+
+/**
+ * Pin the phone branch deliberately: modern jsdom ships `matchMedia` and reports
+ * the default 1024px viewport as wide, which would render the desktop table.
+ */
+function stubMedia(wide: boolean): void {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === WIDE_QUERY ? wide : false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  }));
+}
+
 function renderPage() {
   return render(
     <MemoryRouter>
@@ -62,11 +81,15 @@ function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  stubMedia(false);
   h.getCustodyExportSummary.mockResolvedValue(SUMMARY);
   h.downloadCustodyArchive.mockResolvedValue(undefined);
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('CustodyExportPage', () => {
   it('shows the archive name, counts and every entity once the preview settles', async () => {

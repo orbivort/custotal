@@ -156,11 +156,12 @@ overrides:
   # latest) pins pretty-format ^27.0.2, the last v27. Scoped to the v5 copy so
   # the ESM-only ansi-regex@6 used elsewhere is NOT downgraded.
   'ansi-regex@5.0.0': 5.0.1
-  # GHSA-3f6p-5ww8-9rcr / GHSA-rgwj-5xj2-c3m3 (mysql2): prisma@7.10.0 pins
-  # mysql2 to exactly 3.15.3 and is the latest stable. mysql2 ships only for
-  # the (unused) MySQL provider of the Prisma CLI; this project is PostgreSQL.
-  # Minimum safe would be 3.23.1; we track latest.
-  mysql2: 3.24.4
+  # GHSA-3f6p-5ww8-9rcr / GHSA-rgwj-5xj2-c3m3 and GHSA-f763-mv98-7rv9 (mysql2):
+  # prisma@7.10.0 pins mysql2 to exactly 3.15.3 and is the latest stable. mysql2
+  # ships only for the (unused) MySQL provider of the Prisma CLI; this project is
+  # PostgreSQL. Minimum safe is 3.24.7 (first stable patched release 3.25.0);
+  # we track latest.
+  mysql2: 3.27.0
   # GHSA-qw65-cvwx-89v3 (authority injection via an unvalidated port),
   # GHSA-58mr-gqgx-xq4g (host confusion via an unclosed bracket) and
   # GHSA-hrr3-gc8f-f4qj (inconsistent host case normalization): ajv@8.20.0
