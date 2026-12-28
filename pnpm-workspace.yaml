@@ -46,19 +46,19 @@ catalog:
   # runtime is how JSX prop types silently diverge from the component behaviour.
   react: ^19.3.1
   react-dom: ^19.3.1
-  '@types/react': ^19.3.3
+  '@types/react': ^19.3.4
   '@types/react-dom': ^19.3.0
 
   # Build chain. Vite's major is pinned to the version the Vitest overrides and
   # the Rolldown config are written against.
-  vite: ^8.4.2
+  vite: ^8.4.4
   '@vitejs/plugin-react': ^6.3.1
   tailwindcss: ^4.3.5
   '@tailwindcss/vite': ^4.3.5
 
   # Test tooling. Playwright's browser builds are downloaded per version, so a
   # split between @playwright/test and the installed browsers breaks CI.
-  '@playwright/test': ^1.66.0
+  '@playwright/test': ^1.66.1
   jsdom: ^31.3.0
   '@testing-library/jest-dom': ^8.0.0
   '@testing-library/react': ^16.3.0
@@ -70,7 +70,7 @@ catalog:
   # the file's location, so two copies produce two rule sets).
   eslint: ^10.17.0
   '@eslint/js': ^10.0.1
-  typescript-eslint: ^8.75.0
+  typescript-eslint: ^8.76.0
   eslint-plugin-react-hooks: ^7.1.1
   eslint-plugin-react-refresh: ^0.5.8
   eslint-plugin-security: ^4.2.1
