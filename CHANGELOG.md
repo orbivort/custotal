@@ -11,6 +11,23 @@ on people who run and use Custotal, not the internal commit history. An entry th
 interface existing installations or scripts depend on is prefixed with **BREAKING**; read those
 before upgrading.
 
+## [Unreleased]
+
+### Security
+
+- `minimatch` 11.0.10 → 11.0.31 and `@isaacs/nonrecursive-glob-match` 1.1.0 → 1.1.14 (dev-only, via
+  ESLint and its TypeScript parser) — fixes compile-time CPU exhaustion in `mergeRows`
+  ([GHSA-p9q2-3w37-w9wr](https://github.com/advisories/GHSA-p9q2-3w37-w9wr)), a DFA cache-eviction
+  bypass that retains memory
+  ([GHSA-69rp-mmxg-f33g](https://github.com/advisories/GHSA-69rp-mmxg-f33g)), a cache weight that
+  ignores `optimizationLevel: 2` row expansion
+  ([GHSA-x3pc-7mcg-p4r2](https://github.com/advisories/GHSA-x3pc-7mcg-p4r2)), and cache-key
+  poisoning via `null`/`NaN`/`±Infinity` options
+  ([GHSA-49wm-jrhm-7jr8](https://github.com/advisories/GHSA-49wm-jrhm-7jr8)) or inherited
+  `defaults()`
+  ([GHSA-2mvf-44v5-7m6v](https://github.com/advisories/GHSA-2mvf-44v5-7m6v)). The packages are
+  reached only by the lint path and are never imported by the API or the web app at runtime.
+
 ## [2.3.0] - 2026-12-23
 
 ### Added

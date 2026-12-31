@@ -202,13 +202,21 @@ overrides:
   # needed.
   # GHSA-g3hv-75wg-m249 (DoS via globparts amplification) covered the whole
   # vulnerable minimatch 10.x line, which has no patched release, so the override
-  # moved it to 11. eslint@10.16.0, @eslint/config-array@0.23.7 and
-  # @typescript-eslint/typescript-estree@8.74.0 now all allow ^11.0.5 and no
-  # 10.x copy is left, but GHSA-3924-r96c-gp9w / CVE-2026-141514 (cache-key
-  # poisoning via a `__proto__` options key) affects 11.0.6-11.0.9 and is fixed
-  # in 11.0.10. The selector keeps every copy below the patch on the patched
-  # 11.x head and leaves 11.0.11+ (and any future 12.x) alone.
-  'minimatch@<11.0.10': 11.0.10
+  # moved it to 11. eslint@10.17.0, @eslint/config-array@0.23.7 and
+  # @typescript-eslint/typescript-estree@8.76.0 now all allow ^11.0.5 and no
+  # 10.x copy is left. GHSA-3924-r96c-gp9w / CVE-2026-141514 (cache-key
+  # poisoning via a `__proto__` options key) affected 11.0.6-11.0.9 and fixed in
+  # 11.0.10. Five more advisories affect 11.0.0-11.0.24:
+  # GHSA-p9q2-3w37-w9wr (superlinear compile-time CPU via repeated #mergeKeys),
+  # GHSA-69rp-mmxg-f33g (DFA cache eviction bypass, also affecting
+  # @isaacs/nonrecursive-glob-match <=1.1.10), GHSA-x3pc-7mcg-p4r2 (cache
+  # weight ignores optimizationLevel:2 row expansion), GHSA-49wm-jrhm-7jr8
+  # (optionsKey maps null/NaN/±Infinity to the same key) and GHSA-2mvf-44v5-7m6v
+  # (defaults() bypasses the cache key). Patched versions are minimatch >=11.0.25
+  # and @isaacs/nonrecursive-glob-match >=1.1.11; the patched minimatch line
+  # depends on ^1.1.14. The selector keeps every copy below the patch on the
+  # latest 11.x head and leaves 11.0.25+ (and any future 12.x) alone.
+  'minimatch@<11.0.25': 11.0.31
   # GHSA-mrhx-c7xc-m3w5 (memory exhaustion on constrained collections):
   # eslint-plugin-react-hooks@7.1.1 allows zod ^3.25.0 || ^4.0.0. The selector
   # only rewrites the 4.x copies, leaving any future zod 3.x dependency alone.
