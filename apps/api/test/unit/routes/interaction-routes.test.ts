@@ -24,7 +24,13 @@ import type { Interaction, User } from '@custotal/contracts/domain';
 
 const service = interactionService as unknown as Record<keyof typeof interactionService, Mock>;
 
-const user: User = { id: 'user-1', name: 'Alice', email: 'alice@example.com', role: 'rep' };
+const user: User = {
+  id: 'user-1',
+  name: 'Alice',
+  email: 'alice@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 const interaction = { id: 'int-1', summary: 'Discovery call' } as unknown as Interaction;
 const listResult = { items: [interaction], total: 1, page: 1, pageSize: 25 };
 

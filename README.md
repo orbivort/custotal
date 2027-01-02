@@ -90,14 +90,14 @@ catalogue or a native mobile app.
 
 **Known gaps in this release**, stated plainly because a bad-fit evaluation costs both sides time:
 
-| Gap                    | Current state                                                                                                |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Email capture          | Correspondence is logged by hand. This is the largest adoption gap.                                          |
-| File attachments       | Engagement letters, term sheets and CVs live outside Custotal; no file store or content hashing.             |
-| Custom fields          | The schema is fixed. Vertical presets are the intended answer; they are not shipped yet.                     |
-| SSO / SAML / OIDC, MFA | Password auth with database-backed sessions. Firms requiring federated sign-in cannot adopt this release.    |
-| Automation             | No notifications, personal API tokens or outbound webhooks. The export covers the exit case, not automation. |
-| Scope                  | One pipeline and one workspace currency, web UI only (no native mobile app).                                 |
+| Gap               | Current state                                                                                                                                                                                                                                           |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Email capture     | Correspondence is logged by hand. This is the largest adoption gap.                                                                                                                                                                                     |
+| File attachments  | Engagement letters, term sheets and CVs live outside Custotal; no file store or content hashing.                                                                                                                                                        |
+| Custom fields     | The schema is fixed. Vertical presets are the intended answer; they are not shipped yet.                                                                                                                                                                |
+| SAML / MFA / SCIM | Password auth with database-backed sessions, plus optional OIDC single sign-on through a Keycloak-compatible provider (confidential client, PKCE, ID-token role mapping). SAML, local MFA, SCIM provisioning and IdP-initiated logout are not included. |
+| Automation        | No notifications, personal API tokens or outbound webhooks. The export covers the exit case, not automation.                                                                                                                                            |
+| Scope             | One pipeline and one workspace currency, web UI only (no native mobile app).                                                                                                                                                                            |
 
 ## Limits stated plainly
 

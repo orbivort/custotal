@@ -24,8 +24,14 @@ vi.mock('../meta/MetaContext', () => ({ useMeta: h.useMeta }));
 vi.mock('../../components/toast', () => ({ useToast: () => ({ show: h.show }) }));
 
 const USERS: User[] = [
-  { id: 'u1', name: 'Ada Admin', email: 'ada@example.com', role: 'admin' },
-  { id: 'u2', name: 'Dana Manager', email: 'dana@example.com', role: 'manager' },
+  { id: 'u1', name: 'Ada Admin', email: 'ada@example.com', role: 'admin', authMethod: 'local' },
+  {
+    id: 'u2',
+    name: 'Dana Manager',
+    email: 'dana@example.com',
+    role: 'manager',
+    authMethod: 'local',
+  },
 ];
 
 function event(overrides: Partial<AuditEvent> = {}): AuditEvent {

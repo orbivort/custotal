@@ -41,7 +41,10 @@ model User {
   name               String
   email              String   @unique
   role               String // admin | manager | rep | readonly
-  passwordHash       String
+  // local | sso. An account has exactly one authentication authority; a
+  // database check constraint ties passwordHash to this column.
+  authMethod         String   @default("local")
+  passwordHash       String?
   // True only when the invitation email could not be delivered at creation —
   // the user then holds a temporary credential that must be rotated on login.
   mustChangePassword Boolean  @default(false)
@@ -50,20 +53,53 @@ model User {
   updatedAt          DateTime @updatedAt
   sessions           Session[]
   resetTokens        PasswordResetToken[]
+  externalIdentity   ExternalIdentity?
 
   @@index([role])
 }
 
+// The immutable link from a validated OIDC identity to one local account.
+// No tokens are stored; `subject` is the provider's stable identifier.
+model ExternalIdentity {
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  issuer      String
+  subject     String
+  userId      String   @unique @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  linkedAt    DateTime @default(now())
+  lastLoginAt DateTime @default(now())
+
+  @@unique([issuer, subject])
+}
+
 model Session {
-  id           String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  tokenHash    String   @unique // SHA-256 digest of the opaque cookie token
-  userId       String   @db.Uuid
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  lastActiveAt DateTime @default(now())
-  expiresAt    DateTime
-  createdAt    DateTime @default(now())
+  id                 String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tokenHash          String    @unique // SHA-256 digest of the opaque cookie token
+  userId             String    @db.Uuid
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastActiveAt       DateTime  @default(now())
+  expiresAt          DateTime
+  // Absolute cap for federated sessions; null on local sessions.
+  absoluteExpiresAt  DateTime?
+  createdAt          DateTime  @default(now())
 
   @@index([userId])
+  @@index([expiresAt])
+}
+
+// A one-time authorization-code transaction. The browser holds the raw token
+// in an HttpOnly cookie; only its digest is stored. Never stores OIDC tokens.
+model OidcAuthFlow {
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tokenHash    String    @unique
+  stateHash    String
+  nonce        String
+  codeVerifier String
+  returnTo     String
+  expiresAt    DateTime
+  consumedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
   @@index([expiresAt])
 }
 

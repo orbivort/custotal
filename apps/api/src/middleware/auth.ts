@@ -15,19 +15,19 @@ export const SESSION_COOKIE = 'ct_session';
 const MS_PER_HOUR = 3_600_000;
 const TOUCH_INTERVAL_MS = 60_000;
 
-function cookieOptions(): Record<string, unknown> {
+function cookieOptions(maxAgeMs = env.sessionTtlHours * MS_PER_HOUR): Record<string, unknown> {
   return {
     httpOnly: true,
     secure: env.cookieSecure,
     sameSite: env.cookieSameSite,
     path: '/',
-    maxAge: env.sessionTtlHours * MS_PER_HOUR,
+    maxAge: maxAgeMs,
   };
 }
 
 /** Set or refresh the session cookie on the response. */
-export function setSessionCookie(res: Response, token: string): void {
-  res.cookie(SESSION_COOKIE, token, cookieOptions());
+export function setSessionCookie(res: Response, token: string, maxAgeMs?: number): void {
+  res.cookie(SESSION_COOKIE, token, cookieOptions(maxAgeMs));
 }
 
 export function clearSessionCookie(res: Response): void {
@@ -56,22 +56,30 @@ export async function sessionLoader(
         where: {
           tokenHash: hashToken(token),
           expiresAt: { gt: new Date(now) },
+          OR: [{ absoluteExpiresAt: null }, { absoluteExpiresAt: { gt: new Date(now) } }],
         },
-        include: { user: { select: { id: true, name: true, email: true, role: true } } },
+        include: {
+          user: { select: { id: true, name: true, email: true, role: true, authMethod: true } },
+        },
       });
       if (session) {
         req.user = toUser(session.user);
         req.sessionId = session.id;
-        // Slide the idle window (throttled) so 8h is measured from the last activity.
+        // Slide the idle window (throttled), but never beyond an absolute cap
+        // set for a federated session.
         if (now - session.lastActiveAt.getTime() > TOUCH_INTERVAL_MS) {
+          const nextExpiry = Math.min(
+            now + env.sessionTtlHours * MS_PER_HOUR,
+            session.absoluteExpiresAt?.getTime() ?? Number.POSITIVE_INFINITY,
+          );
           await prisma.session.update({
             where: { id: session.id },
             data: {
               lastActiveAt: new Date(now),
-              expiresAt: new Date(now + env.sessionTtlHours * MS_PER_HOUR),
+              expiresAt: new Date(nextExpiry),
             },
           });
-          setSessionCookie(res, token);
+          setSessionCookie(res, token, Math.max(1_000, nextExpiry - now));
         }
       } else {
         // Expired or unknown token: remove the stale cookie silently.

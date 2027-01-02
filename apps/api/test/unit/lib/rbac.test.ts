@@ -11,7 +11,7 @@ const OWNER_ID = 'a1b2c3d4-1111-4111-8111-1111111111ab';
 const OTHER_ID = 'e5f6a7b8-2222-4222-8222-2222222222cd';
 
 function user(role: Role, id = OWNER_ID): User {
-  return { id, name: `${role} user`, email: `${role}@test.example`, role };
+  return { id, name: `${role} user`, email: `${role}@test.example`, role, authMethod: 'local' };
 }
 
 describe('ALL_ROLES', () => {

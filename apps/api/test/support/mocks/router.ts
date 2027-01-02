@@ -79,7 +79,13 @@ export interface RouteCall {
   done: Promise<void>;
 }
 
-const DEFAULT_USER: User = { id: 'user-1', name: 'Alice', email: 'alice@example.com', role: 'rep' };
+const DEFAULT_USER: User = {
+  id: 'user-1',
+  name: 'Alice',
+  email: 'alice@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 
 /** Invoke a route handler directly with a mocked req/res pair. */
 export function callRoute(handler: RouteHandler, options: CallOptions = {}): RouteCall {

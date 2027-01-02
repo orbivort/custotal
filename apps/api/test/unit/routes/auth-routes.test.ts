@@ -26,6 +26,17 @@ vi.mock('../../../src/services/auth-service.ts', () => ({
   resetPassword: vi.fn(),
   acceptInvite: vi.fn(),
   changePassword: vi.fn(),
+  OIDC_FLOW_COOKIE_MAX_AGE_MS: 600_000,
+  SsoLoginError: class SsoLoginError extends Error {},
+  createOidcAuthFlow: vi.fn(),
+  consumeOidcAuthFlow: vi.fn(),
+  loginWithOidc: vi.fn(),
+}));
+
+vi.mock('../../../src/services/oidc-service.ts', () => ({
+  OidcFlowError: class OidcFlowError extends Error {},
+  beginOidcLogin: vi.fn(),
+  completeOidcLogin: vi.fn(),
 }));
 
 // Rate limiters are exercised in test/unit/middleware/rate-limit.test.ts; here
@@ -40,6 +51,8 @@ vi.mock('../../../src/middleware/rate-limit.ts', () => {
     resetRequestLimiter: vi.fn(() => resetLimiter),
     tokenActionLimiter,
     generalLimiter: vi.fn(passThrough),
+    ssoStartLimiter: vi.fn(passThrough),
+    ssoCallbackLimiter: vi.fn(passThrough),
   };
 });
 
@@ -58,7 +71,13 @@ import type { User } from '@custotal/contracts/domain';
 const service = authService as unknown as Record<keyof typeof authService, Mock>;
 const envMock = env as unknown as { isProduction: boolean };
 
-const user: User = { id: 'u1', name: 'Ada', email: 'ada@example.com', role: 'admin' };
+const user: User = {
+  id: 'u1',
+  name: 'Ada',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
 
 beforeEach(() => {
   vi.clearAllMocks();

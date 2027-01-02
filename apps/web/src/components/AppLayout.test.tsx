@@ -31,7 +31,13 @@ vi.mock('../features/auth/InstanceContext', () => ({
 }));
 vi.mock('../features/tasks/tasksApi', () => ({ getTaskSummary: h.getTaskSummary }));
 
-const USER: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
+const USER: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
 
 /** Tailwind's `xl`: the breakpoint where the rail becomes a column. */
 const DESKTOP_QUERY = '(min-width: 80rem)';
@@ -59,6 +65,7 @@ const INSTANCE_INFO: InstanceInfo = {
   hostname: 'crm.custotal.local',
   allowPasswordReset: true,
   setupRequired: false,
+  sso: { enabled: false, displayName: 'SSO' },
 };
 
 /** Outlet content that proves the metadata context reaches nested routes. */

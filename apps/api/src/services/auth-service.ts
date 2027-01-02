@@ -3,14 +3,17 @@
 // change with global revocation, and temporary-credential expiry.
 import bcrypt from 'bcryptjs';
 import { prisma } from '../db.ts';
-import { env } from '../config.ts';
+import { env, type OidcEnabledConfig } from '../config.ts';
 import { logger } from '../logger.ts';
 import { recordAudit } from '../lib/audit.ts';
 import { errors, type FieldError } from '../lib/errors.ts';
 import { hashToken, generateToken } from '../lib/tokens.ts';
+import { mapOidcRoles } from '../lib/oidc.ts';
 import { isValidEmail } from '../lib/validation.ts';
 import { toUser } from '../serializers.ts';
 import type { User } from '@custotal/contracts/domain';
+import type { Prisma } from '../generated/prisma/client.ts';
+import type { ValidatedOidcIdentity } from './oidc-service.ts';
 import { sendPasswordReset } from './mailer.ts';
 
 const BCRYPT_ROUNDS = 10;
@@ -63,7 +66,12 @@ export async function login(email: string, password: string): Promise<LoginResul
     throw errors.invalidCredentials();
   }
   const user = await findUserByEmail(email);
-  if (!user || !(await verifyPassword(password, user.passwordHash))) {
+  if (
+    !user ||
+    user.authMethod !== 'local' ||
+    !user.passwordHash ||
+    !(await verifyPassword(password, user.passwordHash))
+  ) {
     await recordLoginFailure(attempted, 'invalid_credentials');
     throw errors.invalidCredentials();
   }
@@ -146,8 +154,9 @@ export function authLinkUrl(purpose: TokenPurpose, token: string): string {
 /** FR-CC-01 password reset: issue a purpose-scoped token and email the link. */
 export async function requestPasswordReset(email: string): Promise<void> {
   const user = await findUserByEmail(email);
-  // Always succeed to avoid account enumeration.
-  if (!user) return;
+  // Always succeed to avoid account enumeration. SSO accounts have no local
+  // password to reset and must never receive a link that could create one.
+  if (!user || user.authMethod !== 'local') return;
   const token = generateToken();
   await prisma.$transaction(async (tx) => {
     // Revoke outstanding tokens for this user.
@@ -182,10 +191,12 @@ export async function resetPassword(
 ): Promise<void> {
   const record = await prisma.passwordResetToken.findUnique({
     where: { tokenHash: hashToken(token) },
+    include: { user: { select: { authMethod: true } } },
   });
   // Purpose scoping: an invite link cannot confirm a reset and vice versa.
   if (
     !record ||
+    record.user.authMethod !== 'local' ||
     record.usedAt ||
     record.purpose !== expectedPurpose ||
     record.expiresAt.getTime() < Date.now()
@@ -235,6 +246,12 @@ export async function changePassword(
   newPassword: string,
 ): Promise<void> {
   const row = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+  if (row.authMethod !== 'local' || !row.passwordHash) {
+    throw errors.badRequest(
+      'password_disabled',
+      'Password changes are not available for SSO accounts.',
+    );
+  }
   if (!(await verifyPassword(currentPassword, row.passwordHash))) {
     throw errors.validation([
       { field: 'currentPassword', message: 'Your current password is incorrect.' },
@@ -274,4 +291,252 @@ export function validateNewPassword(
     return false;
   }
   return true;
+}
+
+const OIDC_FLOW_TTL_MS = 10 * 60 * 1000;
+
+export interface OidcFlowInput {
+  state: string;
+  nonce: string;
+  codeVerifier: string;
+  returnTo: string;
+}
+
+/** Stores the one-time browser flow and returns the raw cookie token (never stored). */
+export async function createOidcAuthFlow(input: OidcFlowInput): Promise<string> {
+  const token = generateToken();
+  await prisma.oidcAuthFlow.create({
+    data: {
+      tokenHash: hashToken(token),
+      stateHash: hashToken(input.state),
+      nonce: input.nonce,
+      codeVerifier: input.codeVerifier,
+      returnTo: input.returnTo,
+      expiresAt: new Date(Date.now() + OIDC_FLOW_TTL_MS),
+    },
+  });
+  return token;
+}
+
+export const OIDC_FLOW_COOKIE_MAX_AGE_MS = OIDC_FLOW_TTL_MS;
+
+export interface OidcFlowTransaction {
+  nonce: string;
+  codeVerifier: string;
+  returnTo: string;
+}
+
+/**
+ * Atomically consumes a browser-bound flow. State is compared to the stored
+ * digest before any code exchange; a failed attempt never consumes another
+ * browser's flow because the lookup is also bound to its cookie.
+ */
+export async function consumeOidcAuthFlow(
+  token: string,
+  state: string,
+): Promise<OidcFlowTransaction | null> {
+  if (!token || token.length > 512 || !state || state.length > 512) return null;
+  const now = new Date();
+  const flow = await prisma.oidcAuthFlow.findUnique({ where: { tokenHash: hashToken(token) } });
+  if (
+    !flow ||
+    flow.consumedAt !== null ||
+    flow.expiresAt.getTime() <= now.getTime() ||
+    flow.stateHash !== hashToken(state)
+  ) {
+    return null;
+  }
+  const claimed = await prisma.oidcAuthFlow.updateMany({
+    where: {
+      id: flow.id,
+      consumedAt: null,
+      expiresAt: { gt: now },
+      stateHash: flow.stateHash,
+    },
+    data: { consumedAt: now },
+  });
+  if (claimed.count !== 1) return null;
+  return { nonce: flow.nonce, codeVerifier: flow.codeVerifier, returnTo: flow.returnTo };
+}
+
+export type SsoLoginDenialReason =
+  | 'account_not_provisioned'
+  | 'email_unverified'
+  | 'local_account'
+  | 'identity_conflict'
+  | 'role_unmapped'
+  | 'account_unavailable';
+
+export class SsoLoginError extends Error {
+  readonly reason: SsoLoginDenialReason;
+
+  constructor(reason: SsoLoginDenialReason) {
+    super('SSO login was not allowed.');
+    this.name = 'SsoLoginError';
+    this.reason = reason;
+  }
+}
+
+export interface SsoLoginResult {
+  user: User;
+  sessionToken: string;
+  cookieMaxAgeMs: number;
+}
+
+type SsoLoginOutcome =
+  ({ ok: true } & SsoLoginResult) | { ok: false; reason: SsoLoginDenialReason };
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    (error as { code?: unknown }).code === 'P2002'
+  );
+}
+
+async function recordSsoDenial(
+  tx: Prisma.TransactionClient,
+  reason: SsoLoginDenialReason,
+  userId?: string,
+): Promise<void> {
+  await recordAudit(tx, {
+    action: 'login_failed',
+    entity: 'auth',
+    entityId: userId ?? null,
+    actor: null,
+    after: { method: 'oidc', reason },
+  });
+}
+
+/**
+ * Resolves a validated OIDC identity to an existing SSO account, links a
+ * pre-provisioned unlinked account by verified email once, synchronizes its
+ * role, and issues a fresh session. There is deliberately no account creation.
+ */
+export async function loginWithOidc(
+  identity: ValidatedOidcIdentity,
+  config: OidcEnabledConfig,
+  priorSessionId?: string,
+): Promise<SsoLoginResult> {
+  const now = new Date();
+  let outcome: SsoLoginOutcome;
+  try {
+    outcome = await prisma.$transaction(async (tx) => {
+      const link = await tx.externalIdentity.findUnique({
+        where: { issuer_subject: { issuer: identity.issuer, subject: identity.subject } },
+        include: { user: true },
+      });
+      let user = link?.user ?? null;
+      let linking = false;
+
+      if (!user) {
+        if (!identity.emailVerified || !identity.email || !isValidEmail(identity.email)) {
+          await recordSsoDenial(tx, 'email_unverified');
+          return { ok: false, reason: 'email_unverified' };
+        }
+        const candidate = await tx.user.findUnique({
+          where: { email: identity.email },
+          include: { externalIdentity: true },
+        });
+        if (!candidate) {
+          await recordSsoDenial(tx, 'account_not_provisioned');
+          return { ok: false, reason: 'account_not_provisioned' };
+        }
+        if (candidate.authMethod !== 'sso') {
+          await recordSsoDenial(tx, 'local_account', candidate.id);
+          return { ok: false, reason: 'local_account' };
+        }
+        if (candidate.externalIdentity) {
+          await recordSsoDenial(tx, 'identity_conflict', candidate.id);
+          return { ok: false, reason: 'identity_conflict' };
+        }
+        user = candidate;
+        linking = true;
+      }
+
+      if (user.authMethod !== 'sso' || user.passwordHash !== null) {
+        if (link) await tx.session.deleteMany({ where: { userId: user.id } });
+        await recordSsoDenial(tx, 'account_unavailable', user.id);
+        return { ok: false, reason: 'account_unavailable' };
+      }
+
+      const role = mapOidcRoles(identity.roles, config.roleMap);
+      if (!role) {
+        if (link) await tx.session.deleteMany({ where: { userId: user.id } });
+        await recordSsoDenial(tx, 'role_unmapped', user.id);
+        return { ok: false, reason: 'role_unmapped' };
+      }
+
+      let current = user;
+      if (linking) {
+        await tx.externalIdentity.create({
+          data: {
+            issuer: identity.issuer,
+            subject: identity.subject,
+            userId: user.id,
+          },
+        });
+      } else if (link) {
+        await tx.externalIdentity.update({
+          where: { id: link.id },
+          data: { lastLoginAt: now },
+        });
+      }
+
+      if (current.role !== role) {
+        const before = toUser(current);
+        current = await tx.user.update({ where: { id: current.id }, data: { role } });
+        await recordAudit(tx, {
+          action: 'update',
+          entity: 'user',
+          entityId: current.id,
+          actor: { id: current.id, name: current.name, email: current.email },
+          before,
+          after: toUser(current),
+        });
+      }
+
+      if (priorSessionId) {
+        await tx.session.deleteMany({ where: { id: priorSessionId } });
+      }
+      const sessionToken = generateToken();
+      const idleExpiresAt = now.getTime() + env.sessionTtlHours * 3_600_000;
+      const absoluteExpiresAt = now.getTime() + config.sessionMaxHours * 3_600_000;
+      const effectiveExpiry = Math.min(idleExpiresAt, absoluteExpiresAt);
+      await tx.session.create({
+        data: {
+          tokenHash: hashToken(sessionToken),
+          userId: current.id,
+          expiresAt: new Date(effectiveExpiry),
+          absoluteExpiresAt: new Date(absoluteExpiresAt),
+        },
+      });
+      await recordAudit(tx, {
+        action: 'login',
+        entity: 'auth',
+        entityId: current.id,
+        actor: { id: current.id, name: current.name, email: current.email },
+        after: { ...toUser(current), method: 'oidc' },
+      });
+
+      return {
+        ok: true,
+        user: toUser(current),
+        sessionToken,
+        cookieMaxAgeMs: Math.max(1_000, effectiveExpiry - now.getTime()),
+      };
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw new SsoLoginError('identity_conflict');
+    }
+    throw error;
+  }
+  if (!outcome.ok) throw new SsoLoginError(outcome.reason);
+  return {
+    user: outcome.user,
+    sessionToken: outcome.sessionToken,
+    cookieMaxAgeMs: outcome.cookieMaxAgeMs,
+  };
 }

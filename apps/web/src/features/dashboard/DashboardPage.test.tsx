@@ -38,7 +38,13 @@ vi.mock('../tasks/tasksApi', () => ({
 vi.mock('../meta/MetaContext', () => ({ useMeta: h.useMeta }));
 vi.mock('../auth/SessionContext', () => ({ useSession: h.useSession }));
 
-const USER: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'rep' };
+const USER: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 
 const STAGES: Stage[] = [
   { id: 's1', name: 'Discovery', order: 1, winProbability: 20, classification: 'open' },

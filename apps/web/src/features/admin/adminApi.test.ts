@@ -16,6 +16,7 @@ import type {
   User,
 } from '@custotal/contracts/domain';
 import {
+  convertUserToSso,
   createStage,
   createUser,
   deleteStage,
@@ -53,7 +54,13 @@ vi.mock('../../lib/api', async () => {
   };
 });
 
-const USER: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
+const USER: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
 
 const STAGE: Stage = {
   id: 's1',
@@ -167,7 +174,12 @@ describe('adminApi', () => {
     it('posts the input to the users collection and returns the invite result envelope', async () => {
       const envelope = { user: USER, inviteSent: true };
       h.post.mockResolvedValueOnce(envelope);
-      const input = { name: 'Grace Hopper', email: 'grace@example.com', role: 'rep' as const };
+      const input = {
+        name: 'Grace Hopper',
+        email: 'grace@example.com',
+        role: 'rep' as const,
+        authMethod: 'local' as const,
+      };
 
       const result = await createUser(input);
 
@@ -184,6 +196,24 @@ describe('adminApi', () => {
 
       expect(h.patch).toHaveBeenCalledWith('/api/admin/users/u1', { role: 'manager' });
       expect(result).toEqual({ ...USER, role: 'manager' });
+    });
+  });
+
+  describe('convertUserToSso', () => {
+    it('posts to the conversion endpoint and returns the updated user', async () => {
+      const converted = { ...USER, authMethod: 'sso' as const };
+      h.post.mockResolvedValueOnce(converted);
+
+      const result = await convertUserToSso('u1');
+
+      expect(h.post).toHaveBeenCalledWith('/api/admin/users/u1/convert-to-sso', {});
+      expect(result).toEqual(converted);
+    });
+
+    it('propagates refusal when SSO is disabled or the target is linked', async () => {
+      h.post.mockRejectedValueOnce(new Error('SSO is not enabled on this instance.'));
+
+      await expect(convertUserToSso('u1')).rejects.toThrow('SSO is not enabled on this instance.');
     });
   });
 

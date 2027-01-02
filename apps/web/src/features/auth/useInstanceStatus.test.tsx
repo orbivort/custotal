@@ -21,6 +21,7 @@ const INFO: InstanceInfo = {
   hostname: 'localhost',
   allowPasswordReset: true,
   setupRequired: false,
+  sso: { enabled: false, displayName: 'SSO' },
 };
 
 afterEach(() => cleanup());

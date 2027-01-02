@@ -141,14 +141,16 @@ export function Topbar({
               id="account-menu"
               className="absolute right-0 top-full z-30 mt-2 w-60 plate p-1.5 shadow-xl animate-scale-in"
             >
-              <Link
-                to="/change-password"
-                onClick={() => setMenuOpen(false)}
-                className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-ink-muted transition-colors hover:bg-fill active:bg-fill-strong cursor-pointer"
-              >
-                <LockIcon className="size-4" aria-hidden />
-                Change password
-              </Link>
+              {user.authMethod !== 'sso' ? (
+                <Link
+                  to="/change-password"
+                  onClick={() => setMenuOpen(false)}
+                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-ink-muted transition-colors hover:bg-fill active:bg-fill-strong cursor-pointer"
+                >
+                  <LockIcon className="size-4" aria-hidden />
+                  Change password
+                </Link>
+              ) : null}
               <button
                 onClick={logout}
                 className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-danger transition-colors hover:bg-danger/10 active:bg-danger/15 cursor-pointer"

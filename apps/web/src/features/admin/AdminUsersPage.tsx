@@ -12,10 +12,18 @@ import { ApiError } from '../../lib/api';
 import { useQuery } from '../../lib/hooks';
 import { ROLE_LABELS, ALL_ROLES } from '../../lib/rbac';
 import { initials } from '../../lib/format';
+import { useInstance } from '../auth/InstanceContext';
 import { useSession } from '../auth/SessionContext';
 import { useMeta } from '../meta/MetaContext';
-import { createUser, deleteUser, listUsers, updateUser, type CreateUserResult } from './adminApi';
-import type { Role, User } from '@custotal/contracts/domain';
+import {
+  createUser,
+  convertUserToSso,
+  deleteUser,
+  listUsers,
+  updateUser,
+  type CreateUserResult,
+} from './adminApi';
+import type { AdminUser, AuthMethod, Role } from '@custotal/contracts/domain';
 import { AdminNav } from './AdminNav';
 
 function roleOptions(): ReactNode {
@@ -28,16 +36,21 @@ function roleOptions(): ReactNode {
 
 export default function AdminUsersPage() {
   const { user: current } = useSession();
+  const instance = useInstance();
+  const ssoEnabled = instance.state === 'ok' && instance.info.sso.enabled;
+  const ssoName = instance.state === 'ok' ? instance.info.sso.displayName : 'SSO';
   const { refresh } = useMeta();
   const toast = useToast();
   const [formOpen, setFormOpen] = useState(false);
-  const [editing, setEditing] = useState<User | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<User | null>(null);
+  const [editing, setEditing] = useState<AdminUser | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<AdminUser | null>(null);
+  const [pendingConvert, setPendingConvert] = useState<AdminUser | null>(null);
 
-  const { data, loading, error, errorIsFallback, refetch, setData } = useQuery<User[]>(listUsers);
+  const { data, loading, error, errorIsFallback, refetch, setData } =
+    useQuery<AdminUser[]>(listUsers);
   const users = useMemo(() => data ?? [], [data]);
 
-  function updateRole(target: User, role: Role) {
+  function updateRole(target: AdminUser, role: Role) {
     if (role === target.role) return;
     updateUser(target.id, { role })
       .then((updated) => {
@@ -62,6 +75,21 @@ export default function AdminUsersPage() {
       })
       .catch((err: unknown) =>
         toast.show(err instanceof Error ? err.message : 'Delete failed', 'error'),
+      );
+  }
+
+  function confirmConvert() {
+    const target = pendingConvert;
+    if (!target) return;
+    setPendingConvert(null);
+    convertUserToSso(target.id)
+      .then((updated) => {
+        setData((prev) => (prev ?? []).map((u) => (u.id === updated.id ? updated : u)));
+        toast.show(`${updated.name} will sign in with ${ssoName}`, 'success');
+        refresh();
+      })
+      .catch((err: unknown) =>
+        toast.show(err instanceof Error ? err.message : 'Conversion failed', 'error'),
       );
   }
 
@@ -119,6 +147,10 @@ export default function AdminUsersPage() {
                       <span className="min-w-0">
                         <span className="flex items-center gap-2">
                           <span className="truncate font-medium text-ink">{u.name}</span>
+                          {u.authMethod === 'sso' ? <Badge tone="info">SSO</Badge> : null}
+                          {u.authMethod === 'sso' && !u.ssoLinked ? (
+                            <Badge tone="neutral">Pending link</Badge>
+                          ) : null}
                           {u.id === current?.id ? <Badge tone="neutral">you</Badge> : null}
                         </span>
                         <span className="text-12 text-ink-faint md:hidden">{u.email}</span>
@@ -127,17 +159,40 @@ export default function AdminUsersPage() {
                   </td>
                   <td className="hidden px-5 py-3.5 text-ink-muted md:table-cell">{u.email}</td>
                   <td className="px-5 py-3.5">
-                    <Select
-                      value={u.role}
-                      onChange={(e) => updateRole(u, e.target.value as Role)}
-                      aria-label={`Role for ${u.name}`}
-                      className="w-44 py-1.5! text-13 touch:text-16"
-                    >
-                      {roleOptions()}
-                    </Select>
+                    {u.authMethod === 'sso' && u.ssoLinked ? (
+                      <span className="inline-block">
+                        <span className="text-ink-muted">{ROLE_LABELS[u.role]}</span>
+                        <span className="block text-11 text-ink-faint">
+                          Set by {ssoName} on sign-in
+                        </span>
+                      </span>
+                    ) : (
+                      <Select
+                        value={u.role}
+                        onChange={(e) => updateRole(u, e.target.value as Role)}
+                        aria-label={`Role for ${u.name}`}
+                        className="w-44 py-1.5! text-13 touch:text-16"
+                      >
+                        {roleOptions()}
+                      </Select>
+                    )}
                   </td>
                   <td className="px-5 py-3.5">
                     <div className="flex items-center justify-end gap-1">
+                      {ssoEnabled && u.authMethod === 'local' ? (
+                        <button
+                          onClick={() => setPendingConvert(u)}
+                          disabled={u.id === current?.id}
+                          title={
+                            u.id === current?.id
+                              ? 'Ask another administrator to convert your account'
+                              : `Require ${ssoName} sign-in for this account`
+                          }
+                          className="rounded-md px-2 py-1.5 text-12 font-medium text-forest transition-colors hover:bg-forest/10 disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer"
+                        >
+                          Use SSO
+                        </button>
+                      ) : null}
                       <button
                         onClick={() => {
                           setEditing(u);
@@ -170,6 +225,8 @@ export default function AdminUsersPage() {
         open={formOpen}
         onClose={() => setFormOpen(false)}
         user={editing}
+        ssoEnabled={ssoEnabled}
+        ssoName={ssoName}
         onSaved={() => {
           void refetch();
           refresh();
@@ -189,6 +246,20 @@ export default function AdminUsersPage() {
         onClose={() => setPendingDelete(null)}
         onConfirm={confirmDelete}
       />
+
+      <ConfirmDialog
+        open={pendingConvert !== null}
+        title={`Require ${ssoName} sign-in`}
+        message={
+          pendingConvert
+            ? `Convert ${pendingConvert.name} to SSO? Their password and reset links are removed and every session is signed out immediately. On their next sign-in, ${ssoName} sets their role. This cannot be undone from Custotal.`
+            : ''
+        }
+        confirmLabel="Convert to SSO"
+        destructive
+        onClose={() => setPendingConvert(null)}
+        onConfirm={confirmConvert}
+      />
     </div>
   );
 }
@@ -196,7 +267,9 @@ export default function AdminUsersPage() {
 interface UserFormModalProps {
   open: boolean;
   onClose: () => void;
-  user: User | null;
+  user: AdminUser | null;
+  ssoEnabled: boolean;
+  ssoName: string;
   onSaved: () => void;
 }
 
@@ -210,11 +283,19 @@ function UserFormModal({ open, user, ...rest }: UserFormModalProps) {
   return <UserFormModalInner key={user?.id ?? 'new'} open user={user} {...rest} />;
 }
 
-function UserFormModalInner({ open, onClose, user, onSaved }: UserFormModalProps) {
+function UserFormModalInner({
+  open,
+  onClose,
+  user,
+  ssoEnabled,
+  ssoName,
+  onSaved,
+}: UserFormModalProps) {
   const toast = useToast();
   const [name, setName] = useState(user?.name ?? '');
   const [email, setEmail] = useState(user?.email ?? '');
   const [role, setRole] = useState<Role>(user?.role ?? 'rep');
+  const [authMethod, setAuthMethod] = useState<AuthMethod>(user?.authMethod ?? 'local');
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [created, setCreated] = useState<CreateUserResult | null>(null);
@@ -222,8 +303,13 @@ function UserFormModalInner({ open, onClose, user, onSaved }: UserFormModalProps
 
   function submit() {
     setSaving(true);
-    const body = { name, email, role };
-    const req = user ? updateUser(user.id, body) : createUser(body);
+    const req = user
+      ? updateUser(user.id, {
+          name,
+          email,
+          ...(user.ssoLinked ? {} : { role }),
+        })
+      : createUser({ name, email, role, authMethod });
     req
       .then((result) => {
         if (user) {
@@ -239,10 +325,12 @@ function UserFormModalInner({ open, onClose, user, onSaved }: UserFormModalProps
         setCreated(createResult);
         onSaved();
         toast.show(
-          createResult.inviteSent
-            ? `Invitation sent to ${createResult.user.email}`
-            : 'User created — email delivery unavailable',
-          createResult.inviteSent ? 'success' : 'info',
+          createResult.user.authMethod === 'sso'
+            ? `${createResult.user.name} can now sign in with ${ssoName}`
+            : createResult.inviteSent
+              ? `Invitation sent to ${createResult.user.email}`
+              : 'User created — email delivery unavailable',
+          createResult.user.authMethod === 'sso' || createResult.inviteSent ? 'success' : 'info',
         );
       })
       .catch((err: unknown) => {
@@ -284,7 +372,11 @@ function UserFormModalInner({ open, onClose, user, onSaved }: UserFormModalProps
               Cancel
             </Button>
             <Button onClick={submit} disabled={saving}>
-              {user ? 'Save changes' : 'Create user & send invite'}
+              {user
+                ? 'Save changes'
+                : authMethod === 'sso'
+                  ? `Create ${ssoName} user`
+                  : 'Create user & send invite'}
             </Button>
           </>
         )
@@ -293,7 +385,13 @@ function UserFormModalInner({ open, onClose, user, onSaved }: UserFormModalProps
       {created ? (
         <div role="status" className="space-y-4">
           <div className="rounded-xl border border-forest/30 bg-forest/5 p-4 text-sm leading-relaxed text-ink">
-            {created.inviteSent ? (
+            {created.user.authMethod === 'sso' ? (
+              <>
+                The SSO account for <span className="font-semibold">{created.user.email}</span> is
+                ready. They sign in with {ssoName}; the account links on their first verified
+                sign-in and {ssoName} sets the role.
+              </>
+            ) : created.inviteSent ? (
               <>
                 An invitation has been sent to{' '}
                 <span className="font-semibold">{created.user.email}</span>. They'll receive a
@@ -334,6 +432,26 @@ function UserFormModalInner({ open, onClose, user, onSaved }: UserFormModalProps
         </div>
       ) : (
         <div className="space-y-4">
+          {ssoEnabled && !user ? (
+            <Field
+              label="Sign-in method"
+              htmlFor="user-auth-method"
+              hint={
+                authMethod === 'sso'
+                  ? `No Custotal password or invitation email. The account links on the first verified ${ssoName} sign-in.`
+                  : 'Password sign-in with an email invitation.'
+              }
+            >
+              <Select
+                id="user-auth-method"
+                value={authMethod}
+                onChange={(e) => setAuthMethod(e.target.value as AuthMethod)}
+              >
+                <option value="local">Password</option>
+                <option value="sso">{ssoName}</option>
+              </Select>
+            </Field>
+          ) : null}
           <Field label="Full name" htmlFor="user-name" required error={errors.name}>
             <Input
               id="user-name"
@@ -347,7 +465,11 @@ function UserFormModalInner({ open, onClose, user, onSaved }: UserFormModalProps
             htmlFor="user-email"
             required
             error={errors.email}
-            hint="Used to sign in. They'll get an email invitation to set their password."
+            hint={
+              authMethod === 'sso' && user?.authMethod !== 'local'
+                ? `Must match their verified ${ssoName} email so the first sign-in can link the account.`
+                : "Used to sign in. They'll get an email invitation to set their password."
+            }
           >
             <Input
               id="user-email"
@@ -357,8 +479,25 @@ function UserFormModalInner({ open, onClose, user, onSaved }: UserFormModalProps
               placeholder="jordan@example.com"
             />
           </Field>
-          <Field label="Role" htmlFor="user-role" required error={errors.role}>
-            <Select id="user-role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
+          <Field
+            label="Role"
+            htmlFor="user-role"
+            required
+            error={errors.role}
+            hint={
+              authMethod === 'sso'
+                ? user?.ssoLinked
+                  ? `Set by ${ssoName} on every sign-in.`
+                  : `Initial role until the first ${ssoName} sign-in, after which ${ssoName} sets it.`
+                : undefined
+            }
+          >
+            <Select
+              id="user-role"
+              value={role}
+              disabled={Boolean(user?.ssoLinked)}
+              onChange={(e) => setRole(e.target.value as Role)}
+            >
               {roleOptions()}
             </Select>
           </Field>

@@ -32,6 +32,10 @@ adminRouter.patch('/users/:id', async (req, res) => {
   res.json(user);
 });
 
+adminRouter.post('/users/:id/convert-to-sso', async (req, res) => {
+  res.json(await adminService.convertUserToSso(pstr(req.params.id), authedUser(req)));
+});
+
 adminRouter.delete('/users/:id', async (req, res) => {
   await adminService.deleteUser(pstr(req.params.id), authedUser(req));
   res.json({ ok: true });

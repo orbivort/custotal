@@ -45,8 +45,14 @@ const MS_PER_HOUR = 3_600_000;
 const SESSION_TTL_MS = 8 * MS_PER_HOUR;
 
 const TOKEN = 'opaque-session-token';
-const userRow = { id: 'u1', name: 'Ada', email: 'ada@example.com', role: 'admin' as Role };
-const expectedUser: User = { ...userRow, mustChangePassword: false };
+const userRow = {
+  id: 'u1',
+  name: 'Ada',
+  email: 'ada@example.com',
+  role: 'admin' as Role,
+  authMethod: 'local',
+};
+const expectedUser: User = { ...userRow, mustChangePassword: false, authMethod: 'local' };
 
 /** Response double with the cookie methods the auth middleware touches. */
 function resWithCookies(): Response & { cookie: Mock; clearCookie: Mock } {
@@ -62,7 +68,13 @@ function reqWithCookies(cookies?: Record<string, string>): Request {
 
 /** Session row as Prisma would return it from findFirst with the user include. */
 function sessionRow(lastActiveAt: Date) {
-  return { id: 's1', tokenHash: hashToken(TOKEN), lastActiveAt, user: userRow };
+  return {
+    id: 's1',
+    tokenHash: hashToken(TOKEN),
+    lastActiveAt,
+    absoluteExpiresAt: null,
+    user: userRow,
+  };
 }
 
 const expectedCookieOptions = expect.objectContaining({
@@ -138,6 +150,7 @@ describe('sessionLoader', () => {
         where: {
           tokenHash: hashToken(TOKEN),
           expiresAt: { gt: NOW },
+          OR: [{ absoluteExpiresAt: null }, { absoluteExpiresAt: { gt: NOW } }],
         },
       }),
     );

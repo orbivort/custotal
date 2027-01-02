@@ -72,8 +72,20 @@ interface PrismaMock {
 
 const db = prisma as unknown as PrismaMock;
 
-const actor: User = { id: 'user-1', name: 'Alice', email: 'alice@example.com', role: 'admin' };
-const rep: User = { id: 'rep-1', name: 'Rita Rep', email: 'rita@example.com', role: 'rep' };
+const actor: User = {
+  id: 'user-1',
+  name: 'Alice',
+  email: 'alice@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const rep: User = {
+  id: 'rep-1',
+  name: 'Rita Rep',
+  email: 'rita@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 
 let now: Date;
 

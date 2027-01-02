@@ -129,6 +129,7 @@ export function toUser(u: {
   name: string;
   email: string;
   role: string;
+  authMethod: string;
   mustChangePassword?: boolean;
 }): User {
   return {
@@ -136,6 +137,7 @@ export function toUser(u: {
     name: u.name,
     email: u.email,
     role: u.role as Role,
+    authMethod: u.authMethod as User['authMethod'],
     mustChangePassword: u.mustChangePassword ?? false,
   };
 }

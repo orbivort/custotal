@@ -24,6 +24,7 @@ vi.mock('../../../src/config.ts', () => ({
       allowPasswordReset: false,
       setupRequired: true,
     },
+    oidc: { enabled: true, displayName: 'Keycloak' },
   },
 }));
 
@@ -41,7 +42,13 @@ const db = prisma as unknown as {
   $transaction: Mock;
 };
 
-const userRow = { id: 'u1', name: 'Ada', email: 'ada@example.com', role: 'admin' };
+const userRow = {
+  id: 'u1',
+  name: 'Ada',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
 const stageRow = {
   id: 's1',
   name: 'Qualified',
@@ -80,6 +87,7 @@ describe('GET /api/health', () => {
       hostname: 'test.local',
       allowPasswordReset: false,
       setupRequired: true,
+      sso: { enabled: true, displayName: 'Keycloak' },
     });
   });
 

@@ -22,9 +22,15 @@ vi.mock('./importWizard/importApi', () => ({ listImportTemplates: h.listImportTe
 vi.mock('../meta/MetaContext', () => ({ useMeta: h.useMeta }));
 
 const USERS: User[] = [
-  { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' },
-  { id: 'u2', name: 'Grace Hopper', email: 'grace@example.com', role: 'manager' },
-  { id: 'u3', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' },
+  { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin', authMethod: 'local' },
+  {
+    id: 'u2',
+    name: 'Grace Hopper',
+    email: 'grace@example.com',
+    role: 'manager',
+    authMethod: 'local',
+  },
+  { id: 'u3', name: 'Ben Smith', email: 'ben@example.com', role: 'rep', authMethod: 'local' },
 ];
 
 const STAGES: Stage[] = [

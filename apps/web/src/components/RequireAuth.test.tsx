@@ -14,7 +14,13 @@ const h = vi.hoisted(() => ({ useSession: vi.fn() }));
 
 vi.mock('../features/auth/SessionContext', () => ({ useSession: h.useSession }));
 
-const USER: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
+const USER: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
 
 /** Destination route that reports the location state the guard forwarded. */
 function LoginProbe() {

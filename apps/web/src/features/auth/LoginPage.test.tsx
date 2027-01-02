@@ -20,7 +20,8 @@ const h = vi.hoisted(() => ({
   logout: vi.fn(),
   useInstanceStatus: vi.fn(),
   navigate: vi.fn(),
-  location: { state: null as unknown },
+  setSearchParams: vi.fn(),
+  location: { state: null as unknown, search: '' },
   // Mirrors the production default (mocks off => empty fields); tests opt into
   // the demo prefill by flipping this before rendering.
   env: { mocksEnabled: false, isDemoBuild: false },
@@ -32,6 +33,7 @@ vi.mock('../../config/env', () => ({ env: h.env }));
 vi.mock('react-router', async (importActual) => ({
   ...(await importActual<typeof import('react-router')>()),
   useNavigate: () => h.navigate,
+  useSearchParams: () => [new URLSearchParams(h.location.search), h.setSearchParams],
   // The component reads the intended return path from location state; the tests
   // drive it through this stub instead of a real router.
   useLocation: () => ({
@@ -50,6 +52,7 @@ const INFO: InstanceInfo = {
   hostname: 'localhost',
   allowPasswordReset: false,
   setupRequired: false,
+  sso: { enabled: false, displayName: 'SSO' },
 };
 
 /** Status values the mocked hook can return. */
@@ -72,6 +75,7 @@ describe('LoginPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     h.location.state = null;
+    h.location.search = '';
     h.useInstanceStatus.mockReturnValue(status.ok());
     h.login.mockResolvedValue(undefined);
     h.env.mocksEnabled = false;
@@ -397,6 +401,107 @@ describe('LoginPage', () => {
       await user.click(screen.getByRole('button', { name: /Sign in/ }));
 
       await waitFor(() => expect(h.navigate).toHaveBeenCalledWith('/pipeline', { replace: true }));
+    });
+  });
+
+  describe('single sign-on', () => {
+    it('shows the SSO button and keeps the local form when SSO is enabled', () => {
+      h.useInstanceStatus.mockReturnValue(
+        status.ok({ sso: { enabled: true, displayName: 'Keycloak' } }),
+      );
+
+      render(<LoginPage />);
+
+      expect(screen.getByRole('button', { name: 'Sign in with Keycloak' })).toBeInTheDocument();
+      expect(screen.getByText('or use a local account')).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Email/)).toBeInTheDocument();
+      expect(screen.getByLabelText(/^Password/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    });
+
+    it('omits the SSO button when SSO is disabled', () => {
+      render(<LoginPage />);
+
+      expect(screen.queryByRole('button', { name: /Sign in with/ })).not.toBeInTheDocument();
+    });
+
+    it('navigates the browser to the API login endpoint with the intended destination', async () => {
+      const assign = vi.fn();
+      vi.stubGlobal('location', { origin: 'http://localhost:3000', assign });
+      h.useInstanceStatus.mockReturnValue(
+        status.ok({ sso: { enabled: true, displayName: 'Keycloak' } }),
+      );
+      h.location.state = { from: { pathname: '/contacts', search: '?q=ada', hash: '' } };
+      const user = userEvent.setup();
+
+      render(<LoginPage />);
+      await user.click(screen.getByRole('button', { name: 'Sign in with Keycloak' }));
+
+      expect(assign).toHaveBeenCalledWith('/api/auth/oidc/login?returnTo=%2Fcontacts%3Fq%3Dada');
+      expect(h.login).not.toHaveBeenCalled();
+    });
+
+    it('uses a returnTo query parameter when there is no router state', async () => {
+      const assign = vi.fn();
+      vi.stubGlobal('location', { origin: 'http://localhost:3000', assign });
+      h.useInstanceStatus.mockReturnValue(
+        status.ok({ sso: { enabled: true, displayName: 'Keycloak' } }),
+      );
+      h.location.search = '?returnTo=%2Fpipeline';
+      const user = userEvent.setup();
+
+      render(<LoginPage />);
+      await user.click(screen.getByRole('button', { name: 'Sign in with Keycloak' }));
+
+      expect(assign).toHaveBeenCalledWith('/api/auth/oidc/login?returnTo=%2Fpipeline');
+    });
+
+    it.each([
+      ['cancelled', 'Sign-in was cancelled.'],
+      [
+        'not_authorized',
+        "That account isn't authorized for this workspace. Contact your administrator if you need access.",
+      ],
+      [
+        'unavailable',
+        "Your organization's sign-in provider is unavailable. Try again, or sign in with a local account.",
+      ],
+      ['rate_limited', 'Too many sign-in attempts. Wait a minute and try again.'],
+      ['failed', 'Sign-in could not be completed. Try again.'],
+      ['something-else', 'Sign-in could not be completed. Try again.'],
+    ])('maps the %s error code to a fixed message', (code, message) => {
+      h.location.search = `?sso_error=${code}`;
+
+      render(<LoginPage />);
+
+      expect(screen.getByRole('alert')).toHaveTextContent(message);
+    });
+
+    it('shows the correlation reference and strips SSO parameters from the address bar', async () => {
+      h.location.search = '?sso_error=unavailable&ref=req_123&returnTo=%2Fcontacts%3Fq%3Dada';
+
+      render(<LoginPage />);
+
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        "Your organization's sign-in provider is unavailable. Try again, or sign in with a local account.",
+      );
+      expect(screen.getByText('Reference: req_123')).toBeInTheDocument();
+      await waitFor(() => expect(h.setSearchParams).toHaveBeenCalled());
+      const [next, options] = h.setSearchParams.mock.calls[0]!;
+      expect(next).toBeInstanceOf(URLSearchParams);
+      expect(next.get('sso_error')).toBeNull();
+      expect(next.get('ref')).toBeNull();
+      expect(next.get('returnTo')).toBe('/contacts?q=ada');
+      expect(options).toEqual({ replace: true });
+    });
+
+    it('ignores an unsafe correlation reference', () => {
+      h.location.search = '?sso_error=failed&ref=%3Cscript%3E';
+
+      render(<LoginPage />);
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Sign-in could not be completed.');
+      expect(screen.queryByText(/Reference:/)).not.toBeInTheDocument();
     });
   });
 });

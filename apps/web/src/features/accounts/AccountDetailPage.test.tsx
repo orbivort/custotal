@@ -97,8 +97,20 @@ vi.mock('./LinkContactModal', () => ({
     ) : null,
 }));
 
-const ADMIN: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
-const READONLY: User = { id: 'u3', name: 'Rea Donly', email: 'rea@example.com', role: 'readonly' };
+const ADMIN: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const READONLY: User = {
+  id: 'u3',
+  name: 'Rea Donly',
+  email: 'rea@example.com',
+  role: 'readonly',
+  authMethod: 'local',
+};
 
 const STAGE: Stage = {
   id: 's1',
@@ -630,8 +642,20 @@ describe('AccountDetailPage', () => {
 
   describe('owner-scoped writes (FR-CC-02)', () => {
     // The fixture account is owned by u2.
-    const OWNER_REP: User = { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' };
-    const OTHER_REP: User = { id: 'u4', name: 'Rita Rep', email: 'rita@example.com', role: 'rep' };
+    const OWNER_REP: User = {
+      id: 'u2',
+      name: 'Ben Smith',
+      email: 'ben@example.com',
+      role: 'rep',
+      authMethod: 'local',
+    };
+    const OTHER_REP: User = {
+      id: 'u4',
+      name: 'Rita Rep',
+      email: 'rita@example.com',
+      role: 'rep',
+      authMethod: 'local',
+    };
 
     it('hides Edit, Delete and link controls from a rep who does not own the account', async () => {
       h.useSession.mockReturnValue({ user: OTHER_REP });

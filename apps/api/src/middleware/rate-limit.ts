@@ -47,6 +47,41 @@ export const loginLimiter = rateLimit({
   handler: envelopeHandler('Too many login attempts. Try again in a minute.'),
 });
 
+function ssoRateLimitHandler() {
+  return (
+    _req: Request,
+    res: Response,
+    _next: NextFunction,
+    options: { statusCode: number; windowMs: number },
+  ): void => {
+    const target = new URL('/login', env.appPublicUrl);
+    target.searchParams.set('sso_error', 'rate_limited');
+    res.setHeader('Retry-After', String(Math.ceil(options.windowMs / 1000)));
+    res.redirect(302, target.href);
+  };
+}
+
+/** Browser navigations to the OIDC redirect endpoints get a UI error, not JSON. */
+export const ssoStartLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 20,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  skip: skipInTests,
+  keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
+  handler: ssoRateLimitHandler(),
+});
+
+export const ssoCallbackLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 60,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  skip: skipInTests,
+  keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
+  handler: ssoRateLimitHandler(),
+});
+
 /** Keyed per email so a single attacker can't lock an IP but a mailbox is capped. */
 export function resetRequestLimiter(): ReturnType<typeof rateLimit> {
   return rateLimit({

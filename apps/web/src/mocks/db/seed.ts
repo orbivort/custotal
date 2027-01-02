@@ -35,11 +35,41 @@ function ts(daysAgo: number, hour = 10, minute = 30): string {
 }
 
 const users: User[] = [
-  { id: 'u-admin', name: 'Admin Sample', email: 'admin@example.com', role: 'admin' },
-  { id: 'u-dana', name: 'Dana Sample', email: 'dana@example.com', role: 'manager' },
-  { id: 'u-alex', name: 'Alex Sample', email: 'alex@example.com', role: 'rep' },
-  { id: 'u-morgan', name: 'Morgan Sample', email: 'morgan@example.com', role: 'rep' },
-  { id: 'u-riley', name: 'Riley Sample', email: 'riley@example.com', role: 'readonly' },
+  {
+    id: 'u-admin',
+    name: 'Admin Sample',
+    email: 'admin@example.com',
+    role: 'admin',
+    authMethod: 'local',
+  },
+  {
+    id: 'u-dana',
+    name: 'Dana Sample',
+    email: 'dana@example.com',
+    role: 'manager',
+    authMethod: 'local',
+  },
+  {
+    id: 'u-alex',
+    name: 'Alex Sample',
+    email: 'alex@example.com',
+    role: 'rep',
+    authMethod: 'local',
+  },
+  {
+    id: 'u-morgan',
+    name: 'Morgan Sample',
+    email: 'morgan@example.com',
+    role: 'rep',
+    authMethod: 'local',
+  },
+  {
+    id: 'u-riley',
+    name: 'Riley Sample',
+    email: 'riley@example.com',
+    role: 'readonly',
+    authMethod: 'local',
+  },
 ];
 
 const stages: Stage[] = [

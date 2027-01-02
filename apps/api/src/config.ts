@@ -5,6 +5,14 @@ import { createRequire } from 'node:module';
 import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { isWeakDatabasePassword, resolveDatabaseUrl } from './db-url.ts';
+import { parseOidcConfig } from './oidc-config.ts';
+
+export type {
+  OidcAlgorithm,
+  OidcConfig,
+  OidcDisabledConfig,
+  OidcEnabledConfig,
+} from './oidc-config.ts';
 
 // The workspace-root `.env` — one file for every tool (see /.env.example).
 // Resolved from this module rather than process.cwd() so the server, the scripts
@@ -69,6 +77,8 @@ function trustProxy(value: string | undefined): boolean | number | string[] {
     .map((s) => s.trim())
     .filter(Boolean);
 }
+
+const OIDC = parseOidcConfig(process.env, NODE_ENV);
 
 const IS_PRODUCTION = NODE_ENV === 'production';
 
@@ -179,6 +189,8 @@ export const env = {
     // `db:create-admin`), so it stays off unless an operator overrides it.
     setupRequired: bool(process.env.INSTANCE_SETUP_REQUIRED, false),
   },
+  // Optional Keycloak-compatible OIDC login. Disabled unless fully configured.
+  oidc: OIDC,
   // In-process daily purge scheduler (ADR-0007). Enabled by default; disable it
   // when an external scheduler owns the purge (`scripts/purge.ts` / `pnpm purge`),
   // and automatically off under NODE_ENV=test so suites never arm a timer.

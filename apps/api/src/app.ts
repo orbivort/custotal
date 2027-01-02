@@ -15,6 +15,7 @@ import { requestId } from './middleware/request-id.ts';
 import { bindActor, requestContext } from './middleware/request-context.ts';
 import { sessionLoader } from './middleware/auth.ts';
 import { generalLimiter } from './middleware/rate-limit.ts';
+import { redactQueryObject, redactSensitiveUrl } from './lib/log-redact.ts';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.ts';
 import { authRouter } from './routes/auth-routes.ts';
 import { metaRouter } from './routes/meta-routes.ts';
@@ -50,8 +51,41 @@ export function createApp(): express.Express {
       genReqId: (req) => (req as { id?: string }).id ?? randomUUID(),
       customProps: (req) => ({
         userId: (req as { user?: { id?: string } }).user?.id ?? null,
-        action: `${req.method} ${req.originalUrl}`,
+        action: `${req.method} ${redactSensitiveUrl(req.originalUrl ?? req.url ?? '')}`,
       }),
+      serializers: {
+        // pino-http hands these custom serializers the already-serialized
+        // request/response objects (see wrapRequestSerializer). Redact them
+        // here instead of double-serializing.
+        req: (serialized) => {
+          const req = serialized as unknown as Record<string, unknown> & {
+            url?: string;
+            query?: unknown;
+            headers?: Record<string, unknown>;
+          };
+          const rawUrl = req.url ?? '';
+          const headers = { ...req.headers };
+          delete headers.cookie;
+          delete headers.authorization;
+          delete headers['proxy-authorization'];
+          return {
+            ...req,
+            url: redactSensitiveUrl(rawUrl),
+            query: redactQueryObject(rawUrl, req.query),
+            headers,
+          };
+        },
+        res: (serialized) => {
+          const res = serialized as unknown as Record<string, unknown> & {
+            headers?: Record<string, unknown>;
+          };
+          const headers = { ...res.headers };
+          delete headers['set-cookie'];
+          delete headers.cookie;
+          delete headers.location;
+          return { ...res, headers };
+        },
+      },
       autoLogging: {
         ignore: (req) => req.url === '/health' || req.url === '/api/health',
       },

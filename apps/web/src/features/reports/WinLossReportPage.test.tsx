@@ -31,8 +31,8 @@ vi.mock('../auth/SessionContext', () => ({ useSession: h.useSession }));
 vi.mock('../../lib/csv', () => ({ toCsv: h.toCsv, downloadCsv: h.downloadCsv }));
 
 const USERS: User[] = [
-  { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' },
-  { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' },
+  { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin', authMethod: 'local' },
+  { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep', authMethod: 'local' },
 ];
 
 const PAYLOAD: WinLossReportPayload = {

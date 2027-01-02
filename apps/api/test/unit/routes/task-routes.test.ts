@@ -27,7 +27,13 @@ import type { Task, User } from '@custotal/contracts/domain';
 
 const service = taskService as unknown as Record<keyof typeof taskService, Mock>;
 
-const user: User = { id: 'user-1', name: 'Alice', email: 'alice@example.com', role: 'rep' };
+const user: User = {
+  id: 'user-1',
+  name: 'Alice',
+  email: 'alice@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 const task = { id: 'task-1', title: 'Send quote' } as unknown as Task;
 const summary = { overdue: 1, dueToday: 2, open: 5, completed: 3 };
 

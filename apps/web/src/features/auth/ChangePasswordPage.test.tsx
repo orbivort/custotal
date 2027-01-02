@@ -10,16 +10,20 @@ import ChangePasswordPage from './ChangePasswordPage';
 const h = vi.hoisted(() => ({
   changePassword: vi.fn(),
   logout: vi.fn(),
+  user: undefined as { authMethod?: string } | undefined,
 }));
 
 vi.mock('./authApi', () => ({ changePassword: h.changePassword }));
-vi.mock('./SessionContext', () => ({ useSession: () => ({ logout: h.logout }) }));
+vi.mock('./SessionContext', () => ({
+  useSession: () => ({ user: h.user, logout: h.logout }),
+}));
 
 function renderPage() {
   return render(
     <MemoryRouter initialEntries={['/change-password']}>
       <Routes>
         <Route path="/change-password" element={<ChangePasswordPage />} />
+        <Route path="/" element={<p>home page</p>} />
         <Route path="/login" element={<p>login page</p>} />
       </Routes>
     </MemoryRouter>,
@@ -31,8 +35,19 @@ describe('ChangePasswordPage', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    h.user = { authMethod: 'local' };
     h.changePassword.mockResolvedValue(undefined);
     h.logout.mockResolvedValue(undefined);
+  });
+
+  it('redirects SSO accounts away from the password form', () => {
+    h.user = { authMethod: 'sso' };
+
+    renderPage();
+
+    expect(screen.getByText('home page')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^New password/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Update password' })).not.toBeInTheDocument();
   });
 
   it('submits the current and new password', async () => {

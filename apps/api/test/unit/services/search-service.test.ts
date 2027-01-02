@@ -43,15 +43,34 @@ const db = prisma as unknown as PrismaMock;
 
 const now = new Date('2026-01-15T10:00:00.000Z');
 
-const admin: User = { id: 'user-1', name: 'Alice', email: 'alice@example.com', role: 'admin' };
-const manager: User = { id: 'user-2', name: 'Bob', email: 'bob@example.com', role: 'manager' };
+const admin: User = {
+  id: 'user-1',
+  name: 'Alice',
+  email: 'alice@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const manager: User = {
+  id: 'user-2',
+  name: 'Bob',
+  email: 'bob@example.com',
+  role: 'manager',
+  authMethod: 'local',
+};
 const readonlyUser: User = {
   id: 'user-3',
   name: 'Carol',
   email: 'carol@example.com',
   role: 'readonly',
+  authMethod: 'local',
 };
-const sales: User = { id: 'user-4', name: 'Dave', email: 'dave@example.com', role: 'rep' };
+const sales: User = {
+  id: 'user-4',
+  name: 'Dave',
+  email: 'dave@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 
 function contactRow(overrides: Partial<ContactRow> = {}): ContactRow {
   return {

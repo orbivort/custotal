@@ -14,13 +14,29 @@
 
 export type Role = 'admin' | 'manager' | 'rep' | 'readonly';
 
+/** An account authenticates either locally or through the configured OIDC provider. */
+export type AuthMethod = 'local' | 'sso';
+
 export interface User {
   id: string;
   name: string;
   email: string;
   role: Role;
+  authMethod: AuthMethod;
   /** True when the user holds a temporary credential that must be rotated. */
   mustChangePassword?: boolean;
+}
+
+export interface CreateUserInput {
+  name: string;
+  email: string;
+  role: Role;
+  authMethod: AuthMethod;
+}
+
+/** Admin user view adds whether an SSO account is already bound to an IdP subject. */
+export interface AdminUser extends User {
+  ssoLinked: boolean;
 }
 
 export type StageClassification = 'open' | 'won' | 'lost';
@@ -273,6 +289,10 @@ export interface InstanceInfo {
   hostname: string;
   allowPasswordReset: boolean;
   setupRequired: boolean;
+  sso: {
+    enabled: boolean;
+    displayName: string;
+  };
 }
 
 /** Task badge counts for the top bar (GET /api/tasks/summary). */

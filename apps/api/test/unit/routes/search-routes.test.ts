@@ -41,7 +41,13 @@ function routeStack() {
 
 const [authGate, searchHandler] = routeStack().stack.map((layer) => layer.handle);
 
-const user: User = { id: 'user-1', name: 'Alice', email: 'alice@example.com', role: 'rep' };
+const user: User = {
+  id: 'user-1',
+  name: 'Alice',
+  email: 'alice@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 
 const results: SearchResults = {
   contacts: [],

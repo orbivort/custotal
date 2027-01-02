@@ -17,8 +17,20 @@ const h = vi.hoisted(() => ({ useSession: vi.fn(), useInstance: vi.fn() }));
 vi.mock('../features/auth/SessionContext', () => ({ useSession: h.useSession }));
 vi.mock('../features/auth/InstanceContext', () => ({ useInstance: h.useInstance }));
 
-const ADMIN: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
-const REP: User = { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' };
+const ADMIN: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const REP: User = {
+  id: 'u2',
+  name: 'Ben Smith',
+  email: 'ben@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 
 const onToggle = vi.fn();
 
@@ -31,6 +43,7 @@ const INSTANCE: InstanceStatus = {
     hostname: 'crm.custotal.local',
     allowPasswordReset: true,
     setupRequired: false,
+    sso: { enabled: false, displayName: 'SSO' },
   },
 };
 

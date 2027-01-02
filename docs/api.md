@@ -27,6 +27,15 @@ are linked to, which is why the account link endpoints require edit rights on bo
 - **Content type:** JSON request and response bodies.
 - **Session:** an opaque token in the HttpOnly `ct_session` cookie. Clients send requests with
   credentials; the frontend uses `credentials: 'include'`. The 8-hour idle window slides on activity.
+  SSO sessions additionally carry an absolute expiry (configured by `OIDC_SESSION_MAX_HOURS`, default
+  8 hours) and never slide past it. Users carry `authMethod: "local" | "sso"`; `mustChangePassword`
+  is always present on the wire user object.
+- **SSO:** admin user payloads (`/api/admin/users` list, create, update, convert) add
+  `ssoLinked: boolean` to the user shape; `false` means the SSO account has not yet linked an identity and
+  its initial role can still be edited. When the deployment enables OIDC, `POST /api/auth/login`, password reset/confirm, and
+  `POST /api/auth/change-password` refuse SSO accounts (`401 invalid_credentials` for login,
+  `400 password_disabled` for change; reset links are never issued). The browser signs in through
+  the API-owned OIDC redirect endpoints below; no OIDC token is ever returned to the SPA.
 - **CSRF:** state-changing requests (`POST`, `PATCH`, `PUT`, `DELETE`) are rejected unless the
   `Origin`/`Referer` matches the request host or a `CORS_ORIGINS` entry. Requests with no such header
   (server-to-server, curl) pass through.
@@ -38,33 +47,43 @@ are linked to, which is why the account link endpoints require edit rights on bo
   reload it or re-apply the pending change. Only stale-write conflicts carry `current`; `in_use`
   and duplicate-key conflicts do not.
 - **Pagination:** list endpoints accept `page` and `pageSize` and return `{ items, total, page, … }`.
-- **Rate limits:** login `5/min` per email+IP, password-reset `3/h`, and a general `100/min` per
-  route. Exceeding a limit returns `429` with `Retry-After`.
+- **Rate limits:** login `5/min` per email+IP, password-reset `3/h`, OIDC login initiation
+  `20/min` per IP, OIDC callback `60/min` per IP, and a general `100/min` per route. JSON endpoints
+  return `429` with `Retry-After`; OIDC browser navigations redirect to
+  `/login?sso_error=rate_limited` with `Retry-After`.
 
 Common status codes: `200` OK, `201` Created, `400` validation error, `401` unauthenticated,
 `403` forbidden, `404` not found, `409` conflict, `429` rate limited, `500` server error.
 
 ## Meta and health
 
-| Method | Path                 | Level  | Purpose                                           |
-| ------ | -------------------- | ------ | ------------------------------------------------- |
-| GET    | `/health`            | Public | Database probe → `{ "db": "ok" }`.                |
-| GET    | `/api/health`        | Public | Instance identity for the sign-in screen.         |
-| GET    | `/api/meta`          | User   | Users and account index used by forms/filters.    |
-| GET    | `/api/stages`        | Public | Pipeline stages for option lists.                 |
-| POST   | `/api/stages/ensure` | User   | Idempotently ensure the default stage set exists. |
+| Method | Path                 | Level  | Purpose                                                                              |
+| ------ | -------------------- | ------ | ------------------------------------------------------------------------------------ |
+| GET    | `/health`            | Public | Database probe → `{ "db": "ok" }`.                                                   |
+| GET    | `/api/health`        | Public | Instance identity for the sign-in screen, including `sso: { enabled, displayName }`. |
+| GET    | `/api/meta`          | User   | Users and account index used by forms/filters.                                       |
+| GET    | `/api/stages`        | Public | Pipeline stages for option lists.                                                    |
+| POST   | `/api/stages/ensure` | User   | Idempotently ensure the default stage set exists.                                    |
 
 ## Authentication
 
-| Method | Path                               | Level  | Purpose                                  |
-| ------ | ---------------------------------- | ------ | ---------------------------------------- |
-| POST   | `/api/auth/login`                  | Public | Create a session (sets `ct_session`).    |
-| POST   | `/api/auth/logout`                 | Public | Invalidate the current session.          |
-| GET    | `/api/auth/me`                     | User   | Resolve the current user.                |
-| POST   | `/api/auth/password-reset/request` | Public | Request a reset link (anti-enumeration). |
-| POST   | `/api/auth/password-reset/confirm` | Public | Complete a reset with a token.           |
-| POST   | `/api/auth/invite/accept`          | Public | Accept an invitation with a token.       |
-| POST   | `/api/auth/change-password`        | User   | Change password; revokes all sessions.   |
+| Method | Path                               | Level  | Purpose                                                                                                                    |
+| ------ | ---------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/api/auth/login`                  | Public | Create a session (sets `ct_session`).                                                                                      |
+| POST   | `/api/auth/logout`                 | Public | Invalidate the current session.                                                                                            |
+| GET    | `/api/auth/me`                     | User   | Resolve the current user.                                                                                                  |
+| POST   | `/api/auth/password-reset/request` | Public | Request a reset link (anti-enumeration).                                                                                   |
+| POST   | `/api/auth/password-reset/confirm` | Public | Complete a reset with a token.                                                                                             |
+| POST   | `/api/auth/invite/accept`          | Public | Accept an invitation with a token.                                                                                         |
+| POST   | `/api/auth/change-password`        | User   | Change password; revokes all sessions (local accounts only).                                                               |
+| GET    | `/api/auth/oidc/login`             | Public | Begin SSO: sets the short-lived `ct_oidc_tx` cookie and redirects to the provider (302).                                   |
+| GET    | `/api/auth/oidc/callback`          | Public | Fixed OIDC callback: consumes the flow, validates the ID token, links/maps, sets `ct_session`, redirects to the app (302). |
+
+SSO endpoints exist only when `OIDC_ENABLED=true`; otherwise they return `404`. `GET
+/api/auth/oidc/login` accepts an optional same-origin relative `returnTo`. Failed SSO redirects to
+`<APP_PUBLIC_URL>/login?sso_error=<code>&returnTo=<safe>` where `code` is one of `cancelled`,
+`not_authorized`, `unavailable`, `rate_limited`, or `failed`; an optional `ref` is the request
+correlation id. OIDC responses are `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 
 ## Contacts
 
@@ -182,12 +201,13 @@ All routes require **Admin** (anonymous callers get `401`; signed-in non-admins 
 
 ### Users
 
-| Method | Path                   | Purpose                                      |
-| ------ | ---------------------- | -------------------------------------------- |
-| GET    | `/api/admin/users`     | List users.                                  |
-| POST   | `/api/admin/users`     | Create a user (invite / temporary password). |
-| PATCH  | `/api/admin/users/:id` | Update role, name, or status.                |
-| DELETE | `/api/admin/users/:id` | Remove a user.                               |
+| Method | Path                                  | Purpose                                                                                                                                                                                                                                  |
+| ------ | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/admin/users`                    | List users, each with `ssoLinked` (`true` once an SSO account is bound to an identity).                                                                                                                                                  |
+| POST   | `/api/admin/users`                    | Create a user (`ssoLinked: false`). Local accounts get an invitation/temporary password; `authMethod: "sso"` creates a passwordless SSO account when SSO is enabled.                                                                     |
+| PATCH  | `/api/admin/users/:id`                | Update role, name, or status. Role edits are allowed for pending SSO accounts but rejected (`400`, field `role`) once linked to an external identity.                                                                                    |
+| POST   | `/api/admin/users/:id/convert-to-sso` | One-way conversion of a local account to SSO; clears password/reset tokens/sessions and audits the change. Cannot convert the signed-in administrator; returns `400 sso_disabled` when SSO is off or `400 sso_linked` if already linked. |
+| DELETE | `/api/admin/users/:id`                | Remove a user (cascades external identity and sessions).                                                                                                                                                                                 |
 
 ### Pipeline stages
 

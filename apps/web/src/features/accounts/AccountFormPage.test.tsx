@@ -37,12 +37,18 @@ vi.mock('react-router', async () => {
 });
 
 const USERS: User[] = [
-  { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' },
-  { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' },
+  { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin', authMethod: 'local' },
+  { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep', authMethod: 'local' },
 ];
 
 const REP_BEN = USERS[1] as User;
-const OTHER_REP: User = { id: 'u3', name: 'Cara Rep', email: 'cara@example.com', role: 'rep' };
+const OTHER_REP: User = {
+  id: 'u3',
+  name: 'Cara Rep',
+  email: 'cara@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 
 function makeAccount(overrides: Partial<Account> = {}): Account {
   return {

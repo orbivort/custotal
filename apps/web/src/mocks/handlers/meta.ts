@@ -35,6 +35,7 @@ export const metaHandlers = [
       hostname: 'localhost',
       allowPasswordReset: true,
       setupRequired: false,
+      sso: { enabled: false, displayName: 'SSO' },
     }),
   ),
   http.get('/api/meta', () => {
