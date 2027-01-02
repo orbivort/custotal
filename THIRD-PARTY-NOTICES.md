@@ -7,7 +7,7 @@ and its copyright holder. It ships in both images at
 
 | Image               | Third-party content                                                                                  |
 | ------------------- | ---------------------------------------------------------------------------------------------------- |
-| `custotal-backend`  | 108 npm packages (§1), Node.js 24.19.0 and Debian bookworm (§3)                                      |
+| `custotal-backend`  | 108 npm packages (§1), Node.js 24.24.0 and Debian bookworm (§3)                                      |
 | `custotal-frontend` | 10 npm packages bundled into the SPA, including the IBM Plex webfonts (§2), and nginx on Alpine (§3) |
 
 Build and test tooling is not in either image and is not itemised here; §4 records the
@@ -188,7 +188,7 @@ unmodified; the OFL-1.1 text that must travel with them is reproduced in Appendi
 
 | Component          | Version                   | License                                                          | Note                                                                              |
 | ------------------ | ------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| Node.js            | 24.19.0                   | MIT, plus V8, OpenSSL, ICU, nghttp2 and zlib notices             | `/usr/local/LICENSE` and Node's own notices are retained in the image.            |
+| Node.js            | 24.24.0                   | MIT, plus V8, OpenSSL, ICU, nghttp2 and zlib notices             | `/usr/local/LICENSE` and Node's own notices are retained in the image.            |
 | Debian             | bookworm-slim             | Mixed: GPL-2.0-or-later, LGPL-2.1-or-later, BSD, MIT, Apache-2.0 | `/usr/share/doc/*/copyright` files retained. Operating system, not Custotal code. |
 | nginx              | `nginx:stable-alpine`     | BSD-2-Clause                                                     | Static file server for `custotal-frontend`.                                       |
 | Alpine Linux, musl | `nginx:stable-alpine`     | MIT and others                                                   | Operating system of the base image.                                               |

@@ -63,9 +63,27 @@ const db = prisma as unknown as PrismaMock;
 
 const now = new Date('2026-01-15T10:00:00.000Z');
 
-const admin: User = { id: 'user-1', name: 'Alice', email: 'alice@example.com', role: 'admin' };
-const manager: User = { id: 'user-2', name: 'Bob', email: 'bob@example.com', role: 'manager' };
-const sales: User = { id: 'user-4', name: 'Dave', email: 'dave@example.com', role: 'rep' };
+const admin: User = {
+  id: 'user-1',
+  name: 'Alice',
+  email: 'alice@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const manager: User = {
+  id: 'user-2',
+  name: 'Bob',
+  email: 'bob@example.com',
+  role: 'manager',
+  authMethod: 'local',
+};
+const sales: User = {
+  id: 'user-4',
+  name: 'Dave',
+  email: 'dave@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 
 function interactionRow(overrides: Partial<InteractionRow> = {}): InteractionRow {
   return {
@@ -494,7 +512,13 @@ describe('updateInteraction', () => {
     const row = interactionRow({ createdBy: 'someone-else', responsibleUserId: 'someone-else' });
     db.interaction.findFirst.mockResolvedValue(row);
 
-    const stranger: User = { id: 'user-99', name: 'Eve', email: 'eve@example.com', role: 'rep' };
+    const stranger: User = {
+      id: 'user-99',
+      name: 'Eve',
+      email: 'eve@example.com',
+      role: 'rep',
+      authMethod: 'local',
+    };
     await expect(updateInteraction('itx-1', {}, stranger)).rejects.toMatchObject({
       status: 403,
       code: 'forbidden',
@@ -624,7 +648,13 @@ describe('softDeleteInteraction', () => {
     db.interaction.findFirst.mockResolvedValue(
       interactionRow({ createdBy: 'someone-else', responsibleUserId: 'someone-else' }),
     );
-    const stranger: User = { id: 'user-99', name: 'Eve', email: 'eve@example.com', role: 'rep' };
+    const stranger: User = {
+      id: 'user-99',
+      name: 'Eve',
+      email: 'eve@example.com',
+      role: 'rep',
+      authMethod: 'local',
+    };
     await expect(softDeleteInteraction('itx-1', stranger)).rejects.toMatchObject({
       status: 403,
       code: 'forbidden',

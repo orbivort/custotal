@@ -11,6 +11,45 @@ on people who run and use Custotal, not the internal commit history. An entry th
 interface existing installations or scripts depend on is prefixed with **BREAKING**; read those
 before upgrading.
 
+## [Unreleased]
+
+### Added
+
+- **Optional single sign-on (OIDC)** — sign in with an external identity provider such as Keycloak
+  instead of a local password. The login page gains an SSO button (label configurable, e.g.
+  `Keycloak`), and Keycloak roles map to Custotal roles (Administrator / Manager / Sales Rep /
+  Read-only) via the ID token's role claim, so access control stays governed by the provider.
+  The API is the OIDC relying party: the browser never receives an authorization code, ID token,
+  access token, or client secret. SSO is disabled unless `OIDC_ENABLED=true` and every required
+  value passes validation — an incomplete, malformed, or insecure configuration (HTTP issuer URL,
+  `HS*`/`none` token algorithm, `offline_access` scope) fails `pnpm check:env` before a build
+  instead of crash-looping the API. SSO sessions carry an absolute lifetime cap
+  (`OIDC_SESSION_MAX_HOURS`, default 8 h) that activity cannot extend. Existing password sign-in
+  is unchanged, and admins can still manage SSO users' roles from **Admin → Users**. See
+  `docs/self-hosting.md` for the provider setup.
+- **Automation and n8n integration** — connect n8n workflows to Custotal in two directions, fully
+  off by default:
+  - **Inbound machine API** — n8n calls a scoped Automation API (`/api/automation/v1`) with OAuth2
+    client credentials to read and create/update accounts, contacts, interactions, opportunities
+    and tasks. Workspace admins create clients in **Admin → Automation**, choose an owner the
+    automation acts on behalf of, pick `assigned` (owner-scoped, like a rep) or `workspace`
+    (full-workspace, like a manager, with an explicit confirmation click) access mode, and grant
+    the minimum `:read`/`:write` scopes — there are no delete, admin, user, import or export
+    scopes. Client secrets are shown once and can be rotated with a 24 h overlap so workflows
+    update without downtime; every automation write is attributed in the audit trail. Enable with
+    `AUTOMATION_ENABLED=true`; `GET /api/health` then advertises `automation.enabled`.
+  - **Outbound event webhooks** — Custotal delivers HMAC-signed event webhooks to n8n webhook
+    endpoints when records change, with automatic retry and delivery logging visible in
+    **Admin → Automation**.
+  - Token TTLs, IP allow-listing policies and webhook signing are validated by `pnpm check:env`
+    with the same parser the API uses at start-up. See `docs/n8n-integration.md`.
+
+### Changed
+
+- **Toolchain floor raised** — Node.js 24.24.0 and pnpm 11.29.2 (`.nvmrc`, Docker images and the
+  toolchain check all agree). Self-hosters building the images or running from source should
+  update their local toolchain; the Compose images already ship the new versions.
+
 ## [2.3.1] - 2026-12-31
 
 ### Security

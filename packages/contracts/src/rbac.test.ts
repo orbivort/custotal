@@ -3,7 +3,7 @@ import type { Role, User } from './domain.ts';
 import { ALL_ROLES, canEditRole, canMutateOwnerScoped, canViewOwnerScoped } from './rbac.ts';
 
 function user(role: Role, id = 'u1'): User {
-  return { id, name: 'Test User', email: 'test@example.com', role };
+  return { id, name: 'Test User', email: 'test@example.com', role, authMethod: 'local' };
 }
 
 describe('ALL_ROLES', () => {

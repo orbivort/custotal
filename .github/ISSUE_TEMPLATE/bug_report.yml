@@ -79,8 +79,8 @@ body:
       description: Operating system, Node, pnpm, PostgreSQL, browser, and deployment method.
       placeholder: |
         - OS: Windows 11
-        - Node: 24.19.0
-        - pnpm: 11.21.0
+        - Node: 24.24.0
+        - pnpm: 11.29.2
         - PostgreSQL: 18.0
         - Browser: Chrome 128
         - Deployment: local dev

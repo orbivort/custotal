@@ -30,6 +30,7 @@ describe('AdminNav', () => {
       'Pipeline stages',
       'CSV import',
       'Recovery',
+      'Automation',
       'Audit trail',
       'Custody export',
     ]);
@@ -39,6 +40,7 @@ describe('AdminNav', () => {
       '/admin/stages',
       '/admin/import',
       '/admin/recover',
+      '/admin/automation',
       '/admin/audit',
       '/admin/export',
     ]);

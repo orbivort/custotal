@@ -13,8 +13,20 @@ const h = vi.hoisted(() => ({ useSession: vi.fn() }));
 
 vi.mock('../features/auth/SessionContext', () => ({ useSession: h.useSession }));
 
-const ADMIN: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
-const REP: User = { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' };
+const ADMIN: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const REP: User = {
+  id: 'u2',
+  name: 'Ben Smith',
+  email: 'ben@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 
 function renderGuarded(session: { user: User | null; loading: boolean }, role: 'admin' | 'rep') {
   h.useSession.mockReturnValue(session);

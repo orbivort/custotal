@@ -8,3 +8,4 @@
 export * from './domain.ts';
 export * from './rbac.ts';
 export * from './validation.ts';
+export * from './automation.ts';

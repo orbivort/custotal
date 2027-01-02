@@ -116,8 +116,20 @@ const STAGES: Stage[] = [
   { id: 's4', name: 'Lost', order: 4, winProbability: 0, classification: 'lost' },
 ];
 
-const ADMIN: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
-const READONLY: User = { id: 'u3', name: 'Rea Donly', email: 'rea@example.com', role: 'readonly' };
+const ADMIN: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const READONLY: User = {
+  id: 'u3',
+  name: 'Rea Donly',
+  email: 'rea@example.com',
+  role: 'readonly',
+  authMethod: 'local',
+};
 
 const USER_NAMES: Record<string, string> = { u1: 'Ada Lovelace', u2: 'Ben Smith' };
 const STAGE_NAMES: Record<string, string> = {

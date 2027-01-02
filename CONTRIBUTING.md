@@ -21,7 +21,7 @@ setup, and has both a POSIX and a Windows PowerShell variant. The steps are
 repeated below with the contributor-specific notes; if the two ever diverge, the
 README wins.
 
-1. **Prerequisites** — Node `^24.19.0`, pnpm `^11.21.0`, and Docker with Compose
+1. **Prerequisites** — Node `^24.24.0`, pnpm `^11.29.2`, and Docker with Compose
    v2.24 or newer. PostgreSQL 18 comes from the `db` service in
    `docker/compose.yaml`; do not install it on the host.
 2. **Install dependencies**
@@ -121,15 +121,21 @@ See [docs/architecture.md](docs/architecture.md) for the full architecture and c
 
 The workspace runs Vitest as several projects:
 
-| Tier              | What it covers                                              |
-| ----------------- | ----------------------------------------------------------- |
-| `contracts`       | The shared contract's pure functions — no database, no DOM. |
-| `api-unit`        | Pure logic — no database, no server.                        |
-| `api-integration` | Supertest against the real Express app and a test database. |
-| `api-e2e`         | Black-box HTTP against a real server process.               |
-| `frontend`        | jsdom + Testing Library component and unit tests.           |
+| Tier              | What it covers                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------- |
+| `contracts`       | The shared contract's pure functions — no database, no DOM.                                   |
+| `api-unit`        | Pure logic — no database, no server.                                                          |
+| `api-integration` | Supertest against the real Express app, a test database, and a disposable Keycloak container. |
+| `api-e2e`         | Black-box HTTP against a real server process.                                                 |
+| `frontend`        | jsdom + Testing Library component and unit tests.                                             |
 
 Run one project with `pnpm test --project <name>`; `pnpm test:api:unit` and friends are shortcuts.
+
+The OIDC integration suite starts a disposable real Keycloak container
+(`quay.io/keycloak/keycloak:26.8.2`) on a loopback port with generated test
+credentials, so the Docker daemon must be reachable; it removes the container
+when the suite finishes. A lightweight local fake provider remains only for
+tampered-token and malformed-claim cases a compliant Keycloak cannot produce.
 
 Add tests for new behavior and update existing tests when behavior changes. A bug fix should come
 with a regression test.

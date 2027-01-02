@@ -52,7 +52,13 @@ import type {
 
 const service = exportService as unknown as Record<keyof typeof exportService, Mock>;
 
-const admin: User = { id: 'admin-1', name: 'Root', email: 'root@example.com', role: 'admin' };
+const admin: User = {
+  id: 'admin-1',
+  name: 'Root',
+  email: 'root@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
 
 const entity: CustodyExportEntitySummary = {
   key: 'contact',

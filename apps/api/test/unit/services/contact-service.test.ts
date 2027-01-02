@@ -39,10 +39,16 @@ const { prisma } = (await import('../../../src/db.ts')) as unknown as {
   prisma: Record<string, Record<string, Mock>> & { $transaction: Mock };
 };
 
-const actor: User = { id: 'u1', name: 'Admin', email: 'admin@example.com', role: 'admin' };
+const actor: User = {
+  id: 'u1',
+  name: 'Admin',
+  email: 'admin@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
 
 function rep(id: string): User {
-  return { id, name: 'Sales Rep', email: `${id}@example.com`, role: 'rep' };
+  return { id, name: 'Sales Rep', email: `${id}@example.com`, role: 'rep', authMethod: 'local' };
 }
 
 const NOW = new Date('2026-01-15T10:00:00.000Z');

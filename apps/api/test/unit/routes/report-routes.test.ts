@@ -21,7 +21,13 @@ import type { User } from '@custotal/contracts/domain';
 
 const service = reportService as unknown as Record<keyof typeof reportService, Mock>;
 
-const user: User = { id: 'user-1', name: 'Alice', email: 'alice@example.com', role: 'manager' };
+const user: User = {
+  id: 'user-1',
+  name: 'Alice',
+  email: 'alice@example.com',
+  role: 'manager',
+  authMethod: 'local',
+};
 const pipeline = { stages: [], totalValueMinor: 0 };
 const winLoss = { won: 3, lost: 1 };
 

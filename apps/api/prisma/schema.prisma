@@ -41,7 +41,10 @@ model User {
   name               String
   email              String   @unique
   role               String // admin | manager | rep | readonly
-  passwordHash       String
+  // local | sso. An account has exactly one authentication authority; a
+  // database check constraint ties passwordHash to this column.
+  authMethod         String   @default("local")
+  passwordHash       String?
   // True only when the invitation email could not be delivered at creation —
   // the user then holds a temporary credential that must be rotated on login.
   mustChangePassword Boolean  @default(false)
@@ -50,20 +53,54 @@ model User {
   updatedAt          DateTime @updatedAt
   sessions           Session[]
   resetTokens        PasswordResetToken[]
+  externalIdentity   ExternalIdentity?
+  automationClients  AutomationClient[]
 
   @@index([role])
 }
 
+// The immutable link from a validated OIDC identity to one local account.
+// No tokens are stored; `subject` is the provider's stable identifier.
+model ExternalIdentity {
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  issuer      String
+  subject     String
+  userId      String   @unique @db.Uuid
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  linkedAt    DateTime @default(now())
+  lastLoginAt DateTime @default(now())
+
+  @@unique([issuer, subject])
+}
+
 model Session {
-  id           String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  tokenHash    String   @unique // SHA-256 digest of the opaque cookie token
-  userId       String   @db.Uuid
-  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  lastActiveAt DateTime @default(now())
-  expiresAt    DateTime
-  createdAt    DateTime @default(now())
+  id                 String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tokenHash          String    @unique // SHA-256 digest of the opaque cookie token
+  userId             String    @db.Uuid
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lastActiveAt       DateTime  @default(now())
+  expiresAt          DateTime
+  // Absolute cap for federated sessions; null on local sessions.
+  absoluteExpiresAt  DateTime?
+  createdAt          DateTime  @default(now())
 
   @@index([userId])
+  @@index([expiresAt])
+}
+
+// A one-time authorization-code transaction. The browser holds the raw token
+// in an HttpOnly cookie; only its digest is stored. Never stores OIDC tokens.
+model OidcAuthFlow {
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tokenHash    String    @unique
+  stateHash    String
+  nonce        String
+  codeVerifier String
+  returnTo     String
+  expiresAt    DateTime
+  consumedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
   @@index([expiresAt])
 }
 
@@ -334,6 +371,10 @@ model AuditEvent {
   // Denormalized actor identity: a deleted user must stay attributable.
   actorName  String?
   actorEmail String?
+  // user | automation. Automation actors are clients, not users.
+  actorType  String   @default("user")
+  // Automation access-token id; never a raw token.
+  credentialId String? @db.Uuid
   action     String
   entity     String
   // Polymorphic, so deliberately not @db.Uuid: a malformed id must never be
@@ -343,9 +384,121 @@ model AuditEvent {
   after      Json?
   requestId  String?
   ip         String?
+  // Automation write idempotency, enforced atomically with the mutation because
+  // the audit insert runs in the same transaction as the domain write.
+  idempotencyKey         String?
+  idempotencyRequestHash String?
 
+  @@unique([actorId, idempotencyKey])
   @@index([timestamp])
   @@index([actorId, timestamp])
   @@index([entity, action, timestamp])
   @@index([entityId])
+  @@index([credentialId])
+}
+
+// A non-human API principal. Its owner anchors default record ownership and
+// assigned data scope; a client is never a user and cannot sign in.
+model AutomationClient {
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name        String
+  clientId    String   @unique
+  ownerId     String   @db.Uuid
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  accessMode  String // assigned | workspace
+  scopes      String[]
+  status      String   @default("active") // active | revoked
+  createdBy   String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  secrets     AutomationClientSecret[]
+  tokens      AutomationAccessToken[]
+
+  @@index([ownerId])
+  @@index([status])
+}
+
+// A client may have two live secret digests during rotation. The raw secret is
+// shown once and never stored.
+model AutomationClientSecret {
+  id         String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  clientId   String    @db.Uuid
+  client     AutomationClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  secretHash String    @unique
+  expiresAt  DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([clientId])
+  @@index([expiresAt])
+}
+
+// Opaque bearer tokens are short-lived. Only their SHA-256 digest is stored.
+model AutomationAccessToken {
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tokenHash  String   @unique
+  clientId   String   @db.Uuid
+  client     AutomationClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  scopes     String[]
+  expiresAt  DateTime
+  lastUsedAt DateTime?
+  createdAt  DateTime @default(now())
+
+  @@index([clientId])
+  @@index([expiresAt])
+}
+
+// A webhook destination and its event allowlist. The URL can itself be a
+// capability, so URL and signing secret are encrypted at rest.
+model AutomationWebhook {
+  id                       String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name                     String
+  urlCiphertext            String
+  signingSecretCiphertext  String
+  events                   String[]
+  status                   String   @default("active") // active | paused | revoked
+  createdBy                String?  @db.Uuid
+  lastDeliveryAt           DateTime?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+  deliveries               AutomationDelivery[]
+
+  @@index([status])
+}
+
+// Content-free domain event. `body` is the exact bytes that are signed, so a
+// retry cannot silently produce a different payload.
+model AutomationEvent {
+  id           String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  type         String
+  resourceType String
+  resourceId   String   @db.Uuid
+  occurredAt   DateTime @default(now())
+  body         String
+  createdAt    DateTime @default(now())
+  deliveries   AutomationDelivery[]
+
+  @@index([occurredAt])
+}
+
+model AutomationDelivery {
+  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  eventId        String   @db.Uuid
+  event          AutomationEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  webhookId      String   @db.Uuid
+  webhook        AutomationWebhook @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  status         String   @default("pending") // pending | delivered | dead
+  attempts       Int      @default(0)
+  nextAttemptAt  DateTime @default(now())
+  leaseUntil     DateTime?
+  lastAttemptAt  DateTime?
+  lastStatusCode Int?
+  lastErrorCode  String?
+  deliveredAt    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([webhookId, eventId])
+  @@index([status, nextAttemptAt])
+  @@index([webhookId, createdAt])
 }

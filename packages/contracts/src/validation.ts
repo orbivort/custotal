@@ -133,6 +133,8 @@ export const AUDIT_ENTITIES = [
   'import',
   'auth',
   'system',
+  'automation_client',
+  'automation_webhook',
 ] as const satisfies readonly AuditEntity[];
 
 export function isAuditAction(value: unknown): value is AuditAction {

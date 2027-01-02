@@ -70,14 +70,33 @@ const ACCOUNTS = [
   { id: 'acc2', name: 'Initech', ownerId: 'u2' },
 ];
 
-const ADMIN: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
-const OWNER_REP: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'rep' };
-const OTHER_REP: User = { id: 'u9', name: 'Rita Rep', email: 'rita@example.com', role: 'rep' };
+const ADMIN: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const OWNER_REP: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
+const OTHER_REP: User = {
+  id: 'u9',
+  name: 'Rita Rep',
+  email: 'rita@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 const READONLY: User = {
   id: 'u1',
   name: 'Ada Lovelace',
   email: 'ada@example.com',
   role: 'readonly',
+  authMethod: 'local',
 };
 
 const USER_NAMES: Record<string, string> = { u1: 'Ada Lovelace', u2: 'Ben Smith' };

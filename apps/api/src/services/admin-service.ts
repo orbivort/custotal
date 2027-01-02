@@ -21,13 +21,35 @@ import {
   toTask,
   toInteraction,
 } from '../serializers.ts';
-import type { Role, Stage, StageClassification, User } from '@custotal/contracts/domain';
+import type {
+  AdminUser,
+  AuthMethod,
+  Role,
+  Stage,
+  StageClassification,
+  User,
+} from '@custotal/contracts/domain';
 
 // ---- Users ---------------------------------------------------------------
 
-export async function listUsers(): Promise<User[]> {
-  const users = await prisma.user.findMany({ orderBy: { name: 'asc' } });
-  return users.map(toUser);
+function toAdminUser(user: {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  authMethod: string;
+  mustChangePassword?: boolean;
+  externalIdentity?: { id: string } | null;
+}): AdminUser {
+  return { ...toUser(user), ssoLinked: Boolean(user.externalIdentity) };
+}
+
+export async function listUsers(): Promise<AdminUser[]> {
+  const users = await prisma.user.findMany({
+    orderBy: { name: 'asc' },
+    include: { externalIdentity: { select: { id: true } } },
+  });
+  return users.map(toAdminUser);
 }
 
 async function generateTempPassword(): Promise<string> {
@@ -35,7 +57,7 @@ async function generateTempPassword(): Promise<string> {
 }
 
 export interface CreateUserResult {
-  user: User;
+  user: AdminUser;
   /** True when the invitation email was delivered. */
   inviteSent: boolean;
   /**
@@ -50,18 +72,46 @@ export async function createUser(input: {
   name?: unknown;
   email?: unknown;
   role?: unknown;
+  authMethod?: unknown;
 }): Promise<CreateUserResult> {
   const details: FieldError[] = [];
   const name = optionalString(input.name) ?? '';
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
   const role = (input.role as Role | undefined) ?? 'rep';
+  const authMethod: AuthMethod =
+    input.authMethod === undefined ? 'local' : (input.authMethod as AuthMethod);
   if (!name) details.push({ field: 'name', message: 'Full name is required.' });
   if (!isValidEmail(email)) details.push({ field: 'email', message: 'Invalid email format.' });
   else if (await prisma.user.findUnique({ where: { email } })) {
     details.push({ field: 'email', message: 'A user with this email already exists.' });
   }
   if (!ALL_ROLES.includes(role)) details.push({ field: 'role', message: 'Unknown role.' });
+  if (authMethod !== 'local' && authMethod !== 'sso') {
+    details.push({ field: 'authMethod', message: 'Unknown authentication method.' });
+  } else if (authMethod === 'sso' && !env.oidc.enabled) {
+    details.push({ field: 'authMethod', message: 'SSO is not enabled on this instance.' });
+  }
   if (details.length) throw errors.validation(details);
+
+  if (authMethod === 'sso') {
+    const created = await prisma.$transaction(async (tx) => {
+      const row = await tx.user.create({
+        data: { name, email, role, authMethod: 'sso', passwordHash: null },
+      });
+      await recordAudit(tx, {
+        action: 'create',
+        entity: 'user',
+        entityId: row.id,
+        after: toUser(row),
+      });
+      return row;
+    });
+    logger.info(
+      { action: 'admin.user.created', userId: created.id, authMethod: 'sso' },
+      'SSO user created; the account links on first verified sign-in.',
+    );
+    return { user: { ...toUser(created), ssoLinked: false }, inviteSent: false };
+  }
 
   // The temporary credential is the fallback path; the invitation email is the
   // primary one. Both exist from the start so user creation never fails on
@@ -72,6 +122,7 @@ export async function createUser(input: {
       name,
       email,
       role,
+      authMethod: 'local',
       passwordHash: await hashPassword(tempPassword),
     },
   });
@@ -114,21 +165,24 @@ export async function createUser(input: {
       // HTTP response to the requesting admin — never written to logs.
       'Invitation email could not be delivered — a one-time temporary password was returned to the admin',
     );
-    return { user: toUser(finalUser), inviteSent: false, tempPassword };
+    return { user: { ...toUser(finalUser), ssoLinked: false }, inviteSent: false, tempPassword };
   }
 
   logger.info(
     { action: 'admin.user.created', userId: user.id, inviteSent: true },
     'User created; invitation sent.',
   );
-  return { user: toUser(finalUser), inviteSent: true };
+  return { user: { ...toUser(finalUser), ssoLinked: false }, inviteSent: true };
 }
 
 export async function updateUser(
   id: string,
   input: Partial<Pick<User, 'name' | 'email' | 'role'>>,
-): Promise<User> {
-  const existing = await prisma.user.findUnique({ where: { id } });
+): Promise<AdminUser> {
+  const existing = await prisma.user.findUnique({
+    where: { id },
+    include: { externalIdentity: { select: { id: true } } },
+  });
   if (!existing) throw errors.notFound('not_found', 'User not found.');
   const details: FieldError[] = [];
   const next: { name?: string; email?: string; role?: string } = {};
@@ -147,7 +201,9 @@ export async function updateUser(
   }
   if (input.role !== undefined) {
     const role = input.role;
-    if (!ALL_ROLES.includes(role)) details.push({ field: 'role', message: 'Unknown role.' });
+    if (existing.externalIdentity) {
+      details.push({ field: 'role', message: 'Role is managed by the identity provider.' });
+    } else if (!ALL_ROLES.includes(role)) details.push({ field: 'role', message: 'Unknown role.' });
     else if (existing.role === 'admin' && role !== 'admin') {
       const admins = await prisma.user.count({ where: { role: 'admin' } });
       if (admins <= 1)
@@ -168,7 +224,57 @@ export async function updateUser(
     });
     return row;
   });
-  return toUser(updated);
+  return { ...toUser(updated), ssoLinked: Boolean(existing.externalIdentity) };
+}
+
+/**
+ * Converts a local account to SSO-only. The id (and therefore ownership and
+ * history) is preserved, but the password and every existing session are
+ * removed immediately. The account links on the first verified SSO login.
+ */
+export async function convertUserToSso(id: string, actor: User): Promise<AdminUser> {
+  if (!env.oidc.enabled) {
+    throw errors.badRequest('sso_disabled', 'SSO is not enabled on this instance.');
+  }
+  if (id === actor.id) {
+    throw errors.badRequest('forbidden', 'You cannot convert your own account to SSO.');
+  }
+  const existing = await prisma.user.findUnique({
+    where: { id },
+    include: { externalIdentity: { select: { id: true } } },
+  });
+  if (!existing) throw errors.notFound('not_found', 'User not found.');
+  if (existing.externalIdentity) {
+    throw errors.badRequest('sso_linked', 'This account is already linked to an SSO identity.');
+  }
+  if (existing.authMethod === 'sso') return toAdminUser(existing);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.passwordResetToken.deleteMany({ where: { userId: id } });
+    await tx.session.deleteMany({ where: { userId: id } });
+    const row = await tx.user.update({
+      where: { id },
+      data: {
+        authMethod: 'sso',
+        passwordHash: null,
+        mustChangePassword: false,
+        passwordChangedAt: new Date(),
+      },
+    });
+    await recordAudit(tx, {
+      action: 'update',
+      entity: 'user',
+      entityId: id,
+      before: toUser(existing),
+      after: toUser(row),
+    });
+    return row;
+  });
+  logger.info(
+    { action: 'admin.user.converted_to_sso', userId: id },
+    'Local account converted to SSO; local credentials and sessions revoked.',
+  );
+  return { ...toUser(updated), ssoLinked: false };
 }
 
 async function userOwnsRecords(userId: string): Promise<boolean> {

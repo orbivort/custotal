@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Field';
 import { ErrorBanner, Spinner } from '../../components/ui/Feedback';
@@ -10,6 +10,7 @@ import { ApiError } from '../../lib/api';
 import ForgotPasswordModal from './ForgotPasswordModal';
 import { useSession } from './SessionContext';
 import { useInstanceStatus } from './useInstanceStatus';
+import { ssoLoginUrl } from './authApi';
 
 // Every pre-auth state renders the same centring shell. The height is capped
 // against the *dynamic* viewport where the engine supports it: `100vh`
@@ -39,6 +40,49 @@ const AUTO_FOCUS_EMAIL = (() => {
 })();
 
 type FieldErrors = Partial<Record<'email' | 'password', string>>;
+
+const SSO_ERROR_MESSAGES: Record<string, string> = {
+  cancelled: 'Sign-in was cancelled.',
+  not_authorized:
+    "That account isn't authorized for this workspace. Contact your administrator if you need access.",
+  unavailable:
+    "Your organization's sign-in provider is unavailable. Try again, or sign in with a local account.",
+  rate_limited: 'Too many sign-in attempts. Wait a minute and try again.',
+  failed: 'Sign-in could not be completed. Try again.',
+};
+
+function ssoErrorText(code: string): string {
+  return SSO_ERROR_MESSAGES[code] ?? SSO_ERROR_MESSAGES.failed!;
+}
+
+/** Client-side guard for a post-login destination; it must stay on this app. */
+function localReturnPath(value: string | null): string | null {
+  if (!value || value.length > 2048) return null;
+  if (
+    !value.startsWith('/') ||
+    value.startsWith('//') ||
+    value.includes('\\') ||
+    /\p{Cc}/u.test(value) ||
+    /%2f|%5c/i.test(value)
+  ) {
+    return null;
+  }
+  try {
+    const target = new URL(value, window.location.origin);
+    if (target.origin !== window.location.origin) return null;
+    if (
+      target.pathname.startsWith('/login') ||
+      target.pathname.startsWith('/api') ||
+      target.pathname === '/invite/accept' ||
+      target.pathname === '/reset-password'
+    ) {
+      return null;
+    }
+    return `${target.pathname}${target.search}${target.hash}`;
+  } catch {
+    return null;
+  }
+}
 
 function mapError(err: unknown): { form: string; fields: FieldErrors } {
   if (err instanceof ApiError) {
@@ -71,16 +115,37 @@ export default function LoginPage() {
   const { login } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   // RequireAuth forwards the route the user was trying to reach; return there
   // after a successful sign-in (falls back to the dashboard). ChangePasswordPage
   // also passes a passwordChanged flag so we can confirm the rotation.
   const state = location.state as {
-    from?: { pathname?: string };
+    from?: { pathname?: string; search?: string; hash?: string };
     passwordChanged?: boolean;
   } | null;
-  const from = state?.from?.pathname ?? '/';
+  const stateFrom = state?.from
+    ? `${state.from.pathname ?? ''}${state.from.search ?? ''}${state.from.hash ?? ''}`
+    : null;
+  const from = localReturnPath(stateFrom) ?? localReturnPath(searchParams.get('returnTo')) ?? '/';
   const passwordChanged = state?.passwordChanged === true;
   const status = useInstanceStatus();
+  const [ssoError] = useState<string | null>(() => {
+    const code = searchParams.get('sso_error');
+    return code ? ssoErrorText(code) : null;
+  });
+  const [ssoRef] = useState<string | null>(() => {
+    const ref = searchParams.get('ref');
+    return ref && /^[A-Za-z0-9_-]{1,64}$/.test(ref) ? ref : null;
+  });
+  // Once a provider error has been read, keep the address bar clean so a
+  // refresh does not replay the message. `returnTo` remains for a retry.
+  useEffect(() => {
+    if (!searchParams.has('sso_error') && !searchParams.has('ref')) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('sso_error');
+    next.delete('ref');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
   // While MSW serves the seeded demo dataset there are no real credentials to
   // type, so the form starts on the demo admin account. With mocks off (every
   // real deployment) both fields stay empty and behave as before.
@@ -104,8 +169,8 @@ export default function LoginPage() {
   // keyboard user has to walk backwards through the form to find out why
   // nothing happened. `role="alert"` announces it, the focus makes it findable.
   useEffect(() => {
-    if (formError) alertRef.current?.focus();
-  }, [formError]);
+    if (formError || ssoError) alertRef.current?.focus();
+  }, [formError, ssoError]);
 
   /** Moves the cursor to a field by name, through the form's own control list. */
   function focusField(name: 'email' | 'password') {
@@ -280,7 +345,45 @@ export default function LoginPage() {
         ) : null}
 
         <div className="mt-6 plate">
-          <form ref={formRef} onSubmit={submit} noValidate className="space-y-4 p-5 sm:p-6">
+          {ssoError ? (
+            <div
+              ref={alertRef}
+              role="alert"
+              tabIndex={-1}
+              className="rounded-lg px-5 pt-5 sm:px-6 sm:pt-6"
+            >
+              <ErrorBanner message={ssoError} />
+              {ssoRef ? <p className="mt-2 text-12 text-ink-faint">Reference: {ssoRef}</p> : null}
+            </div>
+          ) : null}
+          {instance.sso.enabled ? (
+            <>
+              <div className={ssoError ? 'px-5 pt-4 sm:px-6' : 'px-5 pt-5 sm:px-6 sm:pt-6'}>
+                <Button
+                  type="button"
+                  className="w-full"
+                  onClick={() => window.location.assign(ssoLoginUrl(from))}
+                >
+                  Sign in with {instance.sso.displayName}
+                </Button>
+              </div>
+              <div className="flex items-center gap-3 px-5 py-4 sm:px-6">
+                <span className="h-px flex-1 bg-line-strong/50" aria-hidden />
+                <span className="text-11 uppercase tracking-label text-ink-faint">
+                  or use a local account
+                </span>
+                <span className="h-px flex-1 bg-line-strong/50" aria-hidden />
+              </div>
+            </>
+          ) : null}
+          <form
+            ref={formRef}
+            onSubmit={submit}
+            noValidate
+            className={
+              instance.sso.enabled ? 'space-y-4 px-5 pb-5 sm:px-6 sm:pb-6' : 'space-y-4 p-5 sm:p-6'
+            }
+          >
             {formError ? (
               <div ref={alertRef} role="alert" tabIndex={-1} className="rounded-lg">
                 <ErrorBanner message={formError} />
@@ -299,7 +402,7 @@ export default function LoginPage() {
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
-                autoFocus={AUTO_FOCUS_EMAIL}
+                autoFocus={AUTO_FOCUS_EMAIL && !instance.sso.enabled}
                 required
                 invalid={Boolean(fieldErrors.email)}
                 value={email}
@@ -354,7 +457,13 @@ export default function LoginPage() {
                 </button>
               </div>
             ) : null}
-            <Button type="submit" disabled={submitting} aria-busy={submitting} className="w-full">
+            <Button
+              type="submit"
+              variant={instance.sso.enabled ? 'secondary' : 'primary'}
+              disabled={submitting}
+              aria-busy={submitting}
+              className="w-full"
+            >
               {submitting ? (
                 <>
                   <span

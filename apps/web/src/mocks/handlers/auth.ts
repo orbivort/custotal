@@ -16,7 +16,7 @@ export const authHandlers = [
     const user = db.users.find((u) => u.email.toLowerCase() === email);
     // Identity is strict: credentials must match a real account. Never fall back
     // to another user, otherwise an unknown "admin" login silently becomes a rep.
-    if (!user || body.password !== MOCK_PASSWORD) {
+    if (!user || user.authMethod === 'sso' || body.password !== MOCK_PASSWORD) {
       recordAudit({
         action: 'login_failed',
         entity: 'auth',
@@ -62,7 +62,7 @@ export const authHandlers = [
     const body = (await request.json()) as { email?: string };
     const email = (body.email ?? '').trim().toLowerCase();
     const user = getDB().users.find((u) => u.email.toLowerCase() === email);
-    if (user) {
+    if (user && user.authMethod !== 'sso') {
       // Anonymous flow: no actor, the affected account is the entity.
       recordAudit({
         action: 'password_reset_request',
@@ -107,6 +107,9 @@ export const authHandlers = [
     const db = getDB();
     const user = db.users.find((u) => u.id === db.sessionUserId);
     if (!user) return err(401, 'unauthorized', 'Not authenticated.');
+    if (user.authMethod === 'sso') {
+      return err(400, 'password_disabled', 'Password changes are not available for SSO accounts.');
+    }
     const body = (await request.json()) as {
       currentPassword?: string;
       newPassword?: string;

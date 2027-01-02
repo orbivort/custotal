@@ -21,7 +21,13 @@ vi.mock('./authApi', () => ({
   logout: h.logout,
 }));
 
-const USER: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
+const USER: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
 
 /** Reads the session value and exposes it (plus mutations) to the test. */
 function probe(onValue: (value: ReturnType<typeof useSession>) => void): ReactNode {

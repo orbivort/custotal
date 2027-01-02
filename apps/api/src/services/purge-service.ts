@@ -249,6 +249,10 @@ export async function purgeExpiredRecords(
 
   // One system event per run that actually removed something; a run that found
   // nothing to purge writes nothing, so the trail stays a record of changes.
+  // OIDC login transactions are single-use and short-lived housekeeping rows;
+  // expired ones have no future value and are removed with the daily run.
+  await prisma.oidcAuthFlow.deleteMany({ where: { expiresAt: { lte: now } } });
+
   if (purged > 0) {
     await runWithRequestContext({ requestId: 'maintenance:purge', ip: null, actor: null }, () =>
       prisma.$transaction(async (tx) => {

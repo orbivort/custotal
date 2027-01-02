@@ -42,6 +42,8 @@ const ENTITY_LABELS: Record<AuditEntity, string> = {
   import: 'Import',
   auth: 'Sign-in',
   system: 'System',
+  automation_client: 'Automation client',
+  automation_webhook: 'Webhook',
 };
 
 const ENTITY_PATHS: Partial<Record<AuditEntity, (id: string) => string>> = {

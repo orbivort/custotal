@@ -47,6 +47,30 @@ export const EXCLUDED_TABLES: readonly CustodyExportExclusion[] = [
     table: 'PasswordResetToken',
     reason: 'Short-lived reset and invitation tokens; they must never leave the database.',
   },
+  {
+    table: 'AutomationClientSecret',
+    reason: 'Automation credential digests; they must never leave the database.',
+  },
+  {
+    table: 'AutomationAccessToken',
+    reason: 'Short-lived automation bearer tokens; they must never leave the database.',
+  },
+  {
+    table: 'AutomationWebhook',
+    reason: 'Encrypted webhook destinations and signing secrets.',
+  },
+  {
+    table: 'AutomationEvent',
+    reason: 'Transient integration queue rows.',
+  },
+  {
+    table: 'AutomationDelivery',
+    reason: 'Transient webhook delivery state.',
+  },
+  {
+    table: 'AutomationClient',
+    reason: 'Integration configuration; restore it through the admin API, not a custody archive.',
+  },
 ];
 
 interface ColumnTypeSpec {
@@ -263,6 +287,8 @@ const auditEventSelect = {
   actorId: true,
   actorName: true,
   actorEmail: true,
+  actorType: true,
+  credentialId: true,
   action: true,
   entity: true,
   entityId: true,
@@ -270,6 +296,8 @@ const auditEventSelect = {
   after: true,
   requestId: true,
   ip: true,
+  idempotencyKey: true,
+  idempotencyRequestHash: true,
 } satisfies Prisma.AuditEventSelect;
 
 /**
@@ -466,7 +494,7 @@ export const EXPORT_ENTITIES: readonly ExportEntity[] = [
     label: 'Audit trail',
     restoreOrder: 12,
     columns: describeColumns(auditEventSelect, {
-      uuid: ['id', 'actorId'],
+      uuid: ['id', 'actorId', 'credentialId'],
       // `entityId` is polymorphic text on purpose (see schema.prisma).
       timestamp: ['timestamp'],
       json: ['before', 'after'],
@@ -479,6 +507,9 @@ export const EXPORT_ENTITIES: readonly ExportEntity[] = [
         'after',
         'requestId',
         'ip',
+        'credentialId',
+        'idempotencyKey',
+        'idempotencyRequestHash',
       ],
     }),
     fetchBatch: paged(prisma.auditEvent as unknown as BatchDelegate, auditEventSelect),

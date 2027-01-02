@@ -40,8 +40,20 @@ const ACCOUNTS = [
   { id: 'acc2', name: 'Initech', ownerId: 'u2' },
 ];
 
-const ADMIN: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
-const OTHER_REP: User = { id: 'u9', name: 'Rita Rep', email: 'rita@example.com', role: 'rep' };
+const ADMIN: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const OTHER_REP: User = {
+  id: 'u9',
+  name: 'Rita Rep',
+  email: 'rita@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 
 // Required fields render an extra `*` marker inside their <label>, so the
 // accessible label text is "First name*"/"Last name*" — match on the prefix.

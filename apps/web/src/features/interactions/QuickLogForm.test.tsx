@@ -23,9 +23,27 @@ vi.mock('./interactionsApi', () => ({ createInteraction: h.createInteraction }))
 vi.mock('../auth/SessionContext', () => ({ useSession: h.useSession }));
 vi.mock('../../components/toast', () => ({ useToast: () => ({ show: h.show }) }));
 
-const ADMIN: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
-const REP: User = { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' };
-const READONLY: User = { id: 'u3', name: 'Rea Donly', email: 'rea@example.com', role: 'readonly' };
+const ADMIN: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const REP: User = {
+  id: 'u2',
+  name: 'Ben Smith',
+  email: 'ben@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
+const READONLY: User = {
+  id: 'u3',
+  name: 'Rea Donly',
+  email: 'rea@example.com',
+  role: 'readonly',
+  authMethod: 'local',
+};
 
 const CREATED: Interaction = {
   id: 'i1',

@@ -6,6 +6,7 @@ import { recordAudit } from '../lib/audit.ts';
 import { assertNoConflict, optionalString } from '../lib/validation.ts';
 import { parseDateOnly, todayUtcDate } from '../lib/time.ts';
 import { toOpportunity, toStageHistory } from '../serializers.ts';
+import { emitAutomationEvent } from './automation-event-service.ts';
 import type { User } from '@custotal/contracts/domain';
 
 export interface OpportunityListParams {
@@ -190,6 +191,11 @@ export async function createOpportunity(
       entityId: opp.id,
       after: toOpportunity(opp),
     });
+    await emitAutomationEvent(tx, {
+      type: 'opportunity.created',
+      resourceType: 'opportunity',
+      resourceId: opp.id,
+    });
     return opp;
   });
   return toOpportunity(row);
@@ -255,6 +261,11 @@ export async function updateOpportunity(id: string, body: Record<string, unknown
       entityId: id,
       before: toOpportunity(existing),
       after: toOpportunity(updated),
+    });
+    await emitAutomationEvent(tx, {
+      type: 'opportunity.updated',
+      resourceType: 'opportunity',
+      resourceId: id,
     });
     return updated;
   });
@@ -328,6 +339,11 @@ export async function moveOpportunityStage(
       entityId: id,
       before: toOpportunity(existing),
       after: toOpportunity(opp),
+    });
+    await emitAutomationEvent(tx, {
+      type: 'opportunity.stage_changed',
+      resourceType: 'opportunity',
+      resourceId: id,
     });
     return opp;
   });

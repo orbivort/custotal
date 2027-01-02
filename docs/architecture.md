@@ -41,7 +41,10 @@ absent and the audit row carries nulls.
 
 All environment variables are parsed and validated eagerly in `src/config.ts`. Invalid `NODE_ENV`,
 `INSTANCE_ENVIRONMENT`, or `COOKIE_SAMESITE` values throw at startup. Add new variables there
-(typed), never scattered through modules.
+(typed), never scattered through modules. OIDC settings are parsed by the pure
+`src/oidc-config.ts` module so `scripts/check-env.ts` enforces the exact same rules before a build;
+when `OIDC_ENABLED` is true, incomplete/insecure URLs, missing or duplicate role mappings, short
+secrets, `offline_access`, and non-asymmetric ID-token algorithms all fail startup.
 
 ### Errors
 
@@ -62,6 +65,33 @@ controls to render:
 - `canEditRole` — admin/manager/rep may write; viewers may not.
 - `canViewOwnerScoped` — representatives see only their own owner-scoped records.
 - `canMutateOwnerScoped` — admin/manager may write any record; a rep only one they own.
+
+**Optional OIDC SSO (Keycloak-compatible).** The API is the OIDC relying party; the SPA only
+navigates to `/api/auth/oidc/login`. Each attempt stores a short-lived `OidcAuthFlow` row (hashed
+browser-cookie token, hashed state, nonce, PKCE code verifier, return target) bound to an HttpOnly
+`SameSite=Lax` cookie, redirects to the provider with Authorization Code + PKCE S256 + state +
+nonce, and consumes that row atomically on the callback. `src/services/oidc-service.ts` owns
+discovery caching, a same-origin/no-redirect/bounded-timeout/bounded-size fetch policy, confidential
+client authentication, ID-token validation (including explicit signature verification via
+`enableNonRepudiationChecks`), and strict claim extraction. All provider tokens are discarded; only
+validated identity facts reach `auth-service`. Roles are read only from the validated ID token via a
+configurable claim path (`OIDC_ROLE_CLAIM`), mapped exactly to the highest local role
+(`admin > manager > rep > readonly`), with no default role.
+
+An account is either local (`authMethod='local'`, password required by a database CHECK constraint)
+or SSO (`authMethod='sso'`, password prohibited). `ExternalIdentity` stores the immutable
+`(issuer, subject)` → user link (one per user). There is no just-in-time account creation: an
+unlinked SSO account is linked on its first sign-in only when the ID token's email matches and
+`email_verified` is true; local accounts are never linked automatically. Once linked, email is not
+consulted again. Unmapped roles and malformed identity state deny login and revoke existing sessions
+for a linked user. SSO sessions carry `absoluteExpiresAt`, which `sessionLoader` enforces and uses
+to cap cookie refreshes. Admin creation of SSO accounts and the one-way local→SSO conversion are
+audited; linked-account role edits are rejected. Admin user responses expose `ssoLinked`, so the SPA
+can mark pending links and keep the initial role editable until the first provider sign-in. OIDC
+query parameters, transaction cookies,
+redirect locations, and `Set-Cookie` headers are redacted from request logs. Redirect targets are
+restricted to safe same-origin relative app paths, and browser failures use fixed codes plus a
+request reference rather than provider text.
 
 Ownership itself is per store: an account (and an opportunity, task or interaction) is owned by a
 single `ownerId`. A contact has no owner column — it is owned by its creator (`createdBy`) and by the
@@ -150,6 +180,33 @@ small — one registry, one serializer, one container writer.
   itself and grow the trail on every read. A single structured log line records actor, counts, bytes
   and duration — never row contents.
 
+### Automation (n8n) integration
+
+An optional machine-to-machine surface (`/api/automation`) lets the parent platform's n8n workflows
+read and create/update records, and receive signed event webhooks. The design keeps the trust
+boundary explicit:
+
+- **Contract first.** Scopes, event names and admin payloads live in
+  `packages/contracts/src/automation.ts`; the API, SPA and docs import the same definitions.
+- **Separate auth path.** Machine clients authenticate with OAuth2 client credentials
+  (short-lived tokens, no refresh); the mount is skipped entirely unless `AUTOMATION_ENABLED=true`,
+  and browser-originated automation calls are refused. Requests re-use the existing ownership and
+  validation code, scoped either to one owner (`assigned`) or the workspace (`workspace`), which
+  requires an explicit admin confirmation.
+- **Narrow write surface.** Create/read/update only — no delete, admin, user, import or export
+  scopes. Writes are field-allowlisted, idempotent (`Idempotency-Key` deduplicated atomically with
+  the write via the audit row) and audited to the client (`actorType: "automation"`,
+  `credentialId` = token id) acting for its owner.
+- **Content-free outbound webhooks.** Deliveries carry only event id/type/resource id; consumers
+  fetch the record through the read API. Destinations are pinned to operator-allowlisted HTTPS
+  origins (optionally CIDR-filtered), private/loopback/metadata IPs are refused, redirects are
+  never followed, and deliveries are HMAC-SHA256 signed with a keyring that supports rotation.
+  A background worker with lease-based claiming retries with backoff and parks `dead` deliveries
+  for manual retry.
+
+See `docs/api.md` (“Automation API”) for the endpoints and
+[`docs/n8n-integration.md`](n8n-integration.md) for setup.
+
 ### Module system
 
 Backend ESM imports use explicit `.ts` extensions (e.g. `from './app.ts'`): Node 24 runs TypeScript
@@ -193,7 +250,8 @@ All Vite variables are parsed once in `src/config/env.ts` (`env.apiBaseUrl`, `en
 
 ### Mock Service Worker
 
-MSW never ships in a production bundle. `src/main.tsx` gates the boot on
+MSW never ships in a production bundle, and mock mode always advertises SSO as disabled because browser
+navigation cannot be served by MSW. `src/main.tsx` gates the boot on
 `if (import.meta.env.DEV || import.meta.env.MODE === 'demo')` and then on `env.mocksEnabled`;
 `src/config/env.ts` resolves that flag as `VITE_ENABLE_MOCKS` in development and `true` for a `demo`
 build, which is the one bundle intentionally published without a backend. Both operands are

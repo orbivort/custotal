@@ -7,7 +7,7 @@ import type { Contact, Role, User } from '@custotal/contracts/domain';
 import { canMutateContact, canMutateOwnerScoped, canWrite } from './rbac';
 
 function user(role: Role, id = 'u1'): User {
-  return { id, name: 'Test User', email: 'test@example.com', role };
+  return { id, name: 'Test User', email: 'test@example.com', role, authMethod: 'local' };
 }
 
 const ACCOUNTS = [

@@ -1,4 +1,5 @@
-import type { User } from './domain.ts';
+import type { User } from '@custotal/contracts/domain';
+import type { AutomationPrincipal } from '../lib/automation-principal.ts';
 
 declare global {
   namespace Express {
@@ -9,6 +10,8 @@ declare global {
       user?: User;
       /** Active Session row id (when authenticated). */
       sessionId?: string;
+      /** Machine principal set by the automation bearer middleware. */
+      automation?: AutomationPrincipal;
     }
   }
 }

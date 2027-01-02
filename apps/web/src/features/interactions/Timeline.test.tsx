@@ -58,10 +58,34 @@ vi.mock('./InteractionFormModal', () => ({
   ),
 }));
 
-const ADMIN: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
-const MANAGER: User = { id: 'u4', name: 'Mo Nager', email: 'mo@example.com', role: 'manager' };
-const REP: User = { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' };
-const READONLY: User = { id: 'u3', name: 'Rea Donly', email: 'rea@example.com', role: 'readonly' };
+const ADMIN: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const MANAGER: User = {
+  id: 'u4',
+  name: 'Mo Nager',
+  email: 'mo@example.com',
+  role: 'manager',
+  authMethod: 'local',
+};
+const REP: User = {
+  id: 'u2',
+  name: 'Ben Smith',
+  email: 'ben@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
+const READONLY: User = {
+  id: 'u3',
+  name: 'Rea Donly',
+  email: 'rea@example.com',
+  role: 'readonly',
+  authMethod: 'local',
+};
 
 const USER_NAMES: Record<string, string> = { u1: 'Ada Lovelace', u2: 'Ben Smith', u4: 'Mo Nager' };
 

@@ -69,10 +69,34 @@ const now = new Date('2026-03-10T10:00:00.000Z');
 const TODAY = '2026-03-10';
 const due = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
-const admin: User = { id: 'user-1', name: 'Alice', email: 'alice@example.com', role: 'admin' };
-const manager: User = { id: 'user-2', name: 'Bob', email: 'bob@example.com', role: 'manager' };
-const sales: User = { id: 'user-4', name: 'Dave', email: 'dave@example.com', role: 'rep' };
-const stranger: User = { id: 'user-99', name: 'Eve', email: 'eve@example.com', role: 'rep' };
+const admin: User = {
+  id: 'user-1',
+  name: 'Alice',
+  email: 'alice@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const manager: User = {
+  id: 'user-2',
+  name: 'Bob',
+  email: 'bob@example.com',
+  role: 'manager',
+  authMethod: 'local',
+};
+const sales: User = {
+  id: 'user-4',
+  name: 'Dave',
+  email: 'dave@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
+const stranger: User = {
+  id: 'user-99',
+  name: 'Eve',
+  email: 'eve@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 
 function taskRow(overrides: Partial<TaskRow> = {}): TaskRow {
   return {

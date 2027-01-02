@@ -129,6 +129,7 @@ export function toUser(u: {
   name: string;
   email: string;
   role: string;
+  authMethod: string;
   mustChangePassword?: boolean;
 }): User {
   return {
@@ -136,6 +137,7 @@ export function toUser(u: {
     name: u.name,
     email: u.email,
     role: u.role as Role,
+    authMethod: u.authMethod as User['authMethod'],
     mustChangePassword: u.mustChangePassword ?? false,
   };
 }
@@ -301,6 +303,8 @@ export function toAuditEvent(e: {
   actorId: string | null;
   actorName: string | null;
   actorEmail: string | null;
+  actorType?: string;
+  credentialId?: string | null;
   action: string;
   entity: string;
   entityId: string | null;
@@ -315,6 +319,8 @@ export function toAuditEvent(e: {
     actorId: e.actorId ?? undefined,
     actorName: e.actorName ?? undefined,
     actorEmail: e.actorEmail ?? undefined,
+    actorType: e.actorType === 'automation' ? 'automation' : 'user',
+    credentialId: e.credentialId ?? undefined,
     action: e.action as AuditAction,
     entity: e.entity as AuditEntity,
     entityId: e.entityId ?? undefined,

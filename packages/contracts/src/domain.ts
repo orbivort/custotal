@@ -14,13 +14,29 @@
 
 export type Role = 'admin' | 'manager' | 'rep' | 'readonly';
 
+/** An account authenticates either locally or through the configured OIDC provider. */
+export type AuthMethod = 'local' | 'sso';
+
 export interface User {
   id: string;
   name: string;
   email: string;
   role: Role;
+  authMethod: AuthMethod;
   /** True when the user holds a temporary credential that must be rotated. */
   mustChangePassword?: boolean;
+}
+
+export interface CreateUserInput {
+  name: string;
+  email: string;
+  role: Role;
+  authMethod: AuthMethod;
+}
+
+/** Admin user view adds whether an SSO account is already bound to an IdP subject. */
+export interface AdminUser extends User {
+  ssoLinked: boolean;
 }
 
 export type StageClassification = 'open' | 'won' | 'lost';
@@ -273,6 +289,15 @@ export interface InstanceInfo {
   hostname: string;
   allowPasswordReset: boolean;
   setupRequired: boolean;
+  sso: {
+    enabled: boolean;
+    displayName: string;
+  };
+  /** Machine API/webhook capability advertised to the admin UI. */
+  automation?: {
+    enabled: boolean;
+    webhooksEnabled: boolean;
+  };
 }
 
 /** Task badge counts for the top bar (GET /api/tasks/summary). */
@@ -380,7 +405,11 @@ export type AuditEntity =
   | 'user'
   | 'import'
   | 'auth'
-  | 'system';
+  | 'system'
+  | 'automation_client'
+  | 'automation_webhook';
+
+export type AuditActorType = 'user' | 'automation';
 
 /**
  * One immutable audit row (GET /api/admin/audit).
@@ -397,6 +426,10 @@ export interface AuditEvent {
   actorName?: string;
   /** Snapshot of the actor's email. For a failed sign-in this is the attempted address. */
   actorEmail?: string;
+  /** User or non-human automation client. Existing rows are always users. */
+  actorType?: AuditActorType;
+  /** Automation access token id; never the token itself. */
+  credentialId?: string;
   action: AuditAction;
   entity: AuditEntity;
   entityId?: string;

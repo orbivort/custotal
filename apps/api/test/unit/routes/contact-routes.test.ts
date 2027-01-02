@@ -26,7 +26,13 @@ import type { Contact, User } from '@custotal/contracts/domain';
 
 const service = contactService as unknown as Record<keyof typeof contactService, Mock>;
 
-const user: User = { id: 'user-1', name: 'Alice', email: 'alice@example.com', role: 'rep' };
+const user: User = {
+  id: 'user-1',
+  name: 'Alice',
+  email: 'alice@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 const contact = { id: 'con-1', firstName: 'Ada', lastName: 'Lovelace' } as unknown as Contact;
 const listResult = { items: [contact], total: 1, page: 1, pageSize: 25 };
 

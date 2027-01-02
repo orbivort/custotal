@@ -57,12 +57,18 @@ vi.mock('./TaskHistoryModal', () => ({
 }));
 
 const USERS: User[] = [
-  { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'manager' },
-  { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' },
+  {
+    id: 'u1',
+    name: 'Ada Lovelace',
+    email: 'ada@example.com',
+    role: 'manager',
+    authMethod: 'local',
+  },
+  { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep', authMethod: 'local' },
 ];
 
 function makeUser(role: Role): User {
-  return { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role };
+  return { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role, authMethod: 'local' };
 }
 
 function makeTask(overrides: Partial<Task> = {}): Task {

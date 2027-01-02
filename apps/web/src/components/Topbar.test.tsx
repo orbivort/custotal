@@ -23,8 +23,20 @@ vi.mock('../features/auth/SessionContext', () => ({ useSession: h.useSession }))
 vi.mock('../features/meta/MetaContext', () => ({ useMeta: h.useMeta }));
 vi.mock('../features/tasks/tasksApi', () => ({ getTaskSummary: h.getTaskSummary }));
 
-const ADMIN: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
-const REP: User = { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' };
+const ADMIN: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const REP: User = {
+  id: 'u2',
+  name: 'Ben Smith',
+  email: 'ben@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 
 function renderTopbar(
   user: User | null = ADMIN,
@@ -158,6 +170,22 @@ describe('Topbar', () => {
     await user.click(trigger);
 
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('offers Change password for local accounts and hides it for SSO accounts', async () => {
+    const user = userEvent.setup();
+    renderTopbar(ADMIN);
+    await user.click(screen.getByRole('button', { name: /Ada Lovelace/ }));
+    expect(screen.getByRole('link', { name: 'Change password' })).toHaveAttribute(
+      'href',
+      '/change-password',
+    );
+
+    cleanup();
+    renderTopbar({ ...ADMIN, authMethod: 'sso' });
+    await user.click(screen.getByRole('button', { name: /Ada Lovelace/ }));
+    expect(screen.queryByRole('link', { name: 'Change password' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
   });
 
   it('calls logout when Sign out is clicked', async () => {

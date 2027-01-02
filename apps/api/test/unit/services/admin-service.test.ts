@@ -137,7 +137,13 @@ function userRow(
   };
 }
 
-const adminUser: User = { id: 'admin-1', name: 'Root', email: 'root@example.com', role: 'admin' };
+const adminUser: User = {
+  id: 'admin-1',
+  name: 'Root',
+  email: 'root@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
 
 function stageRow(
   overrides: Partial<{
@@ -314,15 +320,26 @@ describe('listUsers', () => {
 
     const users = await listUsers();
 
-    expect(prisma.user.findMany).toHaveBeenCalledWith({ orderBy: { name: 'asc' } });
+    expect(prisma.user.findMany).toHaveBeenCalledWith({
+      orderBy: { name: 'asc' },
+      include: { externalIdentity: { select: { id: true } } },
+    });
     expect(users).toEqual([
-      { id: 'u2', name: 'Bob', email: 'bob@example.com', role: 'rep', mustChangePassword: false },
+      {
+        id: 'u2',
+        name: 'Bob',
+        email: 'bob@example.com',
+        role: 'rep',
+        mustChangePassword: false,
+        ssoLinked: false,
+      },
       {
         id: 'u1',
         name: 'Ada Lovelace',
         email: 'ada@example.com',
         role: 'rep',
         mustChangePassword: false,
+        ssoLinked: false,
       },
     ]);
   });
@@ -348,6 +365,7 @@ describe('createUser', () => {
       email: 'new@example.com',
       role: 'rep',
       mustChangePassword: false,
+      ssoLinked: false,
     });
   });
 

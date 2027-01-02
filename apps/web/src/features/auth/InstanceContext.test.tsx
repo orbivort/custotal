@@ -24,6 +24,7 @@ const INFO: InstanceInfo = {
   hostname: 'localhost',
   allowPasswordReset: true,
   setupRequired: false,
+  sso: { enabled: false, displayName: 'SSO' },
 };
 
 /** Renders the provider with a probe child that surfaces the context value. */

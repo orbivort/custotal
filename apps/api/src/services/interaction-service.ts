@@ -10,6 +10,7 @@ import {
   optionalString,
 } from '../lib/validation.ts';
 import { toInteraction } from '../serializers.ts';
+import { emitAutomationEvent } from './automation-event-service.ts';
 import type { Interaction, User } from '@custotal/contracts/domain';
 
 export interface InteractionListParams {
@@ -121,6 +122,11 @@ export async function createInteraction(
       entityId: created.id,
       after: toInteraction(created),
     });
+    await emitAutomationEvent(tx, {
+      type: 'interaction.created',
+      resourceType: 'interaction',
+      resourceId: created.id,
+    });
     return created;
   });
   return toInteraction(row);
@@ -210,6 +216,11 @@ export async function updateInteraction(id: string, body: Partial<Interaction>, 
       entityId: id,
       before: toInteraction(existing),
       after: toInteraction(updated),
+    });
+    await emitAutomationEvent(tx, {
+      type: 'interaction.updated',
+      resourceType: 'interaction',
+      resourceId: id,
     });
     return updated;
   });

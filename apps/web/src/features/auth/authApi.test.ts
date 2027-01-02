@@ -6,19 +6,28 @@
 // behavior matches production.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InstanceInfo, User } from '@custotal/contracts/domain';
-import { fetchInstanceInfo, fetchMe, login, logout } from './authApi';
+import { fetchInstanceInfo, fetchMe, login, logout, ssoLoginUrl } from './authApi';
 
 const h = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
+  env: { apiBaseUrl: '' },
 }));
+
+vi.mock('../../config/env', () => ({ env: h.env }));
 
 vi.mock('../../lib/api', async () => {
   const actual = await vi.importActual<typeof import('../../lib/api')>('../../lib/api');
   return { ApiError: actual.ApiError, api: { get: h.get, post: h.post } };
 });
 
-const USER: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
+const USER: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
 
 const INSTANCE: InstanceInfo = {
   orgName: 'Custotal',
@@ -27,11 +36,13 @@ const INSTANCE: InstanceInfo = {
   hostname: 'localhost',
   allowPasswordReset: true,
   setupRequired: false,
+  sso: { enabled: false, displayName: 'SSO' },
 };
 
 describe('authApi', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    h.env.apiBaseUrl = '';
     h.get.mockResolvedValue({});
     h.post.mockResolvedValue({});
   });
@@ -82,6 +93,25 @@ describe('authApi', () => {
       h.post.mockRejectedValueOnce(new Error('Session already expired'));
 
       await expect(logout()).rejects.toThrow('Session already expired');
+    });
+  });
+
+  describe('ssoLoginUrl', () => {
+    it('builds a same-origin browser navigation target with no returnTo for the dashboard', () => {
+      expect(ssoLoginUrl('/')).toBe('/api/auth/oidc/login');
+    });
+
+    it('encodes the post-login destination in the query string', () => {
+      expect(ssoLoginUrl('/contacts?q=ada')).toBe(
+        '/api/auth/oidc/login?returnTo=%2Fcontacts%3Fq%3Dada',
+      );
+    });
+
+    it('prefixes a configured API origin', () => {
+      h.env.apiBaseUrl = 'https://api.example.test';
+      expect(ssoLoginUrl('/pipeline')).toBe(
+        'https://api.example.test/api/auth/oidc/login?returnTo=%2Fpipeline',
+      );
     });
   });
 

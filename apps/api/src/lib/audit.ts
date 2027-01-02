@@ -40,10 +40,18 @@ export async function recordAudit(tx: Prisma.TransactionClient, entry: AuditEntr
     entityId: entry.entityId ?? null,
     requestId: context?.requestId ?? null,
     ip: context?.ip ?? null,
+    actorType: actor?.type ?? 'user',
+    ...(context?.idempotency
+      ? {
+          idempotencyKey: context.idempotency.key,
+          idempotencyRequestHash: context.idempotency.requestHash,
+        }
+      : {}),
   };
   if (actor?.id) data.actorId = actor.id;
   if (actor?.name) data.actorName = actor.name;
   if (actor?.email) data.actorEmail = actor.email;
+  if (actor?.credentialId) data.credentialId = actor.credentialId;
   if (entry.before) data.before = entry.before as unknown as Prisma.InputJsonValue;
   if (entry.after) data.after = entry.after as unknown as Prisma.InputJsonValue;
 

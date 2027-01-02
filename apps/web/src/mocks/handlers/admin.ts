@@ -1,5 +1,6 @@
 import { http } from 'msw';
 import type {
+  AdminUser,
   AuditEvent,
   AuditTrailPayload,
   Role,
@@ -41,13 +42,21 @@ export const adminHandlers = [
     const admin = adminGate();
     if (admin instanceof Response) return admin;
     const db = getDB();
-    return json({ items: [...db.users].sort((a, b) => a.name.localeCompare(b.name)) });
+    const items: AdminUser[] = [...db.users]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((u) => ({ ...u, ssoLinked: false }));
+    return json({ items });
   }),
 
   http.post('/api/admin/users', async ({ request }) => {
     const admin = adminGate();
     if (admin instanceof Response) return admin;
-    const body = (await request.json()) as { name?: string; email?: string; role?: Role };
+    const body = (await request.json()) as {
+      name?: string;
+      email?: string;
+      role?: Role;
+      authMethod?: User['authMethod'];
+    };
     const db = getDB();
 
     const details: { field: string; message: string }[] = [];
@@ -60,10 +69,13 @@ export const adminHandlers = [
       details.push({ field: 'email', message: 'A user with this email already exists.' });
     }
     if (!ALL_ROLES.includes(role)) details.push({ field: 'role', message: 'Unknown role.' });
+    if (body.authMethod === 'sso') {
+      details.push({ field: 'authMethod', message: 'SSO is not enabled on this instance.' });
+    }
     if (details.length)
       return err(400, 'validation', 'Please correct the highlighted fields.', details);
 
-    const user: User = { id: genId('u'), name, email, role };
+    const user: User = { id: genId('u'), name, email, role, authMethod: 'local' };
     db.users.push(user);
     recordAudit({
       action: 'create',
@@ -74,7 +86,7 @@ export const adminHandlers = [
     persist();
     // The real backend emails a set-password invitation; the mock always
     // reports a successful send (no SMTP concept in the browser mock).
-    return json({ user, inviteSent: true }, 201);
+    return json({ user: { ...user, ssoLinked: false }, inviteSent: true }, 201);
   }),
 
   http.patch('/api/admin/users/:id', async ({ request, params }) => {
@@ -102,7 +114,9 @@ export const adminHandlers = [
       } else next.email = email;
     }
     if (body.role !== undefined) {
-      if (!ALL_ROLES.includes(body.role)) {
+      if (existing.authMethod === 'sso') {
+        details.push({ field: 'role', message: 'Role is managed by the identity provider.' });
+      } else if (!ALL_ROLES.includes(body.role)) {
         details.push({ field: 'role', message: 'Unknown role.' });
       } else if (
         existing.role === 'admin' &&
@@ -124,7 +138,14 @@ export const adminHandlers = [
     });
     db.users[index] = next;
     persist();
-    return json(next);
+    return json({ ...next, ssoLinked: false });
+  }),
+
+  http.post('/api/admin/users/:id/convert-to-sso', () => {
+    const admin = adminGate();
+    if (admin instanceof Response) return admin;
+    // Mock mode always advertises SSO as disabled.
+    return err(400, 'sso_disabled', 'SSO is not enabled on this instance.');
   }),
 
   http.delete('/api/admin/users/:id', ({ params }) => {

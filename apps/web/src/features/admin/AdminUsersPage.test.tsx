@@ -19,8 +19,10 @@ const h = vi.hoisted(() => ({
   createUser: vi.fn(),
   updateUser: vi.fn(),
   deleteUser: vi.fn(),
+  convertUserToSso: vi.fn(),
   useMeta: vi.fn(),
   useSession: vi.fn(),
+  useInstance: vi.fn(),
   refresh: vi.fn(),
   show: vi.fn(),
 }));
@@ -30,15 +32,17 @@ vi.mock('./adminApi', () => ({
   createUser: h.createUser,
   updateUser: h.updateUser,
   deleteUser: h.deleteUser,
+  convertUserToSso: h.convertUserToSso,
 }));
 vi.mock('../meta/MetaContext', () => ({ useMeta: h.useMeta }));
 vi.mock('../auth/SessionContext', () => ({ useSession: h.useSession }));
+vi.mock('../auth/InstanceContext', () => ({ useInstance: h.useInstance }));
 vi.mock('../../components/toast', () => ({ useToast: () => ({ show: h.show }) }));
 
 const USERS: User[] = [
-  { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' },
-  { id: 'u2', name: 'Grace Hopper', email: 'grace@example.com', role: 'rep' },
-  { id: 'u3', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' },
+  { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin', authMethod: 'local' },
+  { id: 'u2', name: 'Grace Hopper', email: 'grace@example.com', role: 'rep', authMethod: 'local' },
+  { id: 'u3', name: 'Ben Smith', email: 'ben@example.com', role: 'rep', authMethod: 'local' },
 ];
 
 function renderPage() {
@@ -56,10 +60,29 @@ describe('AdminUsersPage', () => {
     vi.clearAllMocks();
     h.useMeta.mockReturnValue({ refresh: h.refresh });
     h.useSession.mockReturnValue({ user: USERS[0] });
+    h.useInstance.mockReturnValue({
+      state: 'ok',
+      info: {
+        orgName: 'Custotal',
+        version: '1.0.0',
+        environment: 'development',
+        hostname: 'localhost',
+        allowPasswordReset: true,
+        setupRequired: false,
+        sso: { enabled: false, displayName: 'Keycloak' },
+      },
+    });
     h.refresh.mockResolvedValue(undefined);
     h.listUsers.mockResolvedValue(USERS);
     h.createUser.mockResolvedValue({
-      user: { id: 'u9', name: 'New User', email: 'new@example.com', role: 'rep' },
+      user: {
+        id: 'u9',
+        name: 'New User',
+        email: 'new@example.com',
+        role: 'rep',
+        authMethod: 'local',
+        ssoLinked: false,
+      },
       inviteSent: true,
     });
     h.updateUser.mockImplementation(async (id: string, input: Partial<User>) => {
@@ -67,6 +90,10 @@ describe('AdminUsersPage', () => {
       return { ...current, ...input } as User;
     });
     h.deleteUser.mockResolvedValue(undefined);
+    h.convertUserToSso.mockImplementation(async (id: string) => {
+      const current = USERS.find((u) => u.id === id) ?? USERS[0];
+      return { ...current, authMethod: 'sso' as const, ssoLinked: false };
+    });
   });
 
   it('shows the loading state before the user list arrives', async () => {
@@ -181,6 +208,7 @@ describe('AdminUsersPage', () => {
         name: 'Linus Torvalds',
         email: 'linus@example.com',
         role: 'manager',
+        authMethod: 'local',
       }),
     );
     // The success step confirms the invitation via a live region...
@@ -358,5 +386,196 @@ describe('AdminUsersPage', () => {
     await waitFor(() => expect(h.show).toHaveBeenCalledWith('Cannot delete yourself', 'error'));
     expect(h.refresh).not.toHaveBeenCalled();
     expect(screen.getByText('Grace Hopper')).toBeInTheDocument();
+  });
+
+  describe('single sign-on administration', () => {
+    function enableSso() {
+      h.useInstance.mockReturnValue({
+        state: 'ok',
+        info: {
+          orgName: 'Custotal',
+          version: '1.0.0',
+          environment: 'development',
+          hostname: 'localhost',
+          allowPasswordReset: true,
+          setupRequired: false,
+          sso: { enabled: true, displayName: 'Keycloak' },
+        },
+      });
+    }
+
+    it('marks SSO users and their IdP-managed roles', async () => {
+      h.listUsers.mockResolvedValueOnce([
+        USERS[0]!,
+        { ...USERS[1]!, authMethod: 'sso', role: 'manager', ssoLinked: true },
+      ]);
+      enableSso();
+
+      renderPage();
+
+      const row = (await screen.findByText('Grace Hopper')).closest('tr') as HTMLElement;
+      expect(within(row).getByText('SSO')).toBeInTheDocument();
+      expect(within(row).getByText('Manager')).toBeInTheDocument();
+      expect(within(row).getByText('Set by Keycloak on sign-in')).toBeInTheDocument();
+      expect(within(row).queryByLabelText('Role for Grace Hopper')).not.toBeInTheDocument();
+    });
+
+    it('offers SSO conversion for local accounts once SSO is enabled, except for yourself', async () => {
+      enableSso();
+
+      renderPage();
+      await screen.findByText('Ada Lovelace');
+
+      const adaRow = screen.getByText('Ada Lovelace').closest('tr') as HTMLElement;
+      const graceRow = screen.getByText('Grace Hopper').closest('tr') as HTMLElement;
+      expect(within(adaRow).getByRole('button', { name: 'Use SSO' })).toBeDisabled();
+      expect(within(graceRow).getByRole('button', { name: 'Use SSO' })).toBeEnabled();
+    });
+
+    it('hides SSO conversion when SSO is disabled', async () => {
+      renderPage();
+      await screen.findByText('Ada Lovelace');
+
+      expect(screen.queryByRole('button', { name: 'Use SSO' })).not.toBeInTheDocument();
+    });
+
+    it('creates an SSO account without password or invitation', async () => {
+      enableSso();
+      h.createUser.mockResolvedValueOnce({
+        user: {
+          id: 'u9',
+          name: 'Linus Torvalds',
+          email: 'linus@example.com',
+          role: 'manager',
+          authMethod: 'sso',
+          ssoLinked: false,
+        },
+        inviteSent: false,
+      });
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText('Ada Lovelace');
+
+      await user.click(screen.getByRole('button', { name: /New user/ }));
+      const dialog = await screen.findByRole('dialog', { name: 'New user' });
+      await user.selectOptions(within(dialog).getByLabelText('Sign-in method'), 'sso');
+      expect(
+        within(dialog).getByText(/No Custotal password or invitation email/),
+      ).toBeInTheDocument();
+      await user.type(within(dialog).getByLabelText(/Full name/), 'Linus Torvalds');
+      await user.type(within(dialog).getByLabelText(/^Email/), 'linus@example.com');
+      await user.selectOptions(within(dialog).getByLabelText(/^Role/), 'manager');
+      await user.click(within(dialog).getByRole('button', { name: 'Create Keycloak user' }));
+
+      await waitFor(() =>
+        expect(h.createUser).toHaveBeenCalledWith({
+          name: 'Linus Torvalds',
+          email: 'linus@example.com',
+          role: 'manager',
+          authMethod: 'sso',
+        }),
+      );
+      expect(h.show).toHaveBeenCalledWith(
+        'Linus Torvalds can now sign in with Keycloak',
+        'success',
+      );
+      const success = await screen.findByRole('dialog', { name: 'User created' });
+      expect(within(success).getByText(/The SSO account for/)).toBeInTheDocument();
+      expect(within(success).getByText('linus@example.com')).toBeInTheDocument();
+      expect(within(success).queryByText('Temporary password')).not.toBeInTheDocument();
+    });
+
+    it('converts a local account after an explicit irreversible confirmation', async () => {
+      enableSso();
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText('Ada Lovelace');
+
+      const graceRow = screen.getByText('Grace Hopper').closest('tr') as HTMLElement;
+      await user.click(within(graceRow).getByRole('button', { name: 'Use SSO' }));
+
+      const dialog = await screen.findByRole('dialog', { name: 'Require Keycloak sign-in' });
+      expect(dialog).toHaveTextContent('Convert Grace Hopper to SSO?');
+      expect(dialog).toHaveTextContent(/cannot be undone from Custotal/);
+      await user.click(within(dialog).getByRole('button', { name: 'Convert to SSO' }));
+
+      await waitFor(() => expect(h.convertUserToSso).toHaveBeenCalledWith('u2'));
+      expect(h.show).toHaveBeenCalledWith('Grace Hopper will sign in with Keycloak', 'success');
+      expect(h.refresh).toHaveBeenCalled();
+      expect(await screen.findByText('Pending link')).toBeInTheDocument();
+      const updatedRow = screen.getByText('Grace Hopper').closest('tr') as HTMLElement;
+      expect(within(updatedRow).getByLabelText('Role for Grace Hopper')).toBeEnabled();
+      expect(within(updatedRow).queryByRole('button', { name: 'Use SSO' })).not.toBeInTheDocument();
+    });
+
+    it('shows the server error and keeps the account local when conversion fails', async () => {
+      enableSso();
+      h.convertUserToSso.mockRejectedValueOnce(new Error('Conversion refused'));
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText('Ada Lovelace');
+
+      const graceRow = screen.getByText('Grace Hopper').closest('tr') as HTMLElement;
+      await user.click(within(graceRow).getByRole('button', { name: 'Use SSO' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Require Keycloak sign-in' });
+      await user.click(within(dialog).getByRole('button', { name: 'Convert to SSO' }));
+
+      await waitFor(() => expect(h.show).toHaveBeenCalledWith('Conversion refused', 'error'));
+      expect(h.refresh).not.toHaveBeenCalled();
+      expect(screen.queryByText('Set by Keycloak on sign-in')).not.toBeInTheDocument();
+    });
+
+    it('locks the role field when editing an SSO account and omits role from the update', async () => {
+      h.listUsers.mockResolvedValueOnce([
+        USERS[0]!,
+        { ...USERS[1]!, authMethod: 'sso', role: 'manager', ssoLinked: true },
+      ]);
+      enableSso();
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText('Grace Hopper');
+
+      await user.click(screen.getByRole('button', { name: 'Edit Grace Hopper' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Edit user' });
+      expect(within(dialog).getByLabelText(/^Role/)).toBeDisabled();
+      expect(within(dialog).getByText('Set by Keycloak on every sign-in.')).toBeInTheDocument();
+      const name = within(dialog).getByLabelText(/Full name/);
+      await user.clear(name);
+      await user.type(name, 'Grace B. Hopper');
+      await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+
+      await waitFor(() =>
+        expect(h.updateUser).toHaveBeenCalledWith('u2', {
+          name: 'Grace B. Hopper',
+          email: 'grace@example.com',
+        }),
+      );
+      expect(h.updateUser.mock.calls[0]?.[1]).not.toHaveProperty('role');
+    });
+
+    it('keeps the role editable while a provisioned SSO account is still pending its first link', async () => {
+      h.listUsers.mockResolvedValueOnce([
+        USERS[0]!,
+        { ...USERS[1]!, authMethod: 'sso', role: 'rep', ssoLinked: false },
+      ]);
+      enableSso();
+      h.updateUser.mockResolvedValueOnce({
+        ...USERS[1]!,
+        authMethod: 'sso',
+        role: 'manager',
+        ssoLinked: false,
+      });
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByText('Grace Hopper');
+
+      const row = screen.getByText('Grace Hopper').closest('tr') as HTMLElement;
+      expect(within(row).getByText('Pending link')).toBeInTheDocument();
+      expect(within(row).queryByText('Set by Keycloak on sign-in')).not.toBeInTheDocument();
+      await user.selectOptions(within(row).getByLabelText('Role for Grace Hopper'), 'manager');
+
+      await waitFor(() => expect(h.updateUser).toHaveBeenCalledWith('u2', { role: 'manager' }));
+      expect(h.show).toHaveBeenCalledWith('Grace Hopper is now manager', 'success');
+    });
   });
 });

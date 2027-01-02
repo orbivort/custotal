@@ -39,8 +39,20 @@ import type { Stage, User } from '@custotal/contracts/domain';
 
 const service = adminService as unknown as Record<keyof typeof adminService, Mock>;
 
-const admin: User = { id: 'admin-1', name: 'Root', email: 'root@example.com', role: 'admin' };
-const managed: User = { id: 'user-2', name: 'Bob', email: 'bob@example.com', role: 'rep' };
+const admin: User = {
+  id: 'admin-1',
+  name: 'Root',
+  email: 'root@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const managed: User = {
+  id: 'user-2',
+  name: 'Bob',
+  email: 'bob@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 const stage = { id: 'stg-1', name: 'Qualified', order: 1 } as unknown as Stage;
 const trash = { contacts: [], accounts: [], opportunities: [], tasks: [], interactions: [] };
 

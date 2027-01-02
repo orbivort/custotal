@@ -25,7 +25,13 @@ import type { User } from '@custotal/contracts/domain';
 
 const service = importService as unknown as Record<keyof typeof importService, Mock>;
 
-const admin: User = { id: 'admin-1', name: 'Root', email: 'root@example.com', role: 'admin' };
+const admin: User = {
+  id: 'admin-1',
+  name: 'Root',
+  email: 'root@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
 const template = { id: 'tpl-1', name: 'Default', entity: 'contact' };
 const dryRunResult = { total: 2, valid: 2, invalid: 0, rows: [] };
 const commitResult = { created: 2, updated: 0, skipped: 0 };

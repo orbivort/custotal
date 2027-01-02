@@ -26,11 +26,11 @@
 #     -t custotal-frontend .
 # docker/compose.yaml and docker/bake.hcl forward all of them, so set them once
 # in `.env.docker` (group 11) or in the CI environment, not per command.
-# Node version mirrors .nvmrc / package.json `engines` (^24.19.0). The exact
+# Node version mirrors .nvmrc / package.json `engines` (^24.24.0). The exact
 # release is pinned so image builds are reproducible and never resolve to a
 # Node older than the workspace requires. Override with
 # `--build-arg NODE_VERSION=<version>` when needed.
-ARG NODE_VERSION=24.19.0
+ARG NODE_VERSION=24.24.0
 # nginx image for the runtime stage. Declared HERE — in the global scope, before
 # the first FROM — because a build argument referenced by a FROM line is only
 # resolved from that global scope. Declaring it next to its FROM (inside a stage)
@@ -66,8 +66,8 @@ ENV PNPM_HOME=/pnpm \
     npm_config_registry=${NPM_REGISTRY} \
     COREPACK_NPM_REGISTRY=${NPM_REGISTRY}
 # pnpm is intentionally NOT pinned here: Corepack resolves it from
-# `packageManager` (pnpm@11.21.0) in the root package.json, so it can never
-# drift from the workspace contract (`engines.pnpm: ^11.21.0`).
+# `packageManager` (pnpm@11.29.2) in the root package.json, so it can never
+# drift from the workspace contract (`engines.pnpm: ^11.29.2`).
 # NOTE: Corepack ships with Node <=24 and is removed in Node 25. Raising
 # NODE_VERSION to >=25 requires replacing this bootstrap (e.g. `npm i -g pnpm`).
 RUN corepack enable

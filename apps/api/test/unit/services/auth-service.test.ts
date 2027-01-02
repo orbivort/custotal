@@ -112,6 +112,7 @@ function userRow(overrides: Record<string, unknown> = {}) {
     name: 'Ada Lovelace',
     email: 'ada@example.com',
     role: 'admin',
+    authMethod: 'local',
     passwordHash,
     mustChangePassword: false,
     passwordChangedAt: new Date('2025-06-01T00:00:00.000Z'),
@@ -125,6 +126,7 @@ const wireUser: User = {
   email: 'ada@example.com',
   role: 'admin',
   mustChangePassword: false,
+  authMethod: 'local',
 };
 
 beforeEach(async () => {
@@ -424,6 +426,7 @@ describe('resetPassword', () => {
       userId: 'u1',
       expiresAt: new Date(BASE_TIME.getTime() + 1000),
       usedAt: null,
+      user: { authMethod: 'local' },
       ...overrides,
     };
   }
@@ -482,6 +485,7 @@ describe('resetPassword', () => {
     await resetPassword(GOOD_TOKEN, 'new-password-1').catch(() => undefined);
     expect(resetTokenFindUnique).toHaveBeenCalledWith({
       where: { tokenHash: hashToken(GOOD_TOKEN) },
+      include: { user: { select: { authMethod: true } } },
     });
   });
 
@@ -561,6 +565,7 @@ describe('acceptInvite', () => {
       userId: 'u1',
       expiresAt: new Date(BASE_TIME.getTime() + 1000),
       usedAt: null,
+      user: { authMethod: 'local' },
       ...overrides,
     };
   }

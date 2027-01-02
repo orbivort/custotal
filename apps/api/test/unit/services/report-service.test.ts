@@ -28,15 +28,34 @@ interface PrismaMock {
 
 const db = prisma as unknown as PrismaMock;
 
-const admin: User = { id: 'user-1', name: 'Alice', email: 'alice@example.com', role: 'admin' };
-const manager: User = { id: 'user-2', name: 'Bob', email: 'bob@example.com', role: 'manager' };
+const admin: User = {
+  id: 'user-1',
+  name: 'Alice',
+  email: 'alice@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const manager: User = {
+  id: 'user-2',
+  name: 'Bob',
+  email: 'bob@example.com',
+  role: 'manager',
+  authMethod: 'local',
+};
 const readonlyUser: User = {
   id: 'user-3',
   name: 'Carol',
   email: 'carol@example.com',
   role: 'readonly',
+  authMethod: 'local',
 };
-const rep: User = { id: 'user-4', name: 'Dave', email: 'dave@example.com', role: 'rep' };
+const rep: User = {
+  id: 'user-4',
+  name: 'Dave',
+  email: 'dave@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 
 // Opportunity rows as returned by the report queries' select clause.
 interface OppRow {

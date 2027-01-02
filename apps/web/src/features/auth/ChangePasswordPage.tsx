@@ -3,7 +3,7 @@
 // here before they can use the app. Changing the password revokes all other
 // sessions (FR-CC-09), so the user signs in again afterwards.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router';
+import { Navigate, useNavigate } from 'react-router';
 import { Button } from '../../components/ui/Button';
 import { Field, Input } from '../../components/ui/Field';
 import { ErrorBanner, Spinner } from '../../components/ui/Feedback';
@@ -28,7 +28,7 @@ const FIELD_IDS: Record<keyof FieldErrors, string> = {
 };
 
 export default function ChangePasswordPage() {
-  const { logout } = useSession();
+  const { user, logout } = useSession();
   const navigate = useNavigate();
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -48,6 +48,8 @@ export default function ChangePasswordPage() {
   useEffect(() => {
     if (formError) alertRef.current?.focus();
   }, [formError]);
+
+  if (user?.authMethod === 'sso') return <Navigate to="/" replace />;
 
   function submit(e: FormEvent) {
     e.preventDefault();

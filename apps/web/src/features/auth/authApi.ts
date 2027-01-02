@@ -1,6 +1,7 @@
 // Auth and instance-bootstrap API. Owns the /api/auth/* endpoints plus the
 // /api/health probe used by the login screen.
 import { api } from '../../lib/api';
+import { env } from '../../config/env';
 import type { InstanceInfo, User } from '@custotal/contracts/domain';
 
 export interface LoginCredentials {
@@ -15,6 +16,13 @@ export async function login({ email, password }: LoginCredentials): Promise<User
 
 export async function logout(): Promise<void> {
   await api.post<{ ok: true }>('/api/auth/logout');
+}
+
+/** Browser navigation target for the API-owned OIDC flow (never fetched as JSON). */
+export function ssoLoginUrl(returnTo: string): string {
+  const query = returnTo && returnTo !== '/' ? `?returnTo=${encodeURIComponent(returnTo)}` : '';
+  const path = `/api/auth/oidc/login${query}`;
+  return env.apiBaseUrl ? `${env.apiBaseUrl}${path}` : path;
 }
 
 export async function fetchMe(): Promise<User> {

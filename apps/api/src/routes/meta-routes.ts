@@ -18,6 +18,14 @@ metaRouter.get('/health', async (_req, res) => {
     hostname: env.instance.hostname,
     allowPasswordReset: env.instance.allowPasswordReset,
     setupRequired: env.instance.setupRequired,
+    sso: {
+      enabled: env.oidc.enabled,
+      displayName: env.oidc.displayName,
+    },
+    automation: {
+      enabled: env.automation.enabled,
+      webhooksEnabled: env.automation.webhooksEnabled,
+    },
   };
   res.json(info);
 });

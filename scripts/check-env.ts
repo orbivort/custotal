@@ -34,6 +34,8 @@ import { existsSync, readFileSync } from 'node:fs';
 // The weak-password rule lives with the code that enforces it at start-up
 // (src/db-url.ts), so this guard cannot drift from the server's own list.
 import { isWeakDatabasePassword } from '../apps/api/src/db-url.ts';
+import { parseAutomationConfig } from '../apps/api/src/automation-config.ts';
+import { parseOidcConfig, type OidcEnvironment } from '../apps/api/src/oidc-config.ts';
 
 const ROOT = new URL('..', import.meta.url);
 
@@ -205,8 +207,109 @@ function checkDeployment(fileName: string): Problem[] {
   ];
 }
 
+/**
+ * Parses SSO settings with the same rules the API applies at start-up. The
+ * templates ship disabled, so an untouched checkout is silent; turning
+ * OIDC_ENABLED on with an incomplete or insecure block fails here before a
+ * container restart loops on the same error.
+ */
+function checkOidcConfiguration(fileName: string): Problem[] {
+  const values = assignments(fileName);
+  const env: Record<string, string | undefined> = {};
+  for (const [key, entry] of values) {
+    if (key.startsWith('OIDC_') || key === 'NODE_ENV') env[key] = entry.value;
+  }
+  // Node and Compose both let an exported shell value win over these active
+  // files, so validate the effective values rather than the file alone.
+  if (fileName === '.env' || fileName === '.env.docker') {
+    for (const key of Object.keys(process.env)) {
+      if ((key.startsWith('OIDC_') || key === 'NODE_ENV') && process.env[key] !== undefined) {
+        env[key] = process.env[key];
+      }
+    }
+  }
+  const rawNodeEnv = (env.NODE_ENV ?? '').trim().toLowerCase();
+  const nodeEnv: OidcEnvironment =
+    fileName === '.env.docker'
+      ? 'production'
+      : rawNodeEnv === 'production' ||
+          rawNodeEnv === 'staging' ||
+          rawNodeEnv === 'development' ||
+          rawNodeEnv === 'test'
+        ? rawNodeEnv
+        : 'development';
+  const line =
+    values.get('OIDC_ENABLED')?.line ??
+    [...values.entries()].find(([key]) => key.startsWith('OIDC_'))?.[1].line ??
+    1;
+  try {
+    parseOidcConfig(env, nodeEnv);
+  } catch (error) {
+    return [
+      {
+        file: fileName,
+        line,
+        message: `invalid OIDC configuration: ${error instanceof Error ? error.message : 'unknown error'}`,
+      },
+    ];
+  }
+  return [];
+}
+
+/**
+ * Parses automation settings with the same rules the API applies at start-up.
+ * The templates ship disabled, so an untouched checkout is silent; turning
+ * AUTOMATION_ENABLED on with an incomplete keyring or a non-HTTPS webhook
+ * origin fails here before the API crash-loops on the same error.
+ */
+function checkAutomationConfiguration(fileName: string): Problem[] {
+  const values = assignments(fileName);
+  const env: Record<string, string | undefined> = { NODE_ENV: process.env.NODE_ENV };
+  for (const [key, entry] of values) {
+    if (key.startsWith('AUTOMATION_') || key === 'NODE_ENV') env[key] = entry.value;
+  }
+  if (fileName === '.env' || fileName === '.env.docker') {
+    for (const key of Object.keys(process.env)) {
+      if ((key.startsWith('AUTOMATION_') || key === 'NODE_ENV') && process.env[key] !== undefined) {
+        env[key] = process.env[key];
+      }
+    }
+  }
+  const rawNodeEnv = (env.NODE_ENV ?? '').trim().toLowerCase();
+  const nodeEnv =
+    fileName === '.env.docker'
+      ? 'production'
+      : rawNodeEnv === 'production' ||
+          rawNodeEnv === 'staging' ||
+          rawNodeEnv === 'development' ||
+          rawNodeEnv === 'test'
+        ? rawNodeEnv
+        : 'development';
+  const line =
+    values.get('AUTOMATION_ENABLED')?.line ??
+    [...values.entries()].find(([key]) => key.startsWith('AUTOMATION_'))?.[1].line ??
+    1;
+  try {
+    parseAutomationConfig(env, nodeEnv);
+  } catch (error) {
+    return [
+      {
+        file: fileName,
+        line,
+        message: `invalid automation configuration: ${error instanceof Error ? error.message : 'unknown error'}`,
+      },
+    ];
+  }
+  return [];
+}
+
 const scanned = ENV_FILES.filter((fileName) => existsSync(new URL(fileName, ROOT)));
-const problems = [...scanned.flatMap(checkFile), ...checkDeployment('.env.docker')];
+const problems = [
+  ...scanned.flatMap(checkFile),
+  ...scanned.flatMap(checkOidcConfiguration),
+  ...scanned.flatMap(checkAutomationConfiguration),
+  ...checkDeployment('.env.docker'),
+];
 
 if (problems.length > 0) {
   console.error(`\n[check-env] ${problems.length} problem(s) in the environment files:\n`);

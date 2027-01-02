@@ -15,6 +15,7 @@ import { requestId } from './middleware/request-id.ts';
 import { bindActor, requestContext } from './middleware/request-context.ts';
 import { sessionLoader } from './middleware/auth.ts';
 import { generalLimiter } from './middleware/rate-limit.ts';
+import { redactQueryObject, redactSensitiveUrl } from './lib/log-redact.ts';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.ts';
 import { authRouter } from './routes/auth-routes.ts';
 import { metaRouter } from './routes/meta-routes.ts';
@@ -27,6 +28,7 @@ import { reportRouter } from './routes/report-routes.ts';
 import { searchRouter } from './routes/search-routes.ts';
 import { adminRouter } from './routes/admin-routes.ts';
 import { importRouter } from './routes/import-routes.ts';
+import { automationRouter } from './routes/automation-routes.ts';
 
 export function createApp(): express.Express {
   const app = express();
@@ -50,8 +52,41 @@ export function createApp(): express.Express {
       genReqId: (req) => (req as { id?: string }).id ?? randomUUID(),
       customProps: (req) => ({
         userId: (req as { user?: { id?: string } }).user?.id ?? null,
-        action: `${req.method} ${req.originalUrl}`,
+        action: `${req.method} ${redactSensitiveUrl(req.originalUrl ?? req.url ?? '')}`,
       }),
+      serializers: {
+        // pino-http hands these custom serializers the already-serialized
+        // request/response objects (see wrapRequestSerializer). Redact them
+        // here instead of double-serializing.
+        req: (serialized) => {
+          const req = serialized as unknown as Record<string, unknown> & {
+            url?: string;
+            query?: unknown;
+            headers?: Record<string, unknown>;
+          };
+          const rawUrl = req.url ?? '';
+          const headers = { ...req.headers };
+          delete headers.cookie;
+          delete headers.authorization;
+          delete headers['proxy-authorization'];
+          return {
+            ...req,
+            url: redactSensitiveUrl(rawUrl),
+            query: redactQueryObject(rawUrl, req.query),
+            headers,
+          };
+        },
+        res: (serialized) => {
+          const res = serialized as unknown as Record<string, unknown> & {
+            headers?: Record<string, unknown>;
+          };
+          const headers = { ...res.headers };
+          delete headers['set-cookie'];
+          delete headers.cookie;
+          delete headers.location;
+          return { ...res, headers };
+        },
+      },
       autoLogging: {
         ignore: (req) => req.url === '/health' || req.url === '/api/health',
       },
@@ -73,6 +108,11 @@ export function createApp(): express.Express {
       res.status(503).json({ db: 'error' });
     }
   });
+
+  // The automation API has its own bearer auth and rate limits. Mount it BEFORE
+  // the session middleware so a cookie and a bearer token can never combine
+  // identities, and so the human general limiter does not apply.
+  if (env.automation.enabled) app.use('/api/automation', automationRouter);
 
   app.use('/api', sessionLoader);
   // The actor is known only after sessionLoader; audit rows written downstream

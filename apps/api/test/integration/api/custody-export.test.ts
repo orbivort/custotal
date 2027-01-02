@@ -148,6 +148,12 @@ describe('custody export', () => {
     expect((res.body.excluded as Array<{ table: string }>).map((entry) => entry.table)).toEqual([
       'Session',
       'PasswordResetToken',
+      'AutomationClientSecret',
+      'AutomationAccessToken',
+      'AutomationWebhook',
+      'AutomationEvent',
+      'AutomationDelivery',
+      'AutomationClient',
     ]);
     expect(res.body.totals.rows).toBe(
       entities.reduce((sum: number, entity) => sum + entity.rows, 0),

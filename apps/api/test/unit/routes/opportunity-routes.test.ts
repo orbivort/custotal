@@ -25,7 +25,13 @@ import type { Opportunity, User } from '@custotal/contracts/domain';
 
 const service = opportunityService as unknown as Record<keyof typeof opportunityService, Mock>;
 
-const user: User = { id: 'user-1', name: 'Alice', email: 'alice@example.com', role: 'rep' };
+const user: User = {
+  id: 'user-1',
+  name: 'Alice',
+  email: 'alice@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 const opportunity = { id: 'opp-1', name: 'Globex rollout' } as unknown as Opportunity;
 
 beforeEach(() => {

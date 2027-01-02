@@ -65,12 +65,24 @@ const STAGES: Stage[] = [
 ];
 
 const USERS: User[] = [
-  { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' },
-  { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' },
+  { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin', authMethod: 'local' },
+  { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep', authMethod: 'local' },
 ];
 
-const ADMIN: User = { id: 'u1', name: 'Ada Lovelace', email: 'ada@example.com', role: 'admin' };
-const REP: User = { id: 'u2', name: 'Ben Smith', email: 'ben@example.com', role: 'rep' };
+const ADMIN: User = {
+  id: 'u1',
+  name: 'Ada Lovelace',
+  email: 'ada@example.com',
+  role: 'admin',
+  authMethod: 'local',
+};
+const REP: User = {
+  id: 'u2',
+  name: 'Ben Smith',
+  email: 'ben@example.com',
+  role: 'rep',
+  authMethod: 'local',
+};
 
 const USER_NAMES: Record<string, string> = { u1: 'Ada Lovelace', u2: 'Ben Smith' };
 const ACCOUNT_NAMES: Record<string, string> = { acc1: 'Acme Corp', acc2: 'Initech' };

@@ -3,6 +3,7 @@
 import { Router } from 'express';
 import * as authService from '../services/auth-service.ts';
 import { loginLimiter, resetRequestLimiter, tokenActionLimiter } from '../middleware/rate-limit.ts';
+import { oidcRouter } from './oidc-routes.ts';
 import {
   authedUser,
   requireUser,
@@ -11,6 +12,8 @@ import {
 } from '../middleware/auth.ts';
 
 export const authRouter = Router();
+
+authRouter.use('/oidc', oidcRouter);
 
 authRouter.post('/login', loginLimiter, async (req, res) => {
   const body = (req.body ?? {}) as { email?: string; password?: string };

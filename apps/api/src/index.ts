@@ -10,6 +10,7 @@ import {
   startMaintenanceScheduler,
   stopMaintenanceScheduler,
 } from './lib/maintenance-scheduler.ts';
+import { startAutomationWorker, stopAutomationWorker } from './lib/automation-worker.ts';
 
 const GRACE_TIMEOUT_MS = 10_000;
 
@@ -21,6 +22,7 @@ for (const warning of env.warnings) {
 const server: Server = createApp().listen(env.port, () => {
   logger.info({ port: env.port }, `[backend] listening on http://localhost:${env.port}`);
   startMaintenanceScheduler();
+  startAutomationWorker();
 });
 
 server.on('error', (err: unknown) => {
@@ -35,6 +37,7 @@ async function shutdown(signal: string, exitCode: number): Promise<void> {
   shuttingDown = true;
   logger.info({ signal }, 'Shutting down: closing server and database pool');
   stopMaintenanceScheduler();
+  stopAutomationWorker();
   // Stop accepting new connections and drop idle keep-alive sockets so only
   // in-flight requests remain; a force-exit timer guarantees the orchestrator
   // can restart the container even if a connection hangs.

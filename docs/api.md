@@ -27,6 +27,15 @@ are linked to, which is why the account link endpoints require edit rights on bo
 - **Content type:** JSON request and response bodies.
 - **Session:** an opaque token in the HttpOnly `ct_session` cookie. Clients send requests with
   credentials; the frontend uses `credentials: 'include'`. The 8-hour idle window slides on activity.
+  SSO sessions additionally carry an absolute expiry (configured by `OIDC_SESSION_MAX_HOURS`, default
+  8 hours) and never slide past it. Users carry `authMethod: "local" | "sso"`; `mustChangePassword`
+  is always present on the wire user object.
+- **SSO:** admin user payloads (`/api/admin/users` list, create, update, convert) add
+  `ssoLinked: boolean` to the user shape; `false` means the SSO account has not yet linked an identity and
+  its initial role can still be edited. When the deployment enables OIDC, `POST /api/auth/login`, password reset/confirm, and
+  `POST /api/auth/change-password` refuse SSO accounts (`401 invalid_credentials` for login,
+  `400 password_disabled` for change; reset links are never issued). The browser signs in through
+  the API-owned OIDC redirect endpoints below; no OIDC token is ever returned to the SPA.
 - **CSRF:** state-changing requests (`POST`, `PATCH`, `PUT`, `DELETE`) are rejected unless the
   `Origin`/`Referer` matches the request host or a `CORS_ORIGINS` entry. Requests with no such header
   (server-to-server, curl) pass through.
@@ -38,33 +47,43 @@ are linked to, which is why the account link endpoints require edit rights on bo
   reload it or re-apply the pending change. Only stale-write conflicts carry `current`; `in_use`
   and duplicate-key conflicts do not.
 - **Pagination:** list endpoints accept `page` and `pageSize` and return `{ items, total, page, … }`.
-- **Rate limits:** login `5/min` per email+IP, password-reset `3/h`, and a general `100/min` per
-  route. Exceeding a limit returns `429` with `Retry-After`.
+- **Rate limits:** login `5/min` per email+IP, password-reset `3/h`, OIDC login initiation
+  `20/min` per IP, OIDC callback `60/min` per IP, and a general `100/min` per route. JSON endpoints
+  return `429` with `Retry-After`; OIDC browser navigations redirect to
+  `/login?sso_error=rate_limited` with `Retry-After`.
 
 Common status codes: `200` OK, `201` Created, `400` validation error, `401` unauthenticated,
 `403` forbidden, `404` not found, `409` conflict, `429` rate limited, `500` server error.
 
 ## Meta and health
 
-| Method | Path                 | Level  | Purpose                                           |
-| ------ | -------------------- | ------ | ------------------------------------------------- |
-| GET    | `/health`            | Public | Database probe → `{ "db": "ok" }`.                |
-| GET    | `/api/health`        | Public | Instance identity for the sign-in screen.         |
-| GET    | `/api/meta`          | User   | Users and account index used by forms/filters.    |
-| GET    | `/api/stages`        | Public | Pipeline stages for option lists.                 |
-| POST   | `/api/stages/ensure` | User   | Idempotently ensure the default stage set exists. |
+| Method | Path                 | Level  | Purpose                                                                              |
+| ------ | -------------------- | ------ | ------------------------------------------------------------------------------------ |
+| GET    | `/health`            | Public | Database probe → `{ "db": "ok" }`.                                                   |
+| GET    | `/api/health`        | Public | Instance identity for the sign-in screen, including `sso: { enabled, displayName }`. |
+| GET    | `/api/meta`          | User   | Users and account index used by forms/filters.                                       |
+| GET    | `/api/stages`        | Public | Pipeline stages for option lists.                                                    |
+| POST   | `/api/stages/ensure` | User   | Idempotently ensure the default stage set exists.                                    |
 
 ## Authentication
 
-| Method | Path                               | Level  | Purpose                                  |
-| ------ | ---------------------------------- | ------ | ---------------------------------------- |
-| POST   | `/api/auth/login`                  | Public | Create a session (sets `ct_session`).    |
-| POST   | `/api/auth/logout`                 | Public | Invalidate the current session.          |
-| GET    | `/api/auth/me`                     | User   | Resolve the current user.                |
-| POST   | `/api/auth/password-reset/request` | Public | Request a reset link (anti-enumeration). |
-| POST   | `/api/auth/password-reset/confirm` | Public | Complete a reset with a token.           |
-| POST   | `/api/auth/invite/accept`          | Public | Accept an invitation with a token.       |
-| POST   | `/api/auth/change-password`        | User   | Change password; revokes all sessions.   |
+| Method | Path                               | Level  | Purpose                                                                                                                    |
+| ------ | ---------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/api/auth/login`                  | Public | Create a session (sets `ct_session`).                                                                                      |
+| POST   | `/api/auth/logout`                 | Public | Invalidate the current session.                                                                                            |
+| GET    | `/api/auth/me`                     | User   | Resolve the current user.                                                                                                  |
+| POST   | `/api/auth/password-reset/request` | Public | Request a reset link (anti-enumeration).                                                                                   |
+| POST   | `/api/auth/password-reset/confirm` | Public | Complete a reset with a token.                                                                                             |
+| POST   | `/api/auth/invite/accept`          | Public | Accept an invitation with a token.                                                                                         |
+| POST   | `/api/auth/change-password`        | User   | Change password; revokes all sessions (local accounts only).                                                               |
+| GET    | `/api/auth/oidc/login`             | Public | Begin SSO: sets the short-lived `ct_oidc_tx` cookie and redirects to the provider (302).                                   |
+| GET    | `/api/auth/oidc/callback`          | Public | Fixed OIDC callback: consumes the flow, validates the ID token, links/maps, sets `ct_session`, redirects to the app (302). |
+
+SSO endpoints exist only when `OIDC_ENABLED=true`; otherwise they return `404`. `GET
+/api/auth/oidc/login` accepts an optional same-origin relative `returnTo`. Failed SSO redirects to
+`<APP_PUBLIC_URL>/login?sso_error=<code>&returnTo=<safe>` where `code` is one of `cancelled`,
+`not_authorized`, `unavailable`, `rate_limited`, or `failed`; an optional `ref` is the request
+correlation id. OIDC responses are `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
 
 ## Contacts
 
@@ -182,12 +201,13 @@ All routes require **Admin** (anonymous callers get `401`; signed-in non-admins 
 
 ### Users
 
-| Method | Path                   | Purpose                                      |
-| ------ | ---------------------- | -------------------------------------------- |
-| GET    | `/api/admin/users`     | List users.                                  |
-| POST   | `/api/admin/users`     | Create a user (invite / temporary password). |
-| PATCH  | `/api/admin/users/:id` | Update role, name, or status.                |
-| DELETE | `/api/admin/users/:id` | Remove a user.                               |
+| Method | Path                                  | Purpose                                                                                                                                                                                                                                  |
+| ------ | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/admin/users`                    | List users, each with `ssoLinked` (`true` once an SSO account is bound to an identity).                                                                                                                                                  |
+| POST   | `/api/admin/users`                    | Create a user (`ssoLinked: false`). Local accounts get an invitation/temporary password; `authMethod: "sso"` creates a passwordless SSO account when SSO is enabled.                                                                     |
+| PATCH  | `/api/admin/users/:id`                | Update role, name, or status. Role edits are allowed for pending SSO accounts but rejected (`400`, field `role`) once linked to an external identity.                                                                                    |
+| POST   | `/api/admin/users/:id/convert-to-sso` | One-way conversion of a local account to SSO; clears password/reset tokens/sessions and audits the change. Cannot convert the signed-in administrator; returns `400 sso_disabled` when SSO is off or `400 sso_linked` if already linked. |
+| DELETE | `/api/admin/users/:id`                | Remove a user (cascades external identity and sessions).                                                                                                                                                                                 |
 
 ### Pipeline stages
 
@@ -292,3 +312,105 @@ All routes require **Admin**. `/api/import/*` accepts request bodies up to 12 MB
 | DELETE | `/api/import/templates/:id` | Delete a template.                                   |
 | POST   | `/api/import/dry-run`       | Validate rows and report duplicates without writing. |
 | POST   | `/api/import/commit`        | Commit the import with a duplicate policy.           |
+
+## Automation API (n8n)
+
+Machine-to-machine API for the parent platform's n8n workflows, mounted at
+`/api/automation` **only** when `AUTOMATION_ENABLED=true`; otherwise every route 404s.
+Full setup guide: `docs/n8n-integration.md`.
+
+### Authentication
+
+- `POST /api/automation/oauth/token` — OAuth2 client-credentials exchange
+  (`grant_type=client_credentials`, HTTP Basic `clientId:clientSecret`). Returns
+  `{ access_token, token_type: "Bearer", expires_in }`. No refresh tokens: clients
+  re-authenticate per workflow run. The secret is the only credential and is never
+  returned again after creation/rotation.
+- All other routes require `Authorization: Bearer <access_token>` issued to an
+  **active** client; revoked clients get `401` immediately.
+- Browser-originated calls are refused: `Sec-Fetch-Site: same-origin`, `Origin` or
+  `Referer` headers, or cookies produce `403 automation_forbidden` regardless of
+  token validity.
+
+### Scopes and access modes
+
+Clients carry an explicit scope list (validated per route; missing scope is `403
+automation_scope`) and an access mode:
+
+- `assigned` — the client sees and writes only records owned by its configured
+  owner (the same scoping a `rep` gets in the UI).
+- `workspace` — full read/write across the workspace (the same surface a
+  `manager` gets). Creating or switching to `workspace` requires
+  `confirmWorkspace: true` in the admin payload, otherwise `400
+workspace_confirmation_required`.
+
+Scopes: `meta:read`, plus `accounts|contacts|opportunities|tasks|interactions` each
+with `:read` and `:write`. There are **no** delete, admin, user, import or export
+scopes: the automation surface is create/read/update only.
+
+### Endpoints
+
+| Method | Path                                         | Scope                 | Purpose                                                                   |
+| ------ | -------------------------------------------- | --------------------- | ------------------------------------------------------------------------- |
+| GET    | `/api/automation/v1/meta`                    | `meta:read`           | Pipeline stages and record owners.                                        |
+| GET    | `/api/automation/v1/{resource}`              | `<resource>:read`     | Paginated list.                                                           |
+| GET    | `/api/automation/v1/{resource}/:id`          | `<resource>:read`     | Single record (same DTO as the interactive API).                          |
+| POST   | `/api/automation/v1/{resource}`              | `<resource>:write`    | Create (`201`).                                                           |
+| PATCH  | `/api/automation/v1/{resource}/:id`          | `<resource>:write`    | Partial update.                                                           |
+| POST   | `/api/automation/v1/opportunities/:id/stage` | `opportunities:write` | Stage move / win / loss (`toStageId`, `probabilityChoice`, `lossReason`). |
+| POST   | `/api/automation/v1/tasks/:id/complete`      | `tasks:write`         | Complete a task.                                                          |
+| POST   | `/api/automation/v1/tasks/:id/reopen`        | `tasks:write`         | Reopen a task.                                                            |
+
+`{resource}` is one of `accounts`, `contacts`, `opportunities`, `tasks`,
+`interactions`. Write bodies are field-allowlisted per resource (see
+`AUTOMATION_WRITE_FIELDS` in `@custotal/contracts/automation`); unknown fields are a
+`400` naming the field, never silently dropped.
+
+### Writes: conflicts and idempotency
+
+- Every write accepts an `Idempotency-Key` header (1–128 chars). Replays of the
+  same key with a byte-identical request return the original result with
+  `Idempotent-Replayed: true`; the same key with a different request is `409`.
+  The key is stored with the audit row, so deduplication is atomic with the write.
+- Stale concurrent updates return `409` like the interactive API (`assertNoConflict`).
+- Validation and ownership failures use the standard error envelope
+  (`{ error: { code, message, details? } }`).
+
+### Event webhooks (outbound)
+
+When `AUTOMATION_WEBHOOK_KEYS` and `AUTOMATION_WEBHOOK_ALLOWED_ORIGINS` are
+configured, domain changes emit events (`account.created` … `interaction.updated`,
+see `AUTOMATION_EVENT_TYPES`) to registered n8n webhook endpoints.
+
+- Bodies are content-free notifications: `{ id, type, occurredAt, resource: { type, id } }`.
+  Fetch the record via the read API; nothing sensitive travels in the webhook.
+- Deliveries are signed: `X-Custotal-Signature: t=<timestamp>,v1=<base64url HMAC-SHA256>`, where the
+  MAC input is `v1.<eventId>.<timestamp>.<sha256hex(body)>` and the key is the webhook's signing
+  secret. Headers `X-Custotal-Event-Id`, `X-Custotal-Timestamp` and `X-Custotal-Key-Id` carry the
+  remaining verification inputs. Verification snippet in `docs/n8n-integration.md`.
+- Retries use exponential backoff; after the final failure a delivery is marked
+  `dead` and can be retried by an admin. Destinations are pinned to the
+  operator-configured HTTPS origins (and optional CIDR allowlist) at send time;
+  redirects are never followed and private/loopback/metadata IPs are refused.
+
+### Admin management (Admin role, interactive session)
+
+| Method | Path                                                       | Purpose                                                     |
+| ------ | ---------------------------------------------------------- | ----------------------------------------------------------- |
+| GET    | `/api/admin/automation/clients`                            | List machine clients (no secrets).                          |
+| POST   | `/api/admin/automation/clients`                            | Create a client; `clientSecret` returned exactly once.      |
+| PATCH  | `/api/admin/automation/clients/:id`                        | Rename, change access mode or scopes.                       |
+| POST   | `/api/admin/automation/clients/:id/rotate-secret`          | New secret (24 h overlap with the previous one).            |
+| POST   | `/api/admin/automation/clients/:id/revoke`                 | Revoke; tokens die immediately, audit keeps attribution.    |
+| GET    | `/api/admin/automation/webhooks`                           | List webhooks (no signing secrets).                         |
+| POST   | `/api/admin/automation/webhooks`                           | Register an HTTPS n8n endpoint; `signingSecret` shown once. |
+| PATCH  | `/api/admin/automation/webhooks/:id`                       | Rename, change URL or subscribed events.                    |
+| POST   | `/api/admin/automation/webhooks/:id/rotate-secret`         | Rotate the signing secret.                                  |
+| POST   | `/api/admin/automation/webhooks/:id/{pause,resume,revoke}` | Pause, resume or revoke delivery.                           |
+| GET    | `/api/admin/automation/deliveries`                         | Recent deliveries (`?webhookId=`, `?status=`).              |
+| POST   | `/api/admin/automation/deliveries/:id/retry`               | Re-enqueue a `dead` delivery.                               |
+
+Every admin mutation is audited with `automation_client`/`automation_webhook`
+entities; automation-driven record writes are attributed in the audit trail to the
+client (`actorType: "automation"`, `credentialId` = token id) acting on behalf of
+its owner.

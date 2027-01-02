@@ -206,6 +206,23 @@ pauses briefly for security; wait a minute and try again.
 Your session stays active while you work and ends after about **8 hours of
 inactivity**.
 
+**Signing in with your organization's identity provider.** If your
+administrator has enabled single sign-on, the sign-in screen shows a
+**Sign in with ...** button (for example **Sign in with Keycloak**) above the
+email and password form. Click it to go to your organization's sign-in page;
+after you sign in there, Custotal returns you to the page you were trying to
+open. SSO accounts have no Custotal password, so the local email/password form
+will not accept them — use the SSO button. If you cancel at the provider, or
+the provider is unavailable or your role is not configured, you return to the
+sign-in screen with a plain message and a reference code you can give your
+administrator. An SSO session ends after about **8 hours of inactivity**, and
+in any case after the absolute limit configured by your administrator (8 hours
+by default).
+
+**Signing out.** **Sign out** ends your Custotal session only. If you signed in
+through your organization's identity provider, you may still be signed in
+there; sign out of that provider separately if you need to.
+
 ### 5.2 Accepting an invitation
 
 If your administrator invited you by email:
@@ -260,7 +277,8 @@ new password.
 3. Enter your current password and your new password twice, then save.
 
 Changing your password signs you out of all devices, including the current one —
-sign in again with the new password.
+sign in again with the new password. This option is not shown for SSO accounts,
+because their password is managed by the identity provider.
 
 ### 5.6 Finding your way around
 
@@ -690,15 +708,41 @@ the **Admin** group in the sidebar.
 1. Click **New user**.
 2. Enter their **Full name** (required) and **Email** (required; used to sign in).
 3. Choose a **Role** (**Sales Rep** by default).
-4. Click **Create user & send invite**.
+4. Leave **Sign-in method** on **Password**, then click **Create user & send
+   invite**.
 
 Custotal emails the new user a one-time link to set their own password. If email
 delivery is unavailable, it instead creates a **temporary password**, shown to you
 **once**, which the teammate uses to sign in and is then forced to change. Copy
 it immediately and share it over a secure channel.
 
-**Changing a role** — use the role dropdown on the user's row; the change applies
-right away and a confirmation message appears.
+**Managing SSO accounts** — when your administrator has enabled single sign-on,
+**Sign-in method** also offers your provider's name (for example **Keycloak**).
+Choose it to create an account with no Custotal password and no invitation email.
+The account links to the provider identity on the first sign-in whose **verified**
+email matches the account email; the person must already exist in the provider and
+be assigned a mapped role there. Custotal never creates accounts on first SSO
+sign-in, and a password account is never converted automatically by matching
+email.
+
+SSO accounts show an **SSO** badge in the user list. Until the first sign-in
+links the account, a **Pending link** badge also appears and you can still change
+its initial role. Once linked, the identity provider becomes authoritative on
+every sign-in: the role dropdown is replaced by the label "Set by ... on
+sign-in", and editing or changing the role locally is blocked. The role chosen
+while the account is pending applies only until that first SSO sign-in.
+To start using SSO for an existing password account, click **Use SSO** on its row
+and confirm: Custotal removes the password and reset links, signs that user out of
+all sessions immediately, and converts the account permanently. That conversion is
+one-way and cannot be undone from Custotal; you cannot convert your own account.
+If SSO is disabled on the instance, the control is hidden. Deleting an SSO user
+also removes the provider link, so they cannot sign in again unless you create a
+new SSO account for them.
+
+**Changing a role** — for a password account, use the role dropdown on the user's
+row; the change applies right away and a confirmation message appears. Linked SSO
+accounts reject local role changes; update the role in the identity provider and
+have the user sign in again.
 
 **Editing or removing a user** — use the **Edit** (pencil) or **Delete** (trash)
 buttons on the row. Your own row is locked so you cannot remove yourself. A user
@@ -814,7 +858,36 @@ Things worth knowing:
 - Deleted records are purged from the trash after 30 days, but their audit
   history stays — the trail is not subject to that window.
 
-### 11.6 Custody export
+### 11.6 Automation (n8n)
+
+**Admin → Automation** manages the optional machine-to-machine integration with
+the parent platform's n8n workflows. The page only appears when the integration
+is switched on for the deployment; otherwise it shows a hint explaining what to
+ask the operator for. Only administrators can open it.
+
+Three sections:
+
+- **Machine clients** — credentials n8n uses to call Custotal. A client has a
+  name, an owner (whose records it acts on), an access mode (`assigned` sees only
+  that owner's records; `workspace` sees everything and needs an explicit
+  confirmation), and a scope list (which resources it may read or write). The
+  secret is shown exactly once, at creation or rotation — copy it into the
+  workflow tool immediately. Rotating keeps the old secret working for 24 hours
+  so workflows can be updated without downtime; revoking cuts off access at
+  once.
+- **Webhooks** — n8n endpoints Custotal notifies when records change. Pick the
+  HTTPS URL and the event types to subscribe to; the signing secret is shown
+  once. Pause, resume or revoke a webhook without deleting it, and rotate its
+  secret when needed.
+- **Deliveries** — the recent webhook delivery attempts, with status, attempt
+  count and outcome. A delivery that exhausted its retries is marked dead and can
+  be retried by hand.
+
+Every change made by an automation client appears in the audit trail attributed
+to that client and its owner. Setup, scopes and the operator-side configuration
+are described in the n8n integration guide.
+
+### 11.7 Custody export
 
 **Admin → Custody export** produces the file that answers "can we leave with our
 data?". One button, one archive, everything in it. Only administrators can open
@@ -1038,6 +1111,19 @@ team. Contacts and accounts are shared with everyone.
 **"Invalid email or password" but I'm sure I typed it correctly.**
 Passwords are case-sensitive. After several failures, sign-in pauses briefly;
 wait a minute. If you still cannot get in, use **Forgot password?**.
+
+**I sign in through Keycloak — why is there no Change password option?**
+SSO accounts are managed by your identity provider and have no Custotal
+password. Change your password in the provider instead. If your role changes in
+Custotal after a provider update, sign out and sign in through the provider again.
+
+**I was sent back to the sign-in screen from our identity provider.**
+Your provider sign-in was cancelled, your account is not provisioned in
+Custotal, your provider email is not verified, or the role assigned to you in the
+provider is not mapped to a Custotal role. The message uses a fixed code such as
+_That account isn't authorized for this workspace_ and shows a reference code;
+give that reference to your administrator. (Custotal deliberately does not say
+which condition failed.)
 
 **I didn't receive an invitation or reset email.**
 Check your spam folder. If nothing arrives, your administrator can create a

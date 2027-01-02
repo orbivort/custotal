@@ -30,7 +30,7 @@ Two installation paths are supported and they share one configuration contract:
 ## Prerequisites
 
 - **Docker with Compose v2.24 or newer** — required in every setup, because PostgreSQL is part of it.
-- For a from-source install: Node `^24.19.0` and pnpm `^11.21.0`.
+- For a from-source install: Node `^24.24.0` and pnpm `^11.29.2`.
 - For production email delivery: an SMTP server for invitations and password resets.
 - A reverse proxy (nginx, Caddy, …) that terminates TLS and serves the SPA and API from one origin.
 
@@ -95,7 +95,7 @@ with Sigstore.
 | Docker Engine  | 24+                 | Everything                                |
 | Docker Buildx  | bundled with Engine | Multi-platform builds, `imagetools`, bake |
 | Docker Compose | v2.24+              | The deployment stack                      |
-| Node / pnpm    | 24.19 / 11.21       | Only the `pnpm docker:*` wrapper scripts  |
+| Node / pnpm    | 24.24 / 11.29       | Only the `pnpm docker:*` wrapper scripts  |
 
 Building multi-arch requires QEMU on the build host (`docker run --privileged tonistiigi/binfmt
 --install all`, or `docker/setup-qemu-action` in CI).
@@ -124,23 +124,24 @@ three produces the same image tree.
 All of them are optional; each default reproduces upstream behaviour. Set them once in `.env.docker`
 (forwarded by Compose) or as bake variables, never per command in a deployment.
 
-| Argument                | Default                       | Effect                                                                            |
-| ----------------------- | ----------------------------- | --------------------------------------------------------------------------------- |
-| `NODE_VERSION`          | `24.19.0`                     | Node base image tag. Must match `.nvmrc` — `pnpm check:toolchain` fails on drift. |
-| `NGINX_VERSION`         | `stable-alpine`               | nginx runtime tag. The one real reproducibility gap: pin it per release.          |
-| `VITE_DEFAULT_CURRENCY` | empty → `USD`                 | **Baked into the SPA at build time.** ISO 4217 code.                              |
-| `NPM_REGISTRY`          | `https://registry.npmjs.org/` | npm/pnpm registry for the install stages.                                         |
-| `APT_MIRROR`            | `http://deb.debian.org`       | Debian archive root for the `openssl` layer. Host only, `http://`.                |
-| `PRISMA_ENGINES_MIRROR` | `https://binaries.prisma.sh`  | Prisma engine host root — no path suffix.                                         |
-| `NODE_IMAGE`            | `node`                        | Base-image repository (pull-through cache).                                       |
-| `NGINX_IMAGE`           | `nginx`                       | Runtime-image repository (pull-through cache).                                    |
+| Argument                | Default                       | Effect                                                                                                |
+| ----------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `NODE_VERSION`          | `24.24.0`                     | Node base image tag. Must match `.nvmrc` — `pnpm check:toolchain` fails on drift.                     |
+| `NGINX_VERSION`         | `stable-alpine`               | nginx runtime tag. **Required by the release pipeline** — set the repository variable before tagging. |
+| `VITE_DEFAULT_CURRENCY` | empty → `USD`                 | **Baked into the SPA at build time.** ISO 4217 code.                                                  |
+| `NPM_REGISTRY`          | `https://registry.npmjs.org/` | npm/pnpm registry for the install stages.                                                             |
+| `APT_MIRROR`            | `http://deb.debian.org`       | Debian archive root for the `openssl` layer. Host only, `http://`.                                    |
+| `PRISMA_ENGINES_MIRROR` | `https://binaries.prisma.sh`  | Prisma engine host root — no path suffix.                                                             |
+| `NODE_IMAGE`            | `node`                        | Base-image repository (pull-through cache).                                                           |
+| `NGINX_IMAGE`           | `nginx`                       | Runtime-image repository (pull-through cache).                                                        |
 
 > **Never pass an empty `NGINX_VERSION`.** It is interpolated into a `FROM` line, and `nginx:-alpine` is
 > an unparseable reference. Omit the argument instead of exporting it empty.
 
 In the release pipeline `NODE_VERSION` is read from `.nvmrc`, and `NGINX_VERSION` /
-`VITE_DEFAULT_CURRENCY` come from repository variables of the same name — set those before tagging if
-the deployment is not USD or you need a pinned nginx minor.
+`VITE_DEFAULT_CURRENCY` come from repository variables of the same name. `NGINX_VERSION` is
+required — the release refuses to build without a pinned nginx minor — and `VITE_DEFAULT_CURRENCY`
+must be set before tagging when the deployment is not USD.
 
 #### Reproducibility
 
@@ -476,6 +477,112 @@ The backend also logs **production configuration warnings** at startup for unsaf
 They appear as `warn` entries with `action: "config.warning"` — read the first log lines after a
 deploy.
 
+### Single sign-on (OIDC / Keycloak)
+
+Custotal can optionally use a Keycloak-compatible OpenID Connect provider for sign-in alongside
+local password accounts. The API is the OIDC relying party: the browser never receives an
+authorization code, ID token, access token, or client secret. SSO is disabled unless
+`OIDC_ENABLED=true` and every required value is valid; an incomplete, malformed, or insecure
+configuration stops the API at startup instead of half-working. `pnpm check:env` applies the same
+validation to `.env` / `.env.docker` before a build, and Compose passes every `OIDC_*` key through to
+the `api` container.
+
+| Variable                 | Required when enabled           | Notes                                                                                                          |
+| ------------------------ | ------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `OIDC_ENABLED`           | no (`false`)                    | Turns the SSO button and endpoints on.                                                                         |
+| `OIDC_DISPLAY_NAME`      | no (`SSO`)                      | Button label, e.g. `Keycloak` or your portal name.                                                             |
+| `OIDC_ISSUER_URL`        | yes                             | Realm issuer URL, e.g. `https://keycloak.example/realms/custotal`. Fixed HTTPS URL, no query or fragment.      |
+| `OIDC_CLIENT_ID`         | yes                             | Confidential Keycloak client id.                                                                               |
+| `OIDC_CLIENT_SECRET`     | yes                             | Client secret, at least 16 characters, no surrounding whitespace. **Never a `VITE_*` key.**                    |
+| `OIDC_REDIRECT_URI`      | yes                             | Exact callback URL, path `/api/auth/oidc/callback`, e.g. `https://crm.example.com/api/auth/oidc/callback`.     |
+| `OIDC_SCOPES`            | no (`openid profile email`)     | Must include `openid` and `email`; `offline_access` is refused.                                                |
+| `OIDC_ROLE_CLAIM`        | yes                             | Dot-separated ID-token claim path, e.g. `resource_access.custotal.roles`. No array/bracket or prototype paths. |
+| `OIDC_MAP_ADMIN`         | yes (at least one `OIDC_MAP_*`) | Comma-separated exact Keycloak role names mapped to **Administrator**.                                         |
+| `OIDC_MAP_MANAGER`       | no                              | Keycloak role names mapped to **Manager**.                                                                     |
+| `OIDC_MAP_REP`           | no                              | Keycloak role names mapped to **Sales Rep**.                                                                   |
+| `OIDC_MAP_READONLY`      | no                              | Keycloak role names mapped to **Read-only**.                                                                   |
+| `OIDC_ID_TOKEN_ALG`      | no (`RS256`)                    | Asymmetric ID-token signing algorithm; the provider must advertise it. HS* and `none` are refused.             |
+| `OIDC_SESSION_MAX_HOURS` | no (`8`, 1–168)                 | Absolute SSO session lifetime cap; activity cannot slide a session past it.                                    |
+
+Role names are case-sensitive and may map to only one Custotal role. When a user holds several
+mapped roles, the highest wins (`admin > manager > rep > readonly`). There is no default role: an
+unmapped user is denied and any existing sessions for that linked account are revoked.
+
+#### Keycloak runbook
+
+1. **Client.** In the realm, create an **OpenID Connect** client (for example `custotal`) with
+   **Client authentication** on (confidential), **Standard flow** enabled, and **Direct access grants**
+   and **Implicit flow** disabled. Register the exact redirect URI
+   `https://<APP_PUBLIC_URL-host>/api/auth/oidc/callback` — no wildcard, query string or fragment.
+   Under **Advanced settings**, set **Proof Key for Code Exchange Code Challenge Method** to
+   `S256`. Custotal sends PKCE S256 and refuses provider metadata that does not advertise it.
+2. **Role mapper (ID token).** Create the Keycloak roles you want to map (for example
+   `custotal-admin`, `custotal-manager`, `custotal-rep`, `custotal-viewer`) and assign them to users
+   or groups. In the client's **Client scopes → dedicated scope → Mappers**, add a client-role
+   mapper whose token claim is `resource_access.<client-id>.roles` (Keycloak's built-in `roles`
+   mapper) or any dot-separated claim path such as `realm_access.roles` / a custom path. Set
+   **Add to ID token** = **On**, **Multivalued** = **On**, and **JSON type** = **String array**.
+   Custotal reads roles only from the validated **ID token**, never from the access token, so a
+   mapper that writes only to the access token will result in every SSO login being denied.
+3. **Email claims.** Ensure the `email` scope adds `email` and `email_verified: true` to the ID token.
+   The first sign-in links a pre-provisioned SSO account only by a **verified** email match; an
+   unverified or missing email is denied.
+4. **Environment.** Fill in the `OIDC_*` values in `.env.docker` (Docker) or `.env` (source).
+   Keep the client secret out of the browser bundle and out of committed files; put it only in the
+   deployment's environment/secret store. `OIDC_CLIENT_SECRET` is a server-side secret like
+   `POSTGRES_PASSWORD`; rotating it requires updating both Keycloak and the environment and
+   restarting `api` (configuration is read at start-up). `OIDC_REDIRECT_URI` must match the
+   registered client URL exactly and must share the origin users reach.
+5. **Validate.** Run `pnpm check:env` and `pnpm run doctor`, redeploy/restart, and confirm
+   `GET /api/health` reports `"sso": { "enabled": true, "displayName": "..." }`. The API needs
+   outbound HTTPS access to the issuer; discovery and token/JWKS requests time out after 10 s,
+   reject redirects and cross-origin endpoints, and cap response bodies at 512 KiB.
+6. **Sessions and logout.** A successful callback creates a fresh `ct_session`; signing out of
+   Custotal invalidates only Custotal's session and leaves Keycloak logged in. Back-channel and
+   front-channel/logout endpoints are not used. An SSO session is bounded by
+   `OIDC_SESSION_MAX_HOURS` (default 8 h) even with activity. A Keycloak role change takes effect on
+   the next Custotal sign-in; an existing session keeps its last role until it expires or the user
+   is deleted/disabled locally.
+7. **Accounts.** Custotal never creates accounts just-in-time. Pre-provision an account in
+   **Admin → Users & roles** with **Sign-in method → SSO**, or convert an existing local account
+   with **Use SSO** (the conversion removes the password, reset links, and sessions; it is
+   one-way). Local accounts are never linked automatically by a matching email — an SSO identity
+   can only link to an account explicitly marked as SSO. A deleted user's external identity is
+   removed with the account, so re-entry requires provisioning the account again.
+8. **Break-glass.** Local accounts remain password accounts and are outside Keycloak policy. Keep
+   at least one local administrator for recovery, and do not convert your own account or the last
+   local administrator while SSO is being set up. Local password reset/change endpoints refuse SSO
+   accounts.
+
+The repository's OIDC integration suite exercises this flow end to end against a disposable real
+Keycloak 26.8.2 container that the tests start in Docker with generated credentials and the client
+role mapper described above. A local fake provider is kept only for tampered-token and
+malformed-claim cases a compliant Keycloak cannot emit.
+
+### Automation / n8n integration
+
+Optional machine-to-machine surface for the parent platform's n8n workflows: a scoped REST API
+(`OAuth2 client credentials`, create/read/update only — no deletes, no admin surface) plus signed
+event webhooks. Full setup, scopes and the webhook signature-verification snippet live in
+[`docs/n8n-integration.md`](./n8n-integration.md); the endpoints are in `docs/api.md`. Disabled by
+default.
+
+| Variable                             | Default              | Notes                                                                                                                               |
+| ------------------------------------ | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTOMATION_ENABLED`                 | `false`              | Mounts `/api/automation` (OAuth token + scoped v1 API) and enables the admin **Automation** page.                                   |
+| `AUTOMATION_TOKEN_TTL_SECONDS`       | `900`                | Access-token lifetime (60–3600). No refresh tokens; n8n re-authenticates per workflow run.                                          |
+| `AUTOMATION_WORKER_ENABLED`          | `AUTOMATION_ENABLED` | Background worker that delivers signed event webhooks.                                                                              |
+| `AUTOMATION_WEBHOOK_ALLOWED_ORIGINS` | _(empty)_            | Comma-separated HTTPS origins n8n endpoints may live on; required before any webhook delivers. Origin only — no paths.              |
+| `AUTOMATION_WEBHOOK_ALLOWED_CIDRS`   | _(empty)_            | Optional extra destination CIDR allowlist for self-hosted n8n on a private network.                                                 |
+| `AUTOMATION_WEBHOOK_KEYS`            | _(empty)_            | Signing keyring, `keyId:base64` entries (32 bytes each, `openssl rand -base64 32`); multiple entries enable zero-downtime rotation. |
+| `AUTOMATION_WEBHOOK_ACTIVE_KEY`      | _(empty)_            | Key id used to sign new deliveries; must name an entry above.                                                                       |
+
+`AUTOMATION_ENABLED` is also the gate for the admin API under `/api/admin/automation/*`: with the
+flag off, every route 404s and the admin page shows a hint. Machine clients, webhook URLs and
+signing secrets are managed in the UI or through those admin endpoints; secrets are returned
+exactly once and stored hashed. Automation writes are attributed in the audit trail to the client
+and its configured owner.
+
 ### Build-time settings
 
 These are inlined into the artifact and cannot be changed at run time. For a released image they are
@@ -494,8 +601,9 @@ released image. The API image, by contrast, sets `NODE_ENV=production`, `PORT=40
 
 ### Secrets
 
-There are exactly four secret-bearing values: `POSTGRES_PASSWORD`, `SMTP_PASS`, the credentials inside
-`DATABASE_URL_OVERRIDE`, and — after provisioning — the first administrator's temporary password.
+There are exactly five secret-bearing values: `POSTGRES_PASSWORD`, `SMTP_PASS`, `OIDC_CLIENT_SECRET`
+(when SSO is enabled), the credentials inside `DATABASE_URL_OVERRIDE`, and — after provisioning —
+the first administrator's temporary password.
 
 - Keep them only in the environment file (git-ignored), readable by the owner.
 - They are passed as environment variables, so they are visible to anyone who can run `docker inspect`
@@ -700,7 +808,8 @@ Compose).
 
 ## Observability
 
-Structured pino logs go to stdout with request-id correlation. The Compose logging policy caps them at
+Structured pino logs go to stdout with request-id correlation; OIDC query values, transaction
+cookies, redirect locations and `Set-Cookie` response headers are redacted from request logs. The Compose logging policy caps them at
 10 MB × 3 files per service, so a crash-looping container cannot fill the disk; ship them to your log
 store and set a retention window (30 days is the product requirement). Forward `level >= 50` events to
 an error tracker. Do not index PII — recipient email addresses are withheld from production logs by
@@ -722,6 +831,9 @@ Configuration:
 - [ ] `TRUST_PROXY` and `COOKIE_SAMESITE=lax` set correctly for your topology; `INSTANCE_HOSTNAME`,
       `INSTANCE_ORG_NAME` and `TENANT_TIMEZONE` are real values.
 - [ ] SMTP configured and a reset email verified end to end.
+- [ ] If SSO is enabled: `OIDC_*` values are complete, `OIDC_REDIRECT_URI` matches the Keycloak client
+      exactly, the role mapper is on the ID token, and the client secret is a real secret (never
+      `VITE_*`).
 - [ ] Startup log shows **no** `action: "config.warning"` entries.
 - [ ] `VITE_ENABLE_MOCKS` unset (or `false`) in the frontend build.
 - [ ] `pnpm audit` clean; CodeQL and Dependabot alerts reviewed.
@@ -732,6 +844,9 @@ Runtime:
 - [ ] `/health` returns `{"db":"ok"}` and `/api/health` shows the expected version/environment.
 - [ ] First administrator created and its temporary password rotated.
 - [ ] TLS valid at the public origin; session cookie is `Secure` and `HttpOnly`.
+- [ ] If SSO is enabled: a test account signs in through Keycloak, receives the mapped role, and
+      cancellation/error states return to `/login` with a fixed message; local break-glass access
+      still works.
 - [ ] Daily backup scheduled (in-stack service or host cron, not both) and observed producing dumps;
       `pnpm run doctor` shows a fresh dump; an off-host copy of `backups/` exists.
 - [ ] Restore drill executed, passing, and recorded in [the drill log](restore-drill-log.md).

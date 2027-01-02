@@ -3,10 +3,12 @@
 import { api, toQueryString } from '../../lib/api';
 import type {
   Account,
+  AdminUser,
   AuditExportFormat,
   AuditFilter,
   AuditTrailPayload,
   Contact,
+  AuthMethod,
   CustodyExportSummary,
   Interaction,
   Opportunity,
@@ -15,7 +17,6 @@ import type {
   StageClassification,
   Task,
   TrashPayload,
-  User,
 } from '@custotal/contracts/domain';
 
 // ---- Users -----------------------------------------------------------------
@@ -24,6 +25,7 @@ export interface UserInput {
   name: string;
   email: string;
   role: Role;
+  authMethod: AuthMethod;
 }
 
 export interface UserUpdateInput {
@@ -33,7 +35,7 @@ export interface UserUpdateInput {
 }
 
 export interface CreateUserResult {
-  user: User;
+  user: AdminUser;
   /** True when the invitation email was delivered. */
   inviteSent: boolean;
   /**
@@ -44,8 +46,8 @@ export interface CreateUserResult {
   tempPassword?: string;
 }
 
-export async function listUsers(): Promise<User[]> {
-  const res = await api.get<{ items: User[] }>('/api/admin/users');
+export async function listUsers(): Promise<AdminUser[]> {
+  const res = await api.get<{ items: AdminUser[] }>('/api/admin/users');
   return res.items;
 }
 
@@ -53,8 +55,13 @@ export async function createUser(input: UserInput): Promise<CreateUserResult> {
   return api.post<CreateUserResult>('/api/admin/users', input);
 }
 
-export async function updateUser(id: string, input: UserUpdateInput): Promise<User> {
-  return api.patch<User>(`/api/admin/users/${id}`, input);
+export async function updateUser(id: string, input: UserUpdateInput): Promise<AdminUser> {
+  return api.patch<AdminUser>(`/api/admin/users/${id}`, input);
+}
+
+/** One-way conversion: clears the password, revokes sessions, links on next SSO sign-in. */
+export async function convertUserToSso(id: string): Promise<AdminUser> {
+  return api.post<AdminUser>(`/api/admin/users/${id}/convert-to-sso`, {});
 }
 
 export async function deleteUser(id: string): Promise<void> {
