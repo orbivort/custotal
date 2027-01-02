@@ -558,6 +558,30 @@ Keycloak 26.8.2 container that the tests start in Docker with generated credenti
 role mapper described above. A local fake provider is kept only for tampered-token and
 malformed-claim cases a compliant Keycloak cannot emit.
 
+### Automation / n8n integration
+
+Optional machine-to-machine surface for the parent platform's n8n workflows: a scoped REST API
+(`OAuth2 client credentials`, create/read/update only — no deletes, no admin surface) plus signed
+event webhooks. Full setup, scopes and the webhook signature-verification snippet live in
+[`docs/n8n-integration.md`](./n8n-integration.md); the endpoints are in `docs/api.md`. Disabled by
+default.
+
+| Variable                             | Default              | Notes                                                                                                                               |
+| ------------------------------------ | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTOMATION_ENABLED`                 | `false`              | Mounts `/api/automation` (OAuth token + scoped v1 API) and enables the admin **Automation** page.                                   |
+| `AUTOMATION_TOKEN_TTL_SECONDS`       | `900`                | Access-token lifetime (60–3600). No refresh tokens; n8n re-authenticates per workflow run.                                          |
+| `AUTOMATION_WORKER_ENABLED`          | `AUTOMATION_ENABLED` | Background worker that delivers signed event webhooks.                                                                              |
+| `AUTOMATION_WEBHOOK_ALLOWED_ORIGINS` | _(empty)_            | Comma-separated HTTPS origins n8n endpoints may live on; required before any webhook delivers. Origin only — no paths.              |
+| `AUTOMATION_WEBHOOK_ALLOWED_CIDRS`   | _(empty)_            | Optional extra destination CIDR allowlist for self-hosted n8n on a private network.                                                 |
+| `AUTOMATION_WEBHOOK_KEYS`            | _(empty)_            | Signing keyring, `keyId:base64` entries (32 bytes each, `openssl rand -base64 32`); multiple entries enable zero-downtime rotation. |
+| `AUTOMATION_WEBHOOK_ACTIVE_KEY`      | _(empty)_            | Key id used to sign new deliveries; must name an entry above.                                                                       |
+
+`AUTOMATION_ENABLED` is also the gate for the admin API under `/api/admin/automation/*`: with the
+flag off, every route 404s and the admin page shows a hint. Machine clients, webhook URLs and
+signing secrets are managed in the UI or through those admin endpoints; secrets are returned
+exactly once and stored hashed. Automation writes are attributed in the audit trail to the client
+and its configured owner.
+
 ### Build-time settings
 
 These are inlined into the artifact and cannot be changed at run time. For a released image they are

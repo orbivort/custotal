@@ -312,3 +312,105 @@ All routes require **Admin**. `/api/import/*` accepts request bodies up to 12 MB
 | DELETE | `/api/import/templates/:id` | Delete a template.                                   |
 | POST   | `/api/import/dry-run`       | Validate rows and report duplicates without writing. |
 | POST   | `/api/import/commit`        | Commit the import with a duplicate policy.           |
+
+## Automation API (n8n)
+
+Machine-to-machine API for the parent platform's n8n workflows, mounted at
+`/api/automation` **only** when `AUTOMATION_ENABLED=true`; otherwise every route 404s.
+Full setup guide: `docs/n8n-integration.md`.
+
+### Authentication
+
+- `POST /api/automation/oauth/token` — OAuth2 client-credentials exchange
+  (`grant_type=client_credentials`, HTTP Basic `clientId:clientSecret`). Returns
+  `{ access_token, token_type: "Bearer", expires_in }`. No refresh tokens: clients
+  re-authenticate per workflow run. The secret is the only credential and is never
+  returned again after creation/rotation.
+- All other routes require `Authorization: Bearer <access_token>` issued to an
+  **active** client; revoked clients get `401` immediately.
+- Browser-originated calls are refused: `Sec-Fetch-Site: same-origin`, `Origin` or
+  `Referer` headers, or cookies produce `403 automation_forbidden` regardless of
+  token validity.
+
+### Scopes and access modes
+
+Clients carry an explicit scope list (validated per route; missing scope is `403
+automation_scope`) and an access mode:
+
+- `assigned` — the client sees and writes only records owned by its configured
+  owner (the same scoping a `rep` gets in the UI).
+- `workspace` — full read/write across the workspace (the same surface a
+  `manager` gets). Creating or switching to `workspace` requires
+  `confirmWorkspace: true` in the admin payload, otherwise `400
+workspace_confirmation_required`.
+
+Scopes: `meta:read`, plus `accounts|contacts|opportunities|tasks|interactions` each
+with `:read` and `:write`. There are **no** delete, admin, user, import or export
+scopes: the automation surface is create/read/update only.
+
+### Endpoints
+
+| Method | Path                                         | Scope                 | Purpose                                                                   |
+| ------ | -------------------------------------------- | --------------------- | ------------------------------------------------------------------------- |
+| GET    | `/api/automation/v1/meta`                    | `meta:read`           | Pipeline stages and record owners.                                        |
+| GET    | `/api/automation/v1/{resource}`              | `<resource>:read`     | Paginated list.                                                           |
+| GET    | `/api/automation/v1/{resource}/:id`          | `<resource>:read`     | Single record (same DTO as the interactive API).                          |
+| POST   | `/api/automation/v1/{resource}`              | `<resource>:write`    | Create (`201`).                                                           |
+| PATCH  | `/api/automation/v1/{resource}/:id`          | `<resource>:write`    | Partial update.                                                           |
+| POST   | `/api/automation/v1/opportunities/:id/stage` | `opportunities:write` | Stage move / win / loss (`toStageId`, `probabilityChoice`, `lossReason`). |
+| POST   | `/api/automation/v1/tasks/:id/complete`      | `tasks:write`         | Complete a task.                                                          |
+| POST   | `/api/automation/v1/tasks/:id/reopen`        | `tasks:write`         | Reopen a task.                                                            |
+
+`{resource}` is one of `accounts`, `contacts`, `opportunities`, `tasks`,
+`interactions`. Write bodies are field-allowlisted per resource (see
+`AUTOMATION_WRITE_FIELDS` in `@custotal/contracts/automation`); unknown fields are a
+`400` naming the field, never silently dropped.
+
+### Writes: conflicts and idempotency
+
+- Every write accepts an `Idempotency-Key` header (1–128 chars). Replays of the
+  same key with a byte-identical request return the original result with
+  `Idempotent-Replayed: true`; the same key with a different request is `409`.
+  The key is stored with the audit row, so deduplication is atomic with the write.
+- Stale concurrent updates return `409` like the interactive API (`assertNoConflict`).
+- Validation and ownership failures use the standard error envelope
+  (`{ error: { code, message, details? } }`).
+
+### Event webhooks (outbound)
+
+When `AUTOMATION_WEBHOOK_KEYS` and `AUTOMATION_WEBHOOK_ALLOWED_ORIGINS` are
+configured, domain changes emit events (`account.created` … `interaction.updated`,
+see `AUTOMATION_EVENT_TYPES`) to registered n8n webhook endpoints.
+
+- Bodies are content-free notifications: `{ id, type, occurredAt, resource: { type, id } }`.
+  Fetch the record via the read API; nothing sensitive travels in the webhook.
+- Deliveries are signed: `X-Custotal-Signature: t=<timestamp>,v1=<base64url HMAC-SHA256>`, where the
+  MAC input is `v1.<eventId>.<timestamp>.<sha256hex(body)>` and the key is the webhook's signing
+  secret. Headers `X-Custotal-Event-Id`, `X-Custotal-Timestamp` and `X-Custotal-Key-Id` carry the
+  remaining verification inputs. Verification snippet in `docs/n8n-integration.md`.
+- Retries use exponential backoff; after the final failure a delivery is marked
+  `dead` and can be retried by an admin. Destinations are pinned to the
+  operator-configured HTTPS origins (and optional CIDR allowlist) at send time;
+  redirects are never followed and private/loopback/metadata IPs are refused.
+
+### Admin management (Admin role, interactive session)
+
+| Method | Path                                                       | Purpose                                                     |
+| ------ | ---------------------------------------------------------- | ----------------------------------------------------------- |
+| GET    | `/api/admin/automation/clients`                            | List machine clients (no secrets).                          |
+| POST   | `/api/admin/automation/clients`                            | Create a client; `clientSecret` returned exactly once.      |
+| PATCH  | `/api/admin/automation/clients/:id`                        | Rename, change access mode or scopes.                       |
+| POST   | `/api/admin/automation/clients/:id/rotate-secret`          | New secret (24 h overlap with the previous one).            |
+| POST   | `/api/admin/automation/clients/:id/revoke`                 | Revoke; tokens die immediately, audit keeps attribution.    |
+| GET    | `/api/admin/automation/webhooks`                           | List webhooks (no signing secrets).                         |
+| POST   | `/api/admin/automation/webhooks`                           | Register an HTTPS n8n endpoint; `signingSecret` shown once. |
+| PATCH  | `/api/admin/automation/webhooks/:id`                       | Rename, change URL or subscribed events.                    |
+| POST   | `/api/admin/automation/webhooks/:id/rotate-secret`         | Rotate the signing secret.                                  |
+| POST   | `/api/admin/automation/webhooks/:id/{pause,resume,revoke}` | Pause, resume or revoke delivery.                           |
+| GET    | `/api/admin/automation/deliveries`                         | Recent deliveries (`?webhookId=`, `?status=`).              |
+| POST   | `/api/admin/automation/deliveries/:id/retry`               | Re-enqueue a `dead` delivery.                               |
+
+Every admin mutation is audited with `automation_client`/`automation_webhook`
+entities; automation-driven record writes are attributed in the audit trail to the
+client (`actorType: "automation"`, `credentialId` = token id) acting on behalf of
+its owner.

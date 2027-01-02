@@ -5,6 +5,7 @@ import {
   ChevronRightIcon,
   FileIcon,
   HistoryIcon,
+  LinkIcon,
   RestoreIcon,
   SettingsIcon,
   ShieldIcon,
@@ -42,6 +43,13 @@ const tools = [
     title: 'Recovery',
     description: 'Restore or permanently purge soft-deleted records within the 30-day window.',
     icon: RestoreIcon,
+  },
+  {
+    to: '/admin/automation',
+    title: 'Automation',
+    description:
+      'Manage scoped n8n API clients, signed webhook destinations, and delivery retries.',
+    icon: LinkIcon,
   },
   {
     to: '/admin/audit',

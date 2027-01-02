@@ -127,3 +127,62 @@ export const generalLimiter = rateLimit({
   message: 'Too many requests. Slow down.',
   handler: envelopeHandler('Too many requests. Slow down.'),
 });
+
+function oauthRateLimitHandler() {
+  return (
+    _req: Request,
+    res: Response,
+    _next: NextFunction,
+    options: { statusCode: number; windowMs: number },
+  ): void => {
+    res
+      .status(options.statusCode)
+      .setHeader('Retry-After', String(Math.ceil(options.windowMs / 1000)))
+      .json({ error: 'too_many_requests' });
+  };
+}
+
+/** The token endpoint is unauthenticated until the client proof is checked. */
+export const automationTokenLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 30,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
+  skip: skipInTests,
+  handler: oauthRateLimitHandler(),
+});
+
+/** Cheap cap before the bearer token is hashed and looked up. */
+export const automationPreAuthLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 600,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => ipKeyGenerator(req.ip ?? ''),
+  skip: skipInTests,
+  message: 'Too many requests. Slow down.',
+  handler: envelopeHandler('Too many requests. Slow down.'),
+});
+
+export const automationReadLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 300,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => `read:${req.automation?.clientId ?? ipKeyGenerator(req.ip ?? '')}`,
+  skip: skipInTests,
+  message: 'Too many requests. Slow down.',
+  handler: envelopeHandler('Too many requests. Slow down.'),
+});
+
+export const automationWriteLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 60,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  keyGenerator: (req) => `write:${req.automation?.clientId ?? ipKeyGenerator(req.ip ?? '')}`,
+  skip: skipInTests,
+  message: 'Too many write requests. Slow down.',
+  handler: envelopeHandler('Too many write requests. Slow down.'),
+});

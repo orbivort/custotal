@@ -6,6 +6,7 @@ import { loadEnvFile } from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { isWeakDatabasePassword, resolveDatabaseUrl } from './db-url.ts';
 import { parseOidcConfig } from './oidc-config.ts';
+import { parseAutomationConfig } from './automation-config.ts';
 
 export type {
   OidcAlgorithm,
@@ -79,6 +80,7 @@ function trustProxy(value: string | undefined): boolean | number | string[] {
 }
 
 const OIDC = parseOidcConfig(process.env, NODE_ENV);
+const AUTOMATION = parseAutomationConfig(process.env, NODE_ENV);
 
 const IS_PRODUCTION = NODE_ENV === 'production';
 
@@ -191,6 +193,8 @@ export const env = {
   },
   // Optional Keycloak-compatible OIDC login. Disabled unless fully configured.
   oidc: OIDC,
+  // Scoped machine API and signed webhook delivery; off unless explicitly enabled.
+  automation: AUTOMATION,
   // In-process daily purge scheduler (ADR-0007). Enabled by default; disable it
   // when an external scheduler owns the purge (`scripts/purge.ts` / `pnpm purge`),
   // and automatically off under NODE_ENV=test so suites never arm a timer.

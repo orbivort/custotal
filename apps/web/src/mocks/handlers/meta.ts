@@ -36,6 +36,9 @@ export const metaHandlers = [
       allowPasswordReset: true,
       setupRequired: false,
       sso: { enabled: false, displayName: 'SSO' },
+      // The mock instance runs with the machine API disabled, matching the
+      // shipped .env templates; the admin Automation page shows the hint state.
+      automation: { enabled: false, webhooksEnabled: false },
     }),
   ),
   http.get('/api/meta', () => {

@@ -25,6 +25,7 @@ vi.mock('../../../src/config.ts', () => ({
       setupRequired: true,
     },
     oidc: { enabled: true, displayName: 'Keycloak' },
+    automation: { enabled: false, webhooksEnabled: false },
   },
 }));
 
@@ -88,6 +89,7 @@ describe('GET /api/health', () => {
       allowPasswordReset: false,
       setupRequired: true,
       sso: { enabled: true, displayName: 'Keycloak' },
+      automation: { enabled: false, webhooksEnabled: false },
     });
   });
 

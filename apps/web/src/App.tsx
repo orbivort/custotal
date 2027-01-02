@@ -34,6 +34,7 @@ const ImportWizardPage = lazy(() => import('./features/admin/ImportWizardPage'))
 const RecoveryPage = lazy(() => import('./features/admin/RecoveryPage'));
 const AuditPage = lazy(() => import('./features/admin/AuditPage'));
 const CustodyExportPage = lazy(() => import('./features/admin/CustodyExportPage'));
+const AutomationPage = lazy(() => import('./features/admin/AutomationPage'));
 
 // The bundle is not always served from the origin root: a deployment under a
 // sub-path (e.g. a GitHub Pages project site at /<repo>/) needs that prefix
@@ -136,6 +137,14 @@ const routes: RouteObject[] = [
         element: (
           <RequireRole role="admin">
             <RecoveryPage />
+          </RequireRole>
+        ),
+      },
+      {
+        path: 'admin/automation',
+        element: (
+          <RequireRole role="admin">
+            <AutomationPage />
           </RequireRole>
         ),
       },

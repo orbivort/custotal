@@ -293,6 +293,11 @@ export interface InstanceInfo {
     enabled: boolean;
     displayName: string;
   };
+  /** Machine API/webhook capability advertised to the admin UI. */
+  automation?: {
+    enabled: boolean;
+    webhooksEnabled: boolean;
+  };
 }
 
 /** Task badge counts for the top bar (GET /api/tasks/summary). */
@@ -400,7 +405,11 @@ export type AuditEntity =
   | 'user'
   | 'import'
   | 'auth'
-  | 'system';
+  | 'system'
+  | 'automation_client'
+  | 'automation_webhook';
+
+export type AuditActorType = 'user' | 'automation';
 
 /**
  * One immutable audit row (GET /api/admin/audit).
@@ -417,6 +426,10 @@ export interface AuditEvent {
   actorName?: string;
   /** Snapshot of the actor's email. For a failed sign-in this is the attempted address. */
   actorEmail?: string;
+  /** User or non-human automation client. Existing rows are always users. */
+  actorType?: AuditActorType;
+  /** Automation access token id; never the token itself. */
+  credentialId?: string;
   action: AuditAction;
   entity: AuditEntity;
   entityId?: string;

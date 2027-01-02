@@ -28,6 +28,7 @@ import { reportRouter } from './routes/report-routes.ts';
 import { searchRouter } from './routes/search-routes.ts';
 import { adminRouter } from './routes/admin-routes.ts';
 import { importRouter } from './routes/import-routes.ts';
+import { automationRouter } from './routes/automation-routes.ts';
 
 export function createApp(): express.Express {
   const app = express();
@@ -107,6 +108,11 @@ export function createApp(): express.Express {
       res.status(503).json({ db: 'error' });
     }
   });
+
+  // The automation API has its own bearer auth and rate limits. Mount it BEFORE
+  // the session middleware so a cookie and a bearer token can never combine
+  // identities, and so the human general limiter does not apply.
+  if (env.automation.enabled) app.use('/api/automation', automationRouter);
 
   app.use('/api', sessionLoader);
   // The actor is known only after sessionLoader; audit rows written downstream

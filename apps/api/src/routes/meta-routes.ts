@@ -22,6 +22,10 @@ metaRouter.get('/health', async (_req, res) => {
       enabled: env.oidc.enabled,
       displayName: env.oidc.displayName,
     },
+    automation: {
+      enabled: env.automation.enabled,
+      webhooksEnabled: env.automation.webhooksEnabled,
+    },
   };
   res.json(info);
 });

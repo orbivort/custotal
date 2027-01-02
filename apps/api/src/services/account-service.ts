@@ -5,6 +5,7 @@ import { errors } from '../lib/errors.ts';
 import { recordAudit } from '../lib/audit.ts';
 import { assertNoConflict, optionalString } from '../lib/validation.ts';
 import { toAccount, toContact, toOpportunity } from '../serializers.ts';
+import { emitAutomationEvent } from './automation-event-service.ts';
 import {
   ACCOUNT_FORBIDDEN,
   assertCanAssignOwner,
@@ -136,6 +137,11 @@ export async function createAccount(
       entityId: created.id,
       after: toAccount(created),
     });
+    await emitAutomationEvent(tx, {
+      type: 'account.created',
+      resourceType: 'account',
+      resourceId: created.id,
+    });
     return created;
   });
   return toAccount(row);
@@ -176,6 +182,11 @@ export async function updateAccount(
       entityId: id,
       before: toAccount(existing),
       after: toAccount(updated),
+    });
+    await emitAutomationEvent(tx, {
+      type: 'account.updated',
+      resourceType: 'account',
+      resourceId: id,
     });
     return updated;
   });
@@ -262,6 +273,11 @@ export async function addAccountLink(
       before: toContact(contact),
       after: toContact(row),
     });
+    await emitAutomationEvent(tx, {
+      type: 'contact.updated',
+      resourceType: 'contact',
+      resourceId: contactId,
+    });
     return row;
   });
   return toContact(updated);
@@ -290,6 +306,11 @@ export async function removeAccountLink(accountId: string, contactId: string, ac
       entityId: contactId,
       before: toContact(contact),
       after: toContact(row),
+    });
+    await emitAutomationEvent(tx, {
+      type: 'contact.updated',
+      resourceType: 'contact',
+      resourceId: contactId,
     });
     return row;
   });

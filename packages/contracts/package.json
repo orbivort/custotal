@@ -14,7 +14,8 @@
     ".": "./src/index.ts",
     "./domain": "./src/domain.ts",
     "./rbac": "./src/rbac.ts",
-    "./validation": "./src/validation.ts"
+    "./validation": "./src/validation.ts",
+    "./automation": "./src/automation.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

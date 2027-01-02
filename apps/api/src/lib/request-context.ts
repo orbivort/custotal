@@ -15,12 +15,22 @@ export interface AuditActor {
   id?: string;
   name?: string;
   email?: string;
+  /** Defaults to 'user' for interactive session actors. */
+  type?: 'user' | 'automation';
+  /** Access-token id for automation actors; never the token itself. */
+  credentialId?: string;
+}
+
+export interface RequestIdempotency {
+  key: string;
+  requestHash: string;
 }
 
 export interface RequestContext {
   requestId: string | null;
   ip: string | null;
   actor: AuditActor | null;
+  idempotency?: RequestIdempotency | null;
 }
 
 const storage = new AsyncLocalStorage<RequestContext>();
@@ -47,4 +57,10 @@ export function setRequestActor(actor: AuditActor | null): void {
 /** The actor of the active request, or null when there is none. */
 export function currentActor(): AuditActor | null {
   return storage.getStore()?.actor ?? null;
+}
+
+/** Binds the automation write idempotency key for the audit insert. */
+export function setRequestIdempotency(value: RequestIdempotency | null): void {
+  const context = storage.getStore();
+  if (context) context.idempotency = value;
 }

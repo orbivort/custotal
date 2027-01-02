@@ -1,6 +1,7 @@
 import { setupWorker } from 'msw/browser';
 import { accountHandlers } from './handlers/accounts';
 import { adminHandlers } from './handlers/admin';
+import { automationAdminHandlers } from './handlers/automation';
 import { authHandlers } from './handlers/auth';
 import { contactHandlers } from './handlers/contacts';
 import { importHandlers } from './handlers/import';
@@ -23,6 +24,7 @@ const WORKER_SCRIPT_URL = `${import.meta.env.BASE_URL}mockServiceWorker.js`;
 export const worker = setupWorker(
   ...authHandlers,
   ...adminHandlers,
+  ...automationAdminHandlers,
   ...metaHandlers,
   ...importHandlers,
   ...contactHandlers,

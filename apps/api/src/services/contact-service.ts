@@ -10,6 +10,7 @@ import {
   optionalString,
 } from '../lib/validation.ts';
 import { toContact } from '../serializers.ts';
+import { emitAutomationEvent } from './automation-event-service.ts';
 import { assertCanMutateContact } from '../lib/ownership.ts';
 import type { Contact, User } from '@custotal/contracts/domain';
 
@@ -179,6 +180,11 @@ export async function createContact(body: ContactInput, actor: User): Promise<Co
       entityId: created.id,
       after: toContact(created),
     });
+    await emitAutomationEvent(tx, {
+      type: 'contact.created',
+      resourceType: 'contact',
+      resourceId: created.id,
+    });
     return created;
   });
   return toContact(row);
@@ -268,6 +274,11 @@ export async function updateContact(
       entityId: id,
       before: toContact(existing),
       after: toContact(updated),
+    });
+    await emitAutomationEvent(tx, {
+      type: 'contact.updated',
+      resourceType: 'contact',
+      resourceId: id,
     });
     return updated;
   });

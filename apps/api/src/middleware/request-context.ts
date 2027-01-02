@@ -15,6 +15,6 @@ export function requestContext(req: Request, _res: Response, next: NextFunction)
 /** Copies the session user onto the context; a no-op for anonymous requests. */
 export function bindActor(req: Request, _res: Response, next: NextFunction): void {
   const user = req.user;
-  setRequestActor(user ? { id: user.id, name: user.name, email: user.email } : null);
+  setRequestActor(user ? { id: user.id, name: user.name, email: user.email, type: 'user' } : null);
   next();
 }

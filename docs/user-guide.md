@@ -858,7 +858,36 @@ Things worth knowing:
 - Deleted records are purged from the trash after 30 days, but their audit
   history stays — the trail is not subject to that window.
 
-### 11.6 Custody export
+### 11.6 Automation (n8n)
+
+**Admin → Automation** manages the optional machine-to-machine integration with
+the parent platform's n8n workflows. The page only appears when the integration
+is switched on for the deployment; otherwise it shows a hint explaining what to
+ask the operator for. Only administrators can open it.
+
+Three sections:
+
+- **Machine clients** — credentials n8n uses to call Custotal. A client has a
+  name, an owner (whose records it acts on), an access mode (`assigned` sees only
+  that owner's records; `workspace` sees everything and needs an explicit
+  confirmation), and a scope list (which resources it may read or write). The
+  secret is shown exactly once, at creation or rotation — copy it into the
+  workflow tool immediately. Rotating keeps the old secret working for 24 hours
+  so workflows can be updated without downtime; revoking cuts off access at
+  once.
+- **Webhooks** — n8n endpoints Custotal notifies when records change. Pick the
+  HTTPS URL and the event types to subscribe to; the signing secret is shown
+  once. Pause, resume or revoke a webhook without deleting it, and rotate its
+  secret when needed.
+- **Deliveries** — the recent webhook delivery attempts, with status, attempt
+  count and outcome. A delivery that exhausted its retries is marked dead and can
+  be retried by hand.
+
+Every change made by an automation client appears in the audit trail attributed
+to that client and its owner. Setup, scopes and the operator-side configuration
+are described in the n8n integration guide.
+
+### 11.7 Custody export
 
 **Admin → Custody export** produces the file that answers "can we leave with our
 data?". One button, one archive, everything in it. Only administrators can open

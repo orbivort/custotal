@@ -303,6 +303,8 @@ export function toAuditEvent(e: {
   actorId: string | null;
   actorName: string | null;
   actorEmail: string | null;
+  actorType?: string;
+  credentialId?: string | null;
   action: string;
   entity: string;
   entityId: string | null;
@@ -317,6 +319,8 @@ export function toAuditEvent(e: {
     actorId: e.actorId ?? undefined,
     actorName: e.actorName ?? undefined,
     actorEmail: e.actorEmail ?? undefined,
+    actorType: e.actorType === 'automation' ? 'automation' : 'user',
+    credentialId: e.credentialId ?? undefined,
     action: e.action as AuditAction,
     entity: e.entity as AuditEntity,
     entityId: e.entityId ?? undefined,

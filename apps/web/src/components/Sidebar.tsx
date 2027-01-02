@@ -11,6 +11,7 @@ import {
   DashboardIcon,
   DownloadIcon,
   HistoryIcon,
+  LinkIcon,
   LockIcon,
   RestoreIcon,
   ShieldIcon,
@@ -168,6 +169,7 @@ const adminNav = [
   { to: '/admin/stages', label: 'Pipeline stages', icon: ColumnsIcon },
   { to: '/admin/import', label: 'CSV import', icon: UploadIcon },
   { to: '/admin/recover', label: 'Recovery', icon: RestoreIcon },
+  { to: '/admin/automation', label: 'Automation', icon: LinkIcon },
   { to: '/admin/audit', label: 'Audit trail', icon: HistoryIcon },
   { to: '/admin/export', label: 'Custody export', icon: DownloadIcon },
 ];

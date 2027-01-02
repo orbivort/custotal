@@ -6,6 +6,7 @@ import { recordAudit } from '../lib/audit.ts';
 import { assertNoConflict, optionalString, TASK_PRIORITIES } from '../lib/validation.ts';
 import { parseDateOnly, todayInTimezone } from '../lib/time.ts';
 import { toTask } from '../serializers.ts';
+import { emitAutomationEvent } from './automation-event-service.ts';
 import type { Task, User } from '@custotal/contracts/domain';
 import { env } from '../config.ts';
 
@@ -106,6 +107,11 @@ export async function createTask(body: Partial<Task>, user: User) {
       entityId: created.id,
       after: toTask(created),
     });
+    await emitAutomationEvent(tx, {
+      type: 'task.created',
+      resourceType: 'task',
+      resourceId: created.id,
+    });
     return created;
   });
   return toTask(row);
@@ -190,6 +196,16 @@ export async function updateTask(
       before: toTask(existing),
       after: toTask(updated),
     });
+    await emitAutomationEvent(tx, {
+      type:
+        action === 'complete'
+          ? 'task.completed'
+          : action === 'reopen'
+            ? 'task.reopened'
+            : 'task.updated',
+      resourceType: 'task',
+      resourceId: id,
+    });
     return updated;
   });
   return toTask(row);
@@ -249,6 +265,11 @@ export async function completeTask(id: string, user: User) {
       before: toTask(task),
       after: toTask(updated),
     });
+    await emitAutomationEvent(tx, {
+      type: 'task.completed',
+      resourceType: 'task',
+      resourceId: id,
+    });
     return updated;
   });
   return toTask(row);
@@ -276,6 +297,11 @@ export async function reopenTask(id: string, user: User) {
       entityId: id,
       before: toTask(task),
       after: toTask(updated),
+    });
+    await emitAutomationEvent(tx, {
+      type: 'task.reopened',
+      resourceType: 'task',
+      resourceId: id,
     });
     return updated;
   });

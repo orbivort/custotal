@@ -4,6 +4,7 @@ import { requireAdmin, authedUser } from '../middleware/auth.ts';
 import { pstr } from '../lib/query.ts';
 import { auditRouter } from './audit-routes.ts';
 import { exportRouter } from './export-routes.ts';
+import { automationAdminRouter } from './automation-admin-routes.ts';
 
 export const adminRouter = Router();
 
@@ -16,6 +17,9 @@ adminRouter.use('/audit', auditRouter);
 // ---- Custody export ------------------------------------------------------
 // Same reason: a full copy of the workspace is admin-only by policy.
 adminRouter.use('/export', exportRouter);
+
+// ---- Automation ----------------------------------------------------------
+adminRouter.use('/automation', automationAdminRouter);
 
 // ---- Users ---------------------------------------------------------------
 adminRouter.get('/users', async (_req, res) => {

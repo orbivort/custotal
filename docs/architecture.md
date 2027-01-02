@@ -180,6 +180,33 @@ small — one registry, one serializer, one container writer.
   itself and grow the trail on every read. A single structured log line records actor, counts, bytes
   and duration — never row contents.
 
+### Automation (n8n) integration
+
+An optional machine-to-machine surface (`/api/automation`) lets the parent platform's n8n workflows
+read and create/update records, and receive signed event webhooks. The design keeps the trust
+boundary explicit:
+
+- **Contract first.** Scopes, event names and admin payloads live in
+  `packages/contracts/src/automation.ts`; the API, SPA and docs import the same definitions.
+- **Separate auth path.** Machine clients authenticate with OAuth2 client credentials
+  (short-lived tokens, no refresh); the mount is skipped entirely unless `AUTOMATION_ENABLED=true`,
+  and browser-originated automation calls are refused. Requests re-use the existing ownership and
+  validation code, scoped either to one owner (`assigned`) or the workspace (`workspace`), which
+  requires an explicit admin confirmation.
+- **Narrow write surface.** Create/read/update only — no delete, admin, user, import or export
+  scopes. Writes are field-allowlisted, idempotent (`Idempotency-Key` deduplicated atomically with
+  the write via the audit row) and audited to the client (`actorType: "automation"`,
+  `credentialId` = token id) acting for its owner.
+- **Content-free outbound webhooks.** Deliveries carry only event id/type/resource id; consumers
+  fetch the record through the read API. Destinations are pinned to operator-allowlisted HTTPS
+  origins (optionally CIDR-filtered), private/loopback/metadata IPs are refused, redirects are
+  never followed, and deliveries are HMAC-SHA256 signed with a keyring that supports rotation.
+  A background worker with lease-based claiming retries with backoff and parks `dead` deliveries
+  for manual retry.
+
+See `docs/api.md` (“Automation API”) for the endpoints and
+[`docs/n8n-integration.md`](n8n-integration.md) for setup.
+
 ### Module system
 
 Backend ESM imports use explicit `.ts` extensions (e.g. `from './app.ts'`): Node 24 runs TypeScript
