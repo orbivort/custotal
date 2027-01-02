@@ -3,7 +3,8 @@
 # Staged so fast feedback comes first and expensive infrastructure later:
 #   quality     — typecheck + eslint + stylelint + prettier for the whole workspace (no services)
 #   unit        — backend unit suite + frontend suite (no services, parallel)
-#   integration — backend supertest suites against a real PostgreSQL service
+#   integration — backend supertest suites against a real PostgreSQL service plus
+#                 a disposable real Keycloak container started by the OIDC suite
 #   e2e         — boots the real server process against its own PostgreSQL service
 #   e2e-ui      — Playwright browser journeys against the MSW-backed dev server (no services)
 #   build       — verifies the workspace build (`pnpm -r build`) and uploads the SPA artifact
@@ -144,7 +145,7 @@ jobs:
       - run: pnpm test:contracts
 
   integration:
-    name: Integration tests (PostgreSQL)
+    name: Integration tests (PostgreSQL + Keycloak)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: quality
@@ -175,7 +176,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
       # Migrations are applied by test/support/global-setup.ts; the database
-      # only needs to exist (created via POSTGRES_DB above).
+      # only needs to exist (created via POSTGRES_DB above). The OIDC integration
+      # suite starts a disposable Keycloak container on a loopback port through
+      # the Docker CLI, so the runner's Docker daemon must be reachable.
       - run: pnpm --filter @custotal/api test:coverage
       - name: Verify the coverage report is not empty
         # Coverage thresholds cannot fail on an empty report (0 of 0 clears every

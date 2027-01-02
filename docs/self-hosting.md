@@ -553,6 +553,11 @@ unmapped user is denied and any existing sessions for that linked account are re
    local administrator while SSO is being set up. Local password reset/change endpoints refuse SSO
    accounts.
 
+The repository's OIDC integration suite exercises this flow end to end against a disposable real
+Keycloak 26.8.2 container that the tests start in Docker with generated credentials and the client
+role mapper described above. A local fake provider is kept only for tampered-token and
+malformed-claim cases a compliant Keycloak cannot emit.
+
 ### Build-time settings
 
 These are inlined into the artifact and cannot be changed at run time. For a released image they are

@@ -1,21 +1,23 @@
 // End-to-end SSO behavior through the real Express app, PostgreSQL session/
-// account storage, and a local fake OIDC provider that enforces confidential
-// client auth, single-use codes, exact redirect URIs, and PKCE S256.
+// account storage, and a real Keycloak container started by the test harness.
+// These tests cover the production OIDC flow: discovery, authorization code +
+// PKCE, Keycloak's login form, ID-token role mapping, account linking, session
+// policy, and admin account management. Provider misbehavior/tampered-token
+// cases live in oidc-provider-validation.test.ts.
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
-import type { FakeIdentity } from '../../support/fake-oidc-provider.ts';
-import { FakeOidcProvider } from '../../support/fake-oidc-provider.ts';
+import {
+  KEYCLOAK_CLIENT_ID,
+  KEYCLOAK_REDIRECT_URI,
+  KeycloakTestProvider,
+  type KeycloakTestUser,
+} from '../../support/keycloak.ts';
 
-const CLIENT_ID = 'custotal-test';
-const CLIENT_SECRET = 'fake-client-secret-value-123456';
-const REDIRECT_URI = 'http://127.0.0.1:4000/api/auth/oidc/callback';
+const CLIENT_ID = KEYCLOAK_CLIENT_ID;
+const REDIRECT_URI = KEYCLOAK_REDIRECT_URI;
 const APP_PUBLIC_URL = 'http://localhost:5173';
 
-const provider = new FakeOidcProvider({
-  clientId: CLIENT_ID,
-  clientSecret: CLIENT_SECRET,
-  redirectUri: REDIRECT_URI,
-});
-await provider.start();
+const keycloak = new KeycloakTestProvider();
+await keycloak.start();
 
 const OIDC_KEYS = [
   'OIDC_ENABLED',
@@ -37,9 +39,9 @@ const previousOidcEnv = new Map(OIDC_KEYS.map((key) => [key, process.env[key]]))
 Object.assign(process.env, {
   OIDC_ENABLED: 'true',
   OIDC_DISPLAY_NAME: 'Keycloak',
-  OIDC_ISSUER_URL: provider.issuerUrl,
+  OIDC_ISSUER_URL: keycloak.issuerUrl,
   OIDC_CLIENT_ID: CLIENT_ID,
-  OIDC_CLIENT_SECRET: CLIENT_SECRET,
+  OIDC_CLIENT_SECRET: keycloak.clientSecret,
   OIDC_REDIRECT_URI: REDIRECT_URI,
   OIDC_SCOPES: 'openid profile email',
   OIDC_ROLE_CLAIM: 'resource_access.custotal.roles',
@@ -51,6 +53,18 @@ Object.assign(process.env, {
   OIDC_SESSION_MAX_HOURS: '2',
 });
 
+afterAll(async () => {
+  try {
+    for (const key of OIDC_KEYS) {
+      const previous = previousOidcEnv.get(key);
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
+  } finally {
+    await keycloak.close();
+  }
+});
+
 const request = (await import('supertest')).default;
 const { app } = await import('../../support/app.ts');
 const { resetDatabase } = await import('../../support/db.ts');
@@ -60,15 +74,6 @@ const { hashToken, generateToken } = await import('../../../src/lib/tokens.ts');
 
 type Agent = ReturnType<typeof request.agent>;
 type SupertestResponse = Awaited<ReturnType<Agent['get']>>;
-
-afterAll(async () => {
-  await provider.close();
-  for (const key of OIDC_KEYS) {
-    const previous = previousOidcEnv.get(key);
-    if (previous === undefined) delete process.env[key];
-    else process.env[key] = previous;
-  }
-});
 
 beforeEach(async () => {
   await resetDatabase();
@@ -100,13 +105,11 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-async function createSsoUser(overrides: { email?: string; role?: string } = {}) {
-  const email =
-    overrides.email ?? `sso-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`;
+async function createSsoUser(overrides: { email: string; role?: string; name?: string }) {
   return prisma.user.create({
     data: {
-      name: 'SSO User',
-      email,
+      name: overrides.name ?? 'SSO User',
+      email: overrides.email,
       role: overrides.role ?? 'readonly',
       authMethod: 'sso',
       passwordHash: null,
@@ -121,49 +124,43 @@ async function startFlow(agent: Agent, returnTo?: string) {
       : `/api/auth/oidc/login?returnTo=${encodeURIComponent(returnTo)}`;
   const res = await agent.get(path).expect(302);
   const location = res.headers.location as string;
-  const authRequest = provider.authorizationRequests[provider.authorizationRequests.length - 1];
-  return { res, location, authRequest };
+  return { res, location };
 }
 
-async function completeFlow(agent: Agent, identity: FakeIdentity, returnTo?: string) {
+async function completeFlow(agent: Agent, user: KeycloakTestUser, returnTo?: string) {
   const started = await startFlow(agent, returnTo);
-  const issued = provider.authorizeRedirect(started.location, identity);
+  const issued = await keycloak.authorize(started.location, user);
   const res = await agent
-    .get(
-      `/api/auth/oidc/callback?code=${encodeURIComponent(issued.code)}&state=${encodeURIComponent(issued.state)}`,
-    )
+    .get(`${issued.callbackUrl.pathname}${issued.callbackUrl.search}`)
     .expect(302);
   return { started, issued, res };
 }
 
-describe('OIDC single sign-on', () => {
+describe('OIDC single sign-on with Keycloak', () => {
   it('advertises SSO availability and display label on /api/health', async () => {
     const res = await request(app).get('/api/health').expect(200);
     expect(res.body.sso).toEqual({ enabled: true, displayName: 'Keycloak' });
   });
 
   it('completes first login by linking a pre-provisioned SSO account, syncs role, rotates sessions, and stores no token', async () => {
-    const user = await createSsoUser({ email: 'ada@example.com', role: 'readonly' });
+    const kcUser = await keycloak.createUser({ email: 'ada@example.com', roles: ['kc-rep'] });
+    const user = await createSsoUser({ email: kcUser.email, role: 'readonly' });
     const agent = request.agent(app);
-    const identity: FakeIdentity = {
-      sub: 'subject-ada',
-      email: ' Ada@Example.COM ',
-      emailVerified: true,
-      roles: ['kc-rep'],
-    };
-    const { started, issued, res } = await completeFlow(agent, identity, '/contacts?q=acme#top');
+    const { started, issued, res } = await completeFlow(agent, kcUser, '/contacts?q=acme#top');
 
     expect(started.res.headers['cache-control']).toContain('no-store');
     expect(started.res.headers['pragma']).toBe('no-cache');
     expect(started.res.headers['referrer-policy']).toBe('no-referrer');
     const auth = new URL(started.location);
-    expect(auth.pathname).toBe('/authorize');
+    expect(auth.origin).toBe(keycloak.baseUrl);
+    expect(auth.pathname).toBe('/realms/custotal/protocol/openid-connect/auth');
     expect(auth.searchParams.get('response_type')).toBe('code');
     expect(auth.searchParams.get('client_id')).toBe(CLIENT_ID);
     expect(auth.searchParams.get('redirect_uri')).toBe(REDIRECT_URI);
     expect(auth.searchParams.get('code_challenge_method')).toBe('S256');
     expect(auth.searchParams.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(auth.searchParams.get('scope')).toBe('openid profile email');
+    expect(auth.searchParams.get('scope')).toContain('openid');
+    expect(auth.searchParams.get('scope')).toContain('email');
     expect(auth.searchParams.get('state')?.length).toBeGreaterThanOrEqual(32);
     expect(auth.searchParams.get('nonce')?.length).toBeGreaterThanOrEqual(32);
 
@@ -184,7 +181,7 @@ describe('OIDC single sign-on', () => {
     });
 
     const link = await prisma.externalIdentity.findUnique({
-      where: { issuer_subject: { issuer: provider.issuerUrl, subject: 'subject-ada' } },
+      where: { issuer_subject: { issuer: keycloak.issuerUrl, subject: kcUser.id } },
     });
     expect(link?.userId).toBe(user.id);
     const storedUser = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
@@ -212,34 +209,27 @@ describe('OIDC single sign-on', () => {
       method: 'oidc',
     });
 
-    const idToken = provider.idTokens[provider.idTokens.length - 1]!;
+    // Neither the authorization code nor any JWT-shaped token is persisted or
+    // exposed in the callback response or the SPA user payload.
     const persisted = JSON.stringify({ audits, sessions, link, storedUser });
-    expect(persisted).not.toContain('fake-access-token-must-not-leak');
-    expect(persisted).not.toContain(idToken);
     expect(persisted).not.toContain(issued.code);
-    expect(JSON.stringify(me.body)).not.toContain(idToken);
-    expect(JSON.stringify(res.body)).not.toContain(idToken);
+    expect(persisted).not.toMatch(/eyJ[A-Za-z0-9_-]+\./);
+    expect(JSON.stringify(me.body)).not.toMatch(/eyJ[A-Za-z0-9_-]+\./);
+    expect(JSON.stringify(res.body)).not.toContain(issued.code);
+    expect(JSON.stringify(res.body)).not.toMatch(/eyJ[A-Za-z0-9_-]+\./);
   });
 
   it('resolves a linked identity by issuer+subject on later logins, ignores email changes, and rotates the browser session', async () => {
-    const user = await createSsoUser({ email: 'grace@example.com', role: 'readonly' });
+    const kcUser = await keycloak.createUser({ email: 'grace@example.com', roles: ['kc-viewer'] });
+    const user = await createSsoUser({ email: kcUser.email, role: 'readonly' });
     const agent = request.agent(app);
-    const identity: FakeIdentity = {
-      sub: 'subject-grace',
-      email: 'grace@example.com',
-      emailVerified: true,
-      roles: ['kc-viewer'],
-    };
-    const first = await completeFlow(agent, identity, '/');
+    const first = await completeFlow(agent, kcUser, '/');
     expect(redirectUrl(first.res).href).toBe(`${APP_PUBLIC_URL}/`);
     const oldSession = await prisma.session.findFirstOrThrow({ where: { userId: user.id } });
 
-    const secondIdentity: FakeIdentity = {
-      ...identity,
-      email: 'new-address@example.com',
-      roles: ['kc-manager'],
-    };
-    const second = await completeFlow(agent, secondIdentity, '/');
+    await keycloak.updateEmail(kcUser.id, 'new-address@example.com');
+    await keycloak.setRoles(kcUser.id, ['kc-manager']);
+    const second = await completeFlow(agent, kcUser, '/');
     expect(redirectUrl(second.res).href).toBe(`${APP_PUBLIC_URL}/`);
 
     const stored = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
@@ -247,7 +237,7 @@ describe('OIDC single sign-on', () => {
     expect(stored.role).toBe('manager');
     const links = await prisma.externalIdentity.findMany({ where: { userId: user.id } });
     expect(links).toHaveLength(1);
-    expect(links[0]!.subject).toBe('subject-grace');
+    expect(links[0]!.subject).toBe(kcUser.id);
     expect(links[0]!.lastLoginAt.getTime()).toBeGreaterThanOrEqual(links[0]!.linkedAt.getTime());
 
     const sessions = await prisma.session.findMany({ where: { userId: user.id } });
@@ -262,17 +252,12 @@ describe('OIDC single sign-on', () => {
   });
 
   it('denies unknown accounts without creating anything (no just-in-time provisioning)', async () => {
+    const kcUser = await keycloak.createUser({
+      email: 'stranger@example.com',
+      roles: ['kc-admin'],
+    });
     const agent = request.agent(app);
-    const { res } = await completeFlow(
-      agent,
-      {
-        sub: 'unknown-subject',
-        email: 'stranger@example.com',
-        emailVerified: true,
-        roles: ['kc-admin'],
-      },
-      '/contacts',
-    );
+    const { res } = await completeFlow(agent, kcUser, '/contacts');
     const error = errorRedirect(res);
     expect(error.searchParams.get('sso_error')).toBe('not_authorized');
     expect(error.searchParams.get('returnTo')).toBe('/contacts');
@@ -290,14 +275,10 @@ describe('OIDC single sign-on', () => {
   });
 
   it('never links a local account by email', async () => {
+    const kcUser = await keycloak.createUser({ email: 'local@example.com', roles: ['kc-rep'] });
     const local = await createUser({ email: 'local@example.com', role: 'admin' });
     const agent = request.agent(app);
-    const { res } = await completeFlow(agent, {
-      sub: 'subject-local',
-      email: 'local@example.com',
-      emailVerified: true,
-      roles: ['kc-rep'],
-    });
+    const { res } = await completeFlow(agent, kcUser, '/');
     expect(errorRedirect(res).searchParams.get('sso_error')).toBe('not_authorized');
     expect(await prisma.externalIdentity.count()).toBe(0);
     expect(await prisma.session.count()).toBe(0);
@@ -309,14 +290,14 @@ describe('OIDC single sign-on', () => {
   });
 
   it('requires a verified email for the first link', async () => {
-    const user = await createSsoUser({ email: 'unverified@example.com' });
-    const agent = request.agent(app);
-    const { res } = await completeFlow(agent, {
-      sub: 'subject-unverified',
+    const kcUser = await keycloak.createUser({
       email: 'unverified@example.com',
       emailVerified: false,
       roles: ['kc-rep'],
     });
+    const user = await createSsoUser({ email: kcUser.email, role: 'readonly' });
+    const agent = request.agent(app);
+    const { res } = await completeFlow(agent, kcUser, '/');
     expect(errorRedirect(res).searchParams.get('sso_error')).toBe('not_authorized');
     expect(await prisma.externalIdentity.count()).toBe(0);
     expect(await prisma.session.count()).toBe(0);
@@ -325,19 +306,15 @@ describe('OIDC single sign-on', () => {
   });
 
   it('denies an unmapped role and revokes existing sessions for a linked account', async () => {
-    const user = await createSsoUser({ email: 'unmapped@example.com' });
+    const kcUser = await keycloak.createUser({ email: 'unmapped@example.com', roles: ['kc-rep'] });
+    const user = await createSsoUser({ email: kcUser.email, role: 'readonly' });
     const agent = request.agent(app);
-    const identity: FakeIdentity = {
-      sub: 'subject-unmapped',
-      email: 'unmapped@example.com',
-      emailVerified: true,
-      roles: ['kc-rep'],
-    };
-    await completeFlow(agent, identity, '/');
+    await completeFlow(agent, kcUser, '/');
     expect(await prisma.session.count({ where: { userId: user.id } })).toBe(1);
 
+    await keycloak.setRoles(kcUser.id, ['unrelated-role']);
     const secondAgent = request.agent(app);
-    const { res } = await completeFlow(secondAgent, { ...identity, roles: ['unrelated-role'] });
+    const { res } = await completeFlow(secondAgent, kcUser, '/');
     expect(errorRedirect(res).searchParams.get('sso_error')).toBe('not_authorized');
     expect(await prisma.session.count({ where: { userId: user.id } })).toBe(0);
     const stored = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
@@ -348,126 +325,9 @@ describe('OIDC single sign-on', () => {
     expect(asRecord(failures.at(-1)!.after)).toMatchObject({ reason: 'role_unmapped' });
   });
 
-  it('rejects invalid state without consuming a live transaction, and blocks replayed or expired transactions', async () => {
-    const user = await createSsoUser({ email: 'state@example.com' });
-    const agent = request.agent(app);
-    const identity: FakeIdentity = {
-      sub: 'subject-state',
-      email: 'state@example.com',
-      emailVerified: true,
-      roles: ['kc-rep'],
-    };
-    const started = await startFlow(agent, '/contacts');
-    const issued = provider.authorizeRedirect(started.location, identity);
-    const wrong = await agent
-      .get(`/api/auth/oidc/callback?code=${issued.code}&state=wrong-state`)
-      .expect(302);
-    expect(errorRedirect(wrong).searchParams.get('sso_error')).toBe('failed');
-    expect(await prisma.session.count()).toBe(0);
-    // The wrong-state callback left the transaction and cookie intact.
-    const ok = await agent
-      .get(`/api/auth/oidc/callback?code=${issued.code}&state=${issued.state}`)
-      .expect(302);
-    expect(redirectUrl(ok).href).toBe(`${APP_PUBLIC_URL}/contacts`);
-    expect(await prisma.session.count({ where: { userId: user.id } })).toBe(1);
-
-    const replay = await agent
-      .get(`/api/auth/oidc/callback?code=${issued.code}&state=${issued.state}`)
-      .expect(302);
-    expect(errorRedirect(replay).searchParams.get('sso_error')).toBe('failed');
-    expect(await prisma.session.count({ where: { userId: user.id } })).toBe(1);
-
-    const expiredAgent = request.agent(app);
-    const expiredStart = await startFlow(expiredAgent, '/');
-    const expiredCode = provider.authorizeRedirect(expiredStart.location, identity);
-    await prisma.oidcAuthFlow.updateMany({ data: { expiresAt: new Date(Date.now() - 1_000) } });
-    const expired = await expiredAgent
-      .get(`/api/auth/oidc/callback?code=${expiredCode.code}&state=${expiredCode.state}`)
-      .expect(302);
-    expect(errorRedirect(expired).searchParams.get('sso_error')).toBe('failed');
-
-    const noCookie = await request(app)
-      .get(`/api/auth/oidc/callback?code=anything&state=anything`)
-      .expect(302);
-    expect(errorRedirect(noCookie).searchParams.get('sso_error')).toBe('failed');
-  });
-
-  it.each<[string, Partial<FakeIdentity>]>([
-    ['wrong nonce', { claims: { nonce: 'not-the-issued-nonce' } }],
-    ['wrong issuer', { claims: { iss: 'https://issuer.evil.example/realms/custotal' } }],
-    ['wrong audience', { claims: { aud: 'another-client' } }],
-    ['expired token', { claims: { exp: Math.floor(Date.now() / 1000) - 30 } }],
-    ['future issued-at', { claims: { iat: Math.floor(Date.now() / 1000) + 300 } }],
-    ['unsigned token', { header: { alg: 'none' } }],
-    ['symmetric algorithm', { header: { alg: 'HS256' } }],
-  ])('rejects a token with %s and creates no session or link', async (_label, override) => {
-    const user = await createSsoUser({ email: 'bad-token@example.com' });
-    const agent = request.agent(app);
-    const identity: FakeIdentity = {
-      sub: 'subject-bad-token',
-      email: 'bad-token@example.com',
-      emailVerified: true,
-      roles: ['kc-rep'],
-      ...override,
-    };
-    const { res } = await completeFlow(agent, identity, '/');
-    expect(errorRedirect(res).searchParams.get('sso_error')).toBe('failed');
-    expect(await prisma.session.count()).toBe(0);
-    expect(await prisma.externalIdentity.count()).toBe(0);
-    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).role).toBe('readonly');
-  });
-
-  it('rejects a token signed by the wrong key', async () => {
-    await createSsoUser({ email: 'bad-signature@example.com' });
-    const agent = request.agent(app);
-    const identity: FakeIdentity = {
-      sub: 'subject-bad-signature',
-      email: 'bad-signature@example.com',
-      emailVerified: true,
-      roles: ['kc-rep'],
-      signWith: provider.otherPrivateKey,
-    };
-    // Use the correct state path so the code is exchanged; signature validation
-    // is what must fail.
-    const started = await startFlow(agent, '/');
-    const issued = provider.authorizeRedirect(started.location, identity);
-    const res = await agent
-      .get(`/api/auth/oidc/callback?code=${issued.code}&state=${issued.state}`)
-      .expect(302);
-    expect(errorRedirect(res).searchParams.get('sso_error')).toBe('failed');
-    expect(await prisma.session.count()).toBe(0);
-    expect(await prisma.externalIdentity.count()).toBe(0);
-  });
-
-  it('maps a provider cancellation and rejects a malformed role claim', async () => {
-    const agent = request.agent(app);
-    const started = await startFlow(agent, '/contacts');
-    const auth = new URL(started.location);
-    const state = auth.searchParams.get('state')!;
-    const cancelled = await agent
-      .get(`/api/auth/oidc/callback?state=${encodeURIComponent(state)}&error=access_denied`)
-      .expect(302);
-    const cancelledError = errorRedirect(cancelled);
-    expect(cancelledError.searchParams.get('sso_error')).toBe('cancelled');
-    expect(cancelledError.searchParams.get('returnTo')).toBe('/contacts');
-    expect(await prisma.session.count()).toBe(0);
-
-    const user = await createSsoUser({ email: 'malformed@example.com' });
-    const secondAgent = request.agent(app);
-    const { res } = await completeFlow(secondAgent, {
-      sub: 'subject-malformed',
-      email: 'malformed@example.com',
-      emailVerified: true,
-      roles: ['kc-rep'],
-      claims: { resource_access: { custotal: { roles: 'not-an-array' } } },
-    });
-    expect(errorRedirect(res).searchParams.get('sso_error')).toBe('failed');
-    expect(await prisma.session.count()).toBe(0);
-    expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).role).toBe('readonly');
-  });
-
   it('ignores unsafe return targets and redirects only to the app origin', async () => {
-    await createSsoUser({ email: 'redirect@example.com' });
+    const kcUser = await keycloak.createUser({ email: 'redirect@example.com', roles: ['kc-rep'] });
+    await createSsoUser({ email: kcUser.email });
     for (const unsafe of [
       'https://evil.example/',
       '//evil.example/',
@@ -475,29 +335,16 @@ describe('OIDC single sign-on', () => {
       '/login?x=1',
     ]) {
       const agent = request.agent(app);
-      const { res } = await completeFlow(
-        agent,
-        {
-          sub: 'subject-redirect',
-          email: 'redirect@example.com',
-          emailVerified: true,
-          roles: ['kc-rep'],
-        },
-        unsafe,
-      );
+      const { res } = await completeFlow(agent, kcUser, unsafe);
       expect(redirectUrl(res).href).toBe(`${APP_PUBLIC_URL}/`);
     }
   });
 
   it('caps sliding sessions at the absolute expiry and clears an expired session cookie', async () => {
-    const user = await createSsoUser({ email: 'session@example.com' });
+    const kcUser = await keycloak.createUser({ email: 'session@example.com', roles: ['kc-rep'] });
+    const user = await createSsoUser({ email: kcUser.email });
     const agent = request.agent(app);
-    await completeFlow(agent, {
-      sub: 'subject-session',
-      email: 'session@example.com',
-      emailVerified: true,
-      roles: ['kc-rep'],
-    });
+    await completeFlow(agent, kcUser, '/');
     const session = await prisma.session.findFirstOrThrow({ where: { userId: user.id } });
     const now = Date.now();
     await prisma.session.update({
@@ -527,14 +374,10 @@ describe('OIDC single sign-on', () => {
   });
 
   it('logout invalidates only the local session', async () => {
-    const user = await createSsoUser({ email: 'logout@example.com' });
+    const kcUser = await keycloak.createUser({ email: 'logout@example.com', roles: ['kc-rep'] });
+    const user = await createSsoUser({ email: kcUser.email });
     const agent = request.agent(app);
-    await completeFlow(agent, {
-      sub: 'subject-logout',
-      email: 'logout@example.com',
-      emailVerified: true,
-      roles: ['kc-rep'],
-    });
+    await completeFlow(agent, kcUser, '/');
     expect(await prisma.session.count({ where: { userId: user.id } })).toBe(1);
     const res = await agent.post('/api/auth/logout').expect(200);
     expect(res.body).toEqual({ ok: true });
@@ -544,14 +387,13 @@ describe('OIDC single sign-on', () => {
   });
 
   it('refuses local login, reset links, and password changes for SSO accounts', async () => {
-    const user = await createSsoUser({ email: 'no-password@example.com' });
-    const agent = request.agent(app);
-    await completeFlow(agent, {
-      sub: 'subject-no-password',
+    const kcUser = await keycloak.createUser({
       email: 'no-password@example.com',
-      emailVerified: true,
       roles: ['kc-rep'],
     });
+    const user = await createSsoUser({ email: kcUser.email });
+    const agent = request.agent(app);
+    await completeFlow(agent, kcUser, '/');
 
     const login = await request(app)
       .post('/api/auth/login')
@@ -626,13 +468,12 @@ describe('OIDC single sign-on', () => {
       .expect(200);
     expect(pendingPatch.body).toMatchObject({ role: 'rep', ssoLinked: false });
 
-    const ssoAgent = request.agent(app);
-    await completeFlow(ssoAgent, {
-      sub: 'subject-new-sso',
+    const kcNewSso = await keycloak.createUser({
       email: 'new-sso@example.com',
-      emailVerified: true,
       roles: ['kc-manager'],
     });
+    const ssoAgent = request.agent(app);
+    await completeFlow(ssoAgent, kcNewSso, '/');
     const linkedPatch = await adminAgent
       .patch(`/api/admin/users/${createdRow.id}`)
       .send({ role: 'admin' })
@@ -652,6 +493,10 @@ describe('OIDC single sign-on', () => {
     ).toBe(true);
 
     const local = await createUser({ email: 'convert-me@example.com', role: 'rep' });
+    const kcConverted = await keycloak.createUser({
+      email: 'convert-me@example.com',
+      roles: ['kc-rep'],
+    });
     const localAgent = request.agent(app);
     await localAgent
       .post('/api/auth/login')
@@ -694,21 +539,24 @@ describe('OIDC single sign-on', () => {
     expect(asRecord(conversionAudit?.before)).toMatchObject({ authMethod: 'local' });
     expect(asRecord(conversionAudit?.after)).toMatchObject({ authMethod: 'sso' });
 
+    const convertedAgent = request.agent(app);
+    const convertedLogin = await completeFlow(convertedAgent, kcConverted, '/contacts');
+    expect(redirectUrl(convertedLogin.res).href).toBe(`${APP_PUBLIC_URL}/contacts`);
+    const convertedLink = await prisma.externalIdentity.findFirstOrThrow({
+      where: { userId: local.id },
+    });
+    expect(convertedLink.subject).toBe(kcConverted.id);
+
     const linked = await prisma.externalIdentity.findFirstOrThrow({
       where: { userId: createdRow.id },
     });
-    expect(linked.subject).toBe('subject-new-sso');
+    expect(linked.subject).toBe(kcNewSso.id);
     const remove = await adminAgent.delete(`/api/admin/users/${createdRow.id}`).expect(200);
     expect(remove.body).toEqual({ ok: true });
     expect(await prisma.externalIdentity.count({ where: { userId: createdRow.id } })).toBe(0);
 
     const reentry = request.agent(app);
-    const denied = await completeFlow(reentry, {
-      sub: 'subject-new-sso',
-      email: 'new-sso@example.com',
-      emailVerified: true,
-      roles: ['kc-manager'],
-    });
+    const denied = await completeFlow(reentry, kcNewSso, '/');
     expect(errorRedirect(denied.res).searchParams.get('sso_error')).toBe('not_authorized');
 
     await adminAgent
@@ -716,18 +564,13 @@ describe('OIDC single sign-on', () => {
       .send({ name: 'New SSO Again', email: 'new-sso@example.com', role: 'rep', authMethod: 'sso' })
       .expect(201);
     const again = request.agent(app);
-    const relinked = await completeFlow(again, {
-      sub: 'subject-new-sso',
-      email: 'new-sso@example.com',
-      emailVerified: true,
-      roles: ['kc-rep'],
-    });
+    const relinked = await completeFlow(again, kcNewSso, '/');
     expect(redirectUrl(relinked.res).href).toBe(`${APP_PUBLIC_URL}/`);
     const newUser = await prisma.user.findUniqueOrThrow({
       where: { email: 'new-sso@example.com' },
     });
     expect(
       (await prisma.externalIdentity.findFirstOrThrow({ where: { userId: newUser.id } })).subject,
-    ).toBe('subject-new-sso');
+    ).toBe(kcNewSso.id);
   });
 });

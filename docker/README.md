@@ -70,6 +70,11 @@ repository root.
   arguments, targets, tags and cache scopes are declared exactly once.
 - **No `env/` directory** — the watch stack reads the workspace-root `.env`, so
   there is no separate set of container-only variables to keep in sync.
+- **No Keycloak compose service** — the OIDC integration tests start a
+  disposable `quay.io/keycloak/keycloak:26.8.2` container through the Docker CLI
+  on a random loopback port with generated test credentials, then remove it when
+  the suite finishes. It is intentionally not part of the dev or production
+  stack; see `apps/api/test/support/keycloak.ts`.
 
 ## Image names
 
