@@ -121,7 +121,7 @@ export interface PreflightResult {
 /* Versions                                                                   */
 /* -------------------------------------------------------------------------- */
 
-/** `v24.19.0`, `^24.19.0`, `>=2.24` — the numeric part is all a floor needs. */
+/** `v24.24.0`, `^24.24.0`, `>=2.24` — the numeric part is all a floor needs. */
 function versionParts(value: string): [number, number, number] | null {
   // Inputs are version strings from local binaries and package.json, never
   // request data, and the pattern is anchored with bounded groups.

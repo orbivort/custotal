@@ -17,7 +17,7 @@
 // Node version for both app images. Must equal `.nvmrc` — `pnpm check:toolchain`
 // (scripts/check-toolchain.ts) fails the build when they drift.
 variable "NODE_VERSION" {
-  default = "24.19.0"
+  default = "24.24.0"
 }
 
 // Registry every npm/pnpm download goes through during the build. Point it at a

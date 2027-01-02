@@ -18,7 +18,7 @@
 # sources in, which is why there is no `USER`/non-root switch and no bind mount:
 # see the header of compose.dev.yaml for the reasoning.
 
-ARG NODE_VERSION=24.19.0
+ARG NODE_VERSION=24.24.0
 ARG NPM_REGISTRY=https://registry.npmjs.org/
 # Base-image repository and Debian archive root, so a developer behind a slow
 # Docker Hub or Debian host can point both at a mirror (`pnpm docker:dev` reads

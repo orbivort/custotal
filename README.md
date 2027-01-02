@@ -138,7 +138,7 @@ catalogue or a native mobile app.
 | Footprint  | Nine published backend dependencies plus the shared contracts package; no queue, cache, plugin runtime, sidecar or telemetry. |
 | Services   | `api`, `web` and a one-shot `migrate` job; `backup` runs under a Compose profile.                                             |
 
-**Requirements:** Node `^24.19.0`, pnpm `^11.21.0`, and Docker with Compose v2.24+. CI runs on Linux.
+**Requirements:** Node `^24.24.0`, pnpm `^11.29.2`, and Docker with Compose v2.24+. CI runs on Linux.
 Never install or start a host PostgreSQL for development — the schema requires the container's
 `uuidv7()`.
 

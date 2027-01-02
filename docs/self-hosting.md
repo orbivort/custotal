@@ -30,7 +30,7 @@ Two installation paths are supported and they share one configuration contract:
 ## Prerequisites
 
 - **Docker with Compose v2.24 or newer** — required in every setup, because PostgreSQL is part of it.
-- For a from-source install: Node `^24.19.0` and pnpm `^11.21.0`.
+- For a from-source install: Node `^24.24.0` and pnpm `^11.29.2`.
 - For production email delivery: an SMTP server for invitations and password resets.
 - A reverse proxy (nginx, Caddy, …) that terminates TLS and serves the SPA and API from one origin.
 
@@ -95,7 +95,7 @@ with Sigstore.
 | Docker Engine  | 24+                 | Everything                                |
 | Docker Buildx  | bundled with Engine | Multi-platform builds, `imagetools`, bake |
 | Docker Compose | v2.24+              | The deployment stack                      |
-| Node / pnpm    | 24.19 / 11.21       | Only the `pnpm docker:*` wrapper scripts  |
+| Node / pnpm    | 24.24 / 11.29       | Only the `pnpm docker:*` wrapper scripts  |
 
 Building multi-arch requires QEMU on the build host (`docker run --privileged tonistiigi/binfmt
 --install all`, or `docker/setup-qemu-action` in CI).
@@ -126,7 +126,7 @@ All of them are optional; each default reproduces upstream behaviour. Set them o
 
 | Argument                | Default                       | Effect                                                                            |
 | ----------------------- | ----------------------------- | --------------------------------------------------------------------------------- |
-| `NODE_VERSION`          | `24.19.0`                     | Node base image tag. Must match `.nvmrc` — `pnpm check:toolchain` fails on drift. |
+| `NODE_VERSION`          | `24.24.0`                     | Node base image tag. Must match `.nvmrc` — `pnpm check:toolchain` fails on drift. |
 | `NGINX_VERSION`         | `stable-alpine`               | nginx runtime tag. The one real reproducibility gap: pin it per release.          |
 | `VITE_DEFAULT_CURRENCY` | empty → `USD`                 | **Baked into the SPA at build time.** ISO 4217 code.                              |
 | `NPM_REGISTRY`          | `https://registry.npmjs.org/` | npm/pnpm registry for the install stages.                                         |

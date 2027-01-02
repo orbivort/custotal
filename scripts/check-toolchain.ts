@@ -19,7 +19,7 @@ function read(relativePath: string): string {
   return readFileSync(new URL(relativePath, ROOT), 'utf8');
 }
 
-/** `^24.19.0`, `~24.19.0`, `>=24.19.0` and `24.19.0` all describe one version here. */
+/** `^24.24.0`, `~24.24.0`, `>=24.24.0` and `24.24.0` all describe one version here. */
 function normalize(range: string): string {
   return range.trim().replace(/^[\^~]|^>=?\s*/, '');
 }

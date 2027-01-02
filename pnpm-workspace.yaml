@@ -85,12 +85,13 @@ catalog:
 catalogMode: strict
 
 # --- Dependency resolution --------------------------------------------------
-# Written out rather than left implicit: these three defaults are load-bearing
-# for a strict monorepo, and a future default change should show up as a diff
-# here instead of silently altering how the workspace is linked.
+# Written out rather than left implicit: these defaults are load-bearing for a
+# strict monorepo, and a future default change should show up as a diff here
+# instead of silently altering how the workspace is linked.
 nodeLinker: isolated # no phantom deps, no hoisting surprises
 autoInstallPeers: true # peers of workspace dependencies are installed
 strictDepBuilds: true # an unapproved lifecycle script fails the install
+blockExoticSubdeps: true # reject git/tarball transitive dependencies
 
 # --- Task graph -------------------------------------------------------------
 # `pnpm -r <task>` walks the workspace dependency graph. Declared explicitly so

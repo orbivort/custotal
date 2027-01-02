@@ -16,7 +16,7 @@ pnpm workspace with a one-way dependency direction (apps → packages):
 
 ## Environment and commands
 
-Toolchain: Node `^24.19.0`, pnpm `^11.21.0`, Docker Compose v2.24+. PostgreSQL 18 runs as a
+Toolchain: Node `^24.24.0`, pnpm `^11.29.2`, Docker Compose v2.24+. PostgreSQL 18 runs as a
 container — never install or start a host PostgreSQL for development (the schema needs `uuidv7()`).
 
 ```bash

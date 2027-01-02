@@ -59,10 +59,10 @@ function scenario(overrides: Overrides = {}): PreflightInput {
     },
     env: { ...VALID_ENV, ...overrides.env },
     toolchain: {
-      node: 'v24.19.0',
-      nodeFloor: '^24.19.0',
-      pnpm: '11.21.0',
-      pnpmFloor: '^11.21.0',
+      node: 'v24.24.0',
+      nodeFloor: '^24.24.0',
+      pnpm: '11.29.2',
+      pnpmFloor: '^11.29.2',
       docker: '27.5.1',
       compose: '2.32.4',
       ...overrides.toolchain,
@@ -103,9 +103,9 @@ function severity(input: PreflightInput, id: string): Severity {
 
 describe('versionAtLeast', () => {
   it('compares the declared floor numerically, ignoring the range prefix', () => {
-    expect(versionAtLeast('24.19.0', '^24.19.0')).toBe(true);
-    expect(versionAtLeast('v24.19.0', '24.19.0')).toBe(true);
-    expect(versionAtLeast('24.18.9', '^24.19.0')).toBe(false);
+    expect(versionAtLeast('24.24.0', '^24.24.0')).toBe(true);
+    expect(versionAtLeast('v24.24.0', '24.24.0')).toBe(true);
+    expect(versionAtLeast('24.23.9', '^24.24.0')).toBe(false);
     expect(versionAtLeast('2.24', '>=2.24.0')).toBe(true);
     expect(versionAtLeast('2.23.9', '2.24.0')).toBe(false);
     expect(versionAtLeast('27.5.1', '24')).toBe(true);

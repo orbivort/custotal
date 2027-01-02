@@ -21,7 +21,7 @@ setup, and has both a POSIX and a Windows PowerShell variant. The steps are
 repeated below with the contributor-specific notes; if the two ever diverge, the
 README wins.
 
-1. **Prerequisites** — Node `^24.19.0`, pnpm `^11.21.0`, and Docker with Compose
+1. **Prerequisites** — Node `^24.24.0`, pnpm `^11.29.2`, and Docker with Compose
    v2.24 or newer. PostgreSQL 18 comes from the `db` service in
    `docker/compose.yaml`; do not install it on the host.
 2. **Install dependencies**
