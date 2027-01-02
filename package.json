@@ -1,7 +1,7 @@
 {
   "name": "custotal",
   "private": true,
-  "version": "2.3.1",
+  "version": "2.4.0",
   "description": "The chain-of-custody CRM: every change recorded, every record exportable and restorable without the vendor.",
   "license": "Apache-2.0",
   "author": "Orbivort",
