@@ -127,7 +127,7 @@ All of them are optional; each default reproduces upstream behaviour. Set them o
 | Argument                | Default                       | Effect                                                                            |
 | ----------------------- | ----------------------------- | --------------------------------------------------------------------------------- |
 | `NODE_VERSION`          | `24.24.0`                     | Node base image tag. Must match `.nvmrc` — `pnpm check:toolchain` fails on drift. |
-| `NGINX_VERSION`         | `stable-alpine`               | nginx runtime tag. The one real reproducibility gap: pin it per release.          |
+| `NGINX_VERSION`         | `stable-alpine`               | nginx runtime tag. **Required by the release pipeline** — set the repository variable before tagging. |
 | `VITE_DEFAULT_CURRENCY` | empty → `USD`                 | **Baked into the SPA at build time.** ISO 4217 code.                              |
 | `NPM_REGISTRY`          | `https://registry.npmjs.org/` | npm/pnpm registry for the install stages.                                         |
 | `APT_MIRROR`            | `http://deb.debian.org`       | Debian archive root for the `openssl` layer. Host only, `http://`.                |
@@ -139,8 +139,9 @@ All of them are optional; each default reproduces upstream behaviour. Set them o
 > an unparseable reference. Omit the argument instead of exporting it empty.
 
 In the release pipeline `NODE_VERSION` is read from `.nvmrc`, and `NGINX_VERSION` /
-`VITE_DEFAULT_CURRENCY` come from repository variables of the same name — set those before tagging if
-the deployment is not USD or you need a pinned nginx minor.
+`VITE_DEFAULT_CURRENCY` come from repository variables of the same name. `NGINX_VERSION` is
+required — the release refuses to build without a pinned nginx minor — and `VITE_DEFAULT_CURRENCY`
+must be set before tagging when the deployment is not USD.
 
 #### Reproducibility
 

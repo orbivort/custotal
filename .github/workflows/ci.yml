@@ -8,7 +8,9 @@
 #   e2e         — boots the real server process against its own PostgreSQL service
 #   e2e-ui      — Playwright browser journeys against the MSW-backed dev server (no services)
 #   build       — verifies the workspace build (`pnpm -r build`) and uploads the SPA artifact
-#   docker      — builds both container images through docker/bake.hcl and smoke-tests them
+#   docker      — builds all three release images (api, api-tools, web) through
+#                 docker/bake.hcl and smoke-tests them, so the migration image is
+#                 validated on every PR instead of only at release time
 #
 # Coverage is collected on the two jobs that own the source, one Codecov flag
 # each (`codecov.yml` merges them into the single project status and holds the
@@ -311,7 +313,10 @@ jobs:
   docker:
     name: Docker images (build + smoke test)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Raised from 30: the job now builds the `tools` target too — the dev
+    # dependency tree is heavy, and its gha cache scope is cold after a cache
+    # eviction.
+    timeout-minutes: 40
     needs: quality
     steps:
       - uses: actions/checkout@v7
@@ -326,22 +331,28 @@ jobs:
           docker compose -f docker/compose.yaml -f docker/compose.parity.yaml --env-file .env.docker.example config -q
           docker compose -f docker/compose.yaml -f docker/compose.dev.yaml --env-file .env.example config -q
 
-      # Both images from ONE invocation of the shared build contract. Context,
-      # Dockerfile paths, targets and build arguments come from docker/bake.hcl,
-      # so CI cannot drift from a local `pnpm docker:bake` or from the release
-      # pipeline. Only the CI-specific bits are supplied here: the tags the smoke
-      # tests expect, and the layer-cache backend (per target, so the two images
-      # do not thrash a shared scope).
+      # All three release images from ONE invocation of the shared build contract.
+      # Context, Dockerfile paths, targets and build arguments come from
+      # docker/bake.hcl, so CI cannot drift from a local `pnpm docker:bake` or
+      # from the release pipeline. Only the CI-specific bits are supplied here:
+      # the tags the smoke tests expect, and the layer-cache backend (per target,
+      # so the three images do not thrash a shared scope). The `tools` target is
+      # included because it is the only migration path and, historically, was
+      # first built only at release time — an unbuildable or broken tools image
+      # used to surface as a failed upgrade instead of a red PR.
       - name: Build release images (bake)
         uses: docker/bake-action@v7
         with:
           files: docker/bake.hcl
-          targets: api,web
+          targets: api,api-tools,web
           load: true
           set: |
             api.tags=custotal-backend:ci
             api.cache-from=type=gha,scope=api
             api.cache-to=type=gha,mode=max,scope=api
+            api-tools.tags=custotal-backend:ci-tools
+            api-tools.cache-from=type=gha,scope=api-tools
+            api-tools.cache-to=type=gha,mode=max,scope=api-tools
             web.tags=custotal-frontend:ci
             web.cache-from=type=gha,scope=web
             web.cache-to=type=gha,mode=max,scope=web
@@ -365,6 +376,15 @@ jobs:
               if (!contracts.canEditRole('admin') || contracts.canEditRole('readonly')) { throw new Error('contract policy wrong'); }
               console.log('prisma client ok; contracts ok');
             "
+
+      - name: Smoke test the tools image
+        # The same check the release pipeline runs on the published tag: the
+        # Prisma CLI is what `prisma migrate deploy` executes (docker/compose.yaml
+        # `migrate` service), so the image must carry it and it must start.
+        # A broken workspace symlink or a lost devDependency fails here, offline.
+        run: |
+          docker run --rm --entrypoint node custotal-backend:ci-tools \
+            node_modules/prisma/build/index.js --help > /dev/null
 
       - name: Smoke test the web image
         # The `api` hostname is only resolvable in the Compose stack, so point it

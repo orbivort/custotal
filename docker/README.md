@@ -101,13 +101,14 @@ Two of the three base images are pinned to a major version and float within it:
 
 The nginx tag is the one real reproducibility gap. It is kept as a build
 argument rather than a hard-coded tag because the correct minor is only knowable
-from the registry; pin it per release, either with
-`--build-arg NGINX_VERSION=<x.y.z>-alpine` (bake: `--set 'web.args.NGINX_VERSION=…'`)
-or by replacing the default with an `@sha256:` digest. The release pipeline needs
-no edit for either pin: it forwards the `NGINX_VERSION` repository variable as
-that build argument when it is set (an unset variable is omitted rather than
-passed empty, which would produce the unparseable reference `nginx:-alpine`).
-The same mechanism exposes `VITE_DEFAULT_CURRENCY`, the one
+from the registry. The release pipeline enforces the pin: the `NGINX_VERSION`
+repository variable must be set (e.g. `1.29.3-alpine`) or the release fails
+before any image is built, and its value is forwarded as that build argument
+(an empty value is never passed — that would produce the unparseable reference
+`nginx:-alpine`). Local builds keep the Dockerfile default; pin them explicitly
+with `--build-arg NGINX_VERSION=<x.y.z>-alpine` (bake:
+`--set 'web.args.NGINX_VERSION=…'`) or by replacing the default with an
+`@sha256:` digest. The same mechanism exposes `VITE_DEFAULT_CURRENCY`, the one
 environment-specific value a released SPA carries. Dependabot watches both
 Dockerfiles (`apps/api`, `apps/web` in `.github/dependabot.yml`) and the compose
 images (`/docker`), so a pinned version does not go stale unnoticed.

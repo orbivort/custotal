@@ -26,7 +26,8 @@
 # manifests exist, smoke-tests the *published* tags (the `tools` image is the
 # only migration path and is never built by ci.yml), scans each image for
 # unfixed CRITICAL vulnerabilities, and signs the digests keyless with Sigstore.
-# Any failure marks the run red; nothing is signed that did not pass.
+# Any failure marks the run red, and a scan bypass (`SKIP_IMAGE_SCAN=true`)
+# skips signing entirely: nothing is signed that did not pass the scan.
 #
 # The Release notes stay curated: the changelog section is published untouched,
 # and the image block is appended to the body afterwards — only once the digests
@@ -250,10 +251,14 @@ jobs:
       # instead of being restated in three build steps that can drift:
       #   NODE_VERSION           `.nvmrc` — the same value `pnpm check:toolchain`
       #                          holds every Dockerfile ARG in sync with.
-      #   NGINX_VERSION          repository variable; omitted when unset. It must
-      #                          never be passed as an empty string: the value is
-      #                          interpolated into a FROM line, and `nginx:-alpine`
-      #                          is an unparseable reference.
+      #   NGINX_VERSION          repository variable; REQUIRED. `stable-alpine` (the
+      #                          Dockerfile default) floats across nginx releases, so
+      #                          two builds of the same commit could ship different
+      #                          servers — the release refuses to run until it is
+      #                          pinned (e.g. 1.29.3-alpine). It must never be passed
+      #                          as an empty string: the value is interpolated into
+      #                          a FROM line, and `nginx:-alpine` is an unparseable
+      #                          reference.
       #   VITE_DEFAULT_CURRENCY  repository variable. It is the only
       #                          environment-specific setting a released SPA can
       #                          carry, because Vite inlines it at build time;
@@ -272,6 +277,15 @@ jobs:
             echo "::error::.nvmrc is empty; NODE_VERSION cannot be derived."
             exit 1
           fi
+          # The nginx base is the one floating default in the Dockerfiles: without
+          # this pin, two builds of the same commit can ship different servers.
+          # A release therefore refuses to build unpinned rather than silently
+          # reproducing whatever `stable-alpine` resolves to that day.
+          if [[ -z "${NGINX_VERSION}" ]]; then
+            echo "::error::The NGINX_VERSION repository variable is unset; a release must pin the nginx base (e.g. NGINX_VERSION=1.29.3-alpine)."
+            echo "Set it under Settings > Secrets and variables > Actions > Variables, then re-run this workflow for the tag."
+            exit 1
+          fi
           {
             echo 'api_args<<API_ARGS'
             echo "NODE_VERSION=${node_version}"
@@ -280,9 +294,7 @@ jobs:
           {
             echo 'web_args<<WEB_ARGS'
             echo "NODE_VERSION=${node_version}"
-            if [[ -n "${NGINX_VERSION:-}" ]]; then
-              echo "NGINX_VERSION=${NGINX_VERSION}"
-            fi
+            echo "NGINX_VERSION=${NGINX_VERSION}"
             if [[ -n "${VITE_DEFAULT_CURRENCY:-}" ]]; then
               echo "VITE_DEFAULT_CURRENCY=${VITE_DEFAULT_CURRENCY}"
             fi
@@ -557,8 +569,13 @@ jobs:
       # fix could only be validated one run at a time (and the tarball of the
       # failing image was left behind). The loop now aggregates and reports once.
       #
-      # Nothing is signed on failure. Set the `SKIP_IMAGE_SCAN` repository variable
-      # to `true` only to ship an urgent fix, and record why.
+      # Nothing is signed on failure, and nothing is signed when the scan is
+      # skipped either: the signing steps carry the same `SKIP_IMAGE_SCAN`
+      # condition, so an emergency bypass publishes UNSIGNED images, and the
+      # release-notes step (gated identically) appends no digest block that could
+      # claim a signature. Set the `SKIP_IMAGE_SCAN` repository variable to `true`
+      # only to ship an urgent fix, record why, and re-run this workflow for the
+      # tag once a scan can pass — the republish signs the new digests.
       - name: Scan the published images
         if: vars.SKIP_IMAGE_SCAN != 'true'
         env:
@@ -604,12 +621,16 @@ jobs:
           fi
           echo "All three published images passed the CRITICAL scan."
 
+      # Skipped together with the scan below: an image that was never scanned is
+      # never signed.
       - uses: sigstore/cosign-installer@v3
+        if: vars.SKIP_IMAGE_SCAN != 'true'
 
       # Signed last, on the digests that already passed verification and
       # scanning: a self-hoster can then prove the image they run was produced by
       # this workflow, for this tag, and was scanned before it was signed.
       - name: Sign the published digests
+        if: vars.SKIP_IMAGE_SCAN != 'true'
         env:
           API: ${{ steps.digests.outputs.api_ref }}@${{ steps.digests.outputs.api_digest }}
           TOOLS: ${{ steps.digests.outputs.tools_ref }}@${{ steps.digests.outputs.tools_digest }}
@@ -633,7 +654,12 @@ jobs:
       # (the curated changelog section, any maintainer edit) is carried over
       # verbatim, so a re-run or a republish cannot stack duplicate sections or
       # discard hand-written text.
+      # Gated like the signing above: when the scan is bypassed nothing is signed,
+      # so this step must not append a digest block whose verification snippet
+      # promises a signature. Re-run the workflow for the tag once the scan can
+      # pass; the block is written then, between the same markers.
       - name: Record the published images in the release notes
+        if: vars.SKIP_IMAGE_SCAN != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ env.RELEASE_TAG }}
