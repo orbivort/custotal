@@ -124,16 +124,16 @@ three produces the same image tree.
 All of them are optional; each default reproduces upstream behaviour. Set them once in `.env.docker`
 (forwarded by Compose) or as bake variables, never per command in a deployment.
 
-| Argument                | Default                       | Effect                                                                            |
-| ----------------------- | ----------------------------- | --------------------------------------------------------------------------------- |
-| `NODE_VERSION`          | `24.24.0`                     | Node base image tag. Must match `.nvmrc` — `pnpm check:toolchain` fails on drift. |
+| Argument                | Default                       | Effect                                                                                                |
+| ----------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `NODE_VERSION`          | `24.24.0`                     | Node base image tag. Must match `.nvmrc` — `pnpm check:toolchain` fails on drift.                     |
 | `NGINX_VERSION`         | `stable-alpine`               | nginx runtime tag. **Required by the release pipeline** — set the repository variable before tagging. |
-| `VITE_DEFAULT_CURRENCY` | empty → `USD`                 | **Baked into the SPA at build time.** ISO 4217 code.                              |
-| `NPM_REGISTRY`          | `https://registry.npmjs.org/` | npm/pnpm registry for the install stages.                                         |
-| `APT_MIRROR`            | `http://deb.debian.org`       | Debian archive root for the `openssl` layer. Host only, `http://`.                |
-| `PRISMA_ENGINES_MIRROR` | `https://binaries.prisma.sh`  | Prisma engine host root — no path suffix.                                         |
-| `NODE_IMAGE`            | `node`                        | Base-image repository (pull-through cache).                                       |
-| `NGINX_IMAGE`           | `nginx`                       | Runtime-image repository (pull-through cache).                                    |
+| `VITE_DEFAULT_CURRENCY` | empty → `USD`                 | **Baked into the SPA at build time.** ISO 4217 code.                                                  |
+| `NPM_REGISTRY`          | `https://registry.npmjs.org/` | npm/pnpm registry for the install stages.                                                             |
+| `APT_MIRROR`            | `http://deb.debian.org`       | Debian archive root for the `openssl` layer. Host only, `http://`.                                    |
+| `PRISMA_ENGINES_MIRROR` | `https://binaries.prisma.sh`  | Prisma engine host root — no path suffix.                                                             |
+| `NODE_IMAGE`            | `node`                        | Base-image repository (pull-through cache).                                                           |
+| `NGINX_IMAGE`           | `nginx`                       | Runtime-image repository (pull-through cache).                                                        |
 
 > **Never pass an empty `NGINX_VERSION`.** It is interpolated into a `FROM` line, and `nginx:-alpine` is
 > an unparseable reference. Omit the argument instead of exporting it empty.
