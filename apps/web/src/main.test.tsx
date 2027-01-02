@@ -99,7 +99,10 @@ describe('main bootstrap', () => {
     await boot();
 
     expect(await screen.findByText('app shell probe')).toBeInTheDocument();
-    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('[mocks]'), expect.any(Error));
+    expect(consoleError).toHaveBeenCalledWith(
+      expect.stringContaining('[mocks]'),
+      expect.any(Error),
+    );
   });
 });
 
